@@ -341,7 +341,7 @@ over OpenSSH (workshop inventory). Engine/phases stay single-host. See [docs/fle
     - APAC: ap-south-1, ap-southeast-2 and ap-northeast-1. None in ap-southeast-1 (Singapore), ap-northeast-2 or ap-northeast-3.
     - Americas: us-east-1 (5 AZs), us-east-2, us-west-2 and ca-central-1 (2). None in us-west-1 or sa-east-1.
 
-    Elsewhere the labs fall back to i7i, about 40% dearer per hour.
+    Elsewhere the labs fall back to i7i, about 45% dearer per hour (on-demand, 2026-11: $2.09 vs $3.02 in us-east-1, $2.42 vs $3.50 in eu-west-2).
   - **Today's ceiling.** EMEA holds about 112 virt labs on m8id plus 28 on i7i in Paris, so about 140, before a quota raise. APAC has 3 m8id regions and the Americas 4.
   - **Some regions are not enabled at all.** That covers eu-south-2 (Spain), eu-south-1 (Milan), eu-central-2 (Zurich), me-*, il-central-1, af-south-1, ap-southeast-3 to 7, ca-west-1 and mx-central-1. Their m8id offering is unknown until they are opted in.
   - **Free capacity cannot be queried.** It is only known by reserving. Spot placement scores for 30 m8id.8xlarge were 1 to 3 out of 10, a hint that large pools of one type are not guaranteed in any single zone. Reserving the day before (`fleet reserve --at`, not built) is the only guarantee for a fixed start time.

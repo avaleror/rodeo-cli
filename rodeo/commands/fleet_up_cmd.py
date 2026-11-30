@@ -228,7 +228,8 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
               help="Track commit the lab player pins (40 hex). Needed when the workshop runs the player.")
 @click.option("--images-bucket", default=None, metavar="BUCKET",
               help="Private S3 bucket with lab images: fetched on every lab once it is ready "
-                   "(as fleet lab-images --run).")
+                   "(as fleet lab-images --run); for suse-telco, before the deploy, which needs "
+                   "the SL Micro base image.")
 @click.option("--trust-source", "trust_source_flag", is_flag=True, default=False,
               help="Approve the workshop's git lab.source (as fleet deploy --trust-source).")
 @click.pass_context
@@ -323,14 +324,20 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                           "name is accepted). For students, set player.domain to a zone you own.[/yellow]")
     elif inventory.provider and not inventory.player_disabled:
         console.print("[dim]  No student UI on this fleet (kvm-hosts, or a cloud without it yet).[/dim]")
+    from ..fleet.lab_images import stages_before_deploy
     from ..hooks import operation
 
+    images_early = bool(images_bucket) and stages_before_deploy(inventory.lab_profile)
     # One operation: the provision and deploy invoked below reuse it.
     with operation(inventory_path, "fleet.up"):
         if inventory.provider is not None:
             step("Provision")
             ctx.invoke(fleet_provision_cmd, inventory_path=inventory_path, host_ids=(), output_fmt="text",
                        no_wait_ssh=False, no_write=False, no_portal=False)
+        if images_early:
+            step("Lab images (the deploy needs them)")
+            ctx.invoke(fleet_lab_images_cmd, inventory_path=inventory_path, bucket=images_bucket,
+                       prefix="images/", seconds=3600, run=False, concurrency=8)
         step("Deploy")
         ctx.invoke(fleet_deploy_cmd, inventory_path=inventory_path, labels=(), host_ids=(),
                    concurrency=concurrency, output_fmt="text", force=False, ref=ref)
@@ -349,7 +356,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
         console.print(f"  Then:  [bold]rodeo fleet up -f {inventory_path}[/bold] (finished steps are skipped)\n")
         raise SystemExit(1)
 
-    if images_bucket:
+    if images_bucket and not images_early:
         step("Lab images")
         ctx.invoke(fleet_lab_images_cmd, inventory_path=inventory_path, bucket=images_bucket,
                    prefix="images/", seconds=6 * 3600, run=True, concurrency=8)

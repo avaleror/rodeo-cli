@@ -192,6 +192,18 @@ def test_up_runs_the_player_steps_once_the_labs_are_ready(tmp_path, steps):
                      "fleet_open_access_cmd", "portal_publish_cmd", "portal_info_cmd"]
 
 
+def test_up_stages_telco_images_before_the_deploy_and_not_after(tmp_path, steps):
+    path = _inventory_file(tmp_path)
+    data = yaml.safe_load(path.read_text())
+    data["lab"]["profile"] = "suse-telco"
+    path.write_text(yaml.safe_dump(data))
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--track-ref", SHA,
+                                                 "--images-bucket", "my-images"])
+    assert r.exit_code == 0, r.output
+    assert steps[:3] == ["fleet_provision_cmd", "fleet_lab_images_cmd", "fleet_deploy_cmd"]
+    assert steps.count("fleet_lab_images_cmd") == 1
+
+
 def test_up_with_portal_player_but_no_domain_skips_dns_and_cert(tmp_path, steps):
     path = _player_file(tmp_path, domain=False)
     r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--track-ref", SHA])

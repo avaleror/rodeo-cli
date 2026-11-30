@@ -160,7 +160,9 @@ rodeo fleet up -f workshop.yaml                  # a profile without a track nee
 It waits until every lab is ready, then fetches the images, writes the lab
 names, reuses or issues the certificate, installs the player, opens 443 and
 publishes the labs. `--images-bucket` is only for tracks that need private
-images. The same steps one by one:
+images. suse-telco is the exception: its deploy needs the SL Micro base image,
+so `fleet up` fetches it right after provisioning, before the deploy. The same
+steps one by one:
 
 ```bash
 rodeo fleet provision   -f workshop.yaml

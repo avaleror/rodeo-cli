@@ -14,6 +14,14 @@ credentials that signed it: ``aws login`` hands boto3 keys that live about
 15 minutes, so links signed before a deploy are dead by the time its custom
 scripts run (found live 2026-11-25, S3 ``ExpiredToken``). Without ``--run``
 the command now refuses when the credentials end before ``PRE_DEPLOY_MIN``.
+
+Some profiles need an image during the deploy itself (suse-telco: the SL Micro
+base image the vms phase builds mgmt from). For those the hosts download it
+right away, before ``fleet deploy``, into ``STAGE_DIR`` on the root disk: the
+deploy later mounts the NVMe instance store over ``/var/lib/libvirt/images``
+and would hide a file copied there first. The deploy moves the staged file
+into place. Downloading straight after signing means the link never outlives
+the short ``aws login`` credentials.
 """
 from __future__ import annotations
 
@@ -34,6 +42,12 @@ VIRT_RODEO_IMAGES: tuple[tuple[str, bool], ...] = (
     ("SLES15-SP7-Minimal-VM.x86_64-Cloud-GM.qcow2", False),
     ("SLES-16.0-Minimal-VM.x86_64-Cloud-GM.qcow2", True),
 )
+
+# Profiles whose deploy needs the images: fetched into STAGE_DIR before it.
+STAGE_DIR = "/var/lib/rodeo/lab-images"
+BEFORE_DEPLOY: dict[str, tuple[str, ...]] = {
+    "suse-telco": ("SL-Micro.x86_64-6.2-Base-GM.raw.xz",),
+}
 
 _BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 _PREFIX_RE = re.compile(r"^[A-Za-z0-9._/-]*$")
@@ -94,6 +108,11 @@ def bucket_region(bucket: str, *, client: object | None = None) -> str:
     return str(loc or "us-east-1")  # AWS reports us-east-1 as no constraint
 
 
+def stages_before_deploy(profile: str | None) -> bool:
+    """True when this profile's deploy needs its images, so they come before it."""
+    return bool(profile) and profile in BEFORE_DEPLOY
+
+
 def list_text(bucket: str, prefix: str, seconds: int, sign: Signer,
               images: tuple[tuple[str, bool], ...] = VIRT_RODEO_IMAGES) -> str:
     """The list file: ``<file> <signed url> [harvester]`` per image. A secret."""
@@ -125,12 +144,60 @@ def _push(inventory: FleetInventory, host: FleetHost, text: str, run: bool) -> L
     return LabImagesRow(host.id, res.ok, tail[0][-200:])
 
 
+# Reads "<file> <url>" lines on stdin, downloads each into STAGE_DIR (root
+# only). Never prints a URL: it is a credential until it expires. Skips files
+# already staged, or already in the image dir from an earlier deploy.
+STAGE_SCRIPT = r"""set -uo pipefail
+dir="${RODEO_LAB_IMAGES_STAGE:-%(stage)s}"
+installed="${RODEO_IMAGE_DIR:-/var/lib/libvirt/images}"
+install -d -m 700 "$dir"
+magic(){ head -c 6 "$1" 2>/dev/null | od -An -tx1 | tr -d ' 
+'; }
+# valid <path> [<image name>]: the type comes from the image name, not ".part".
+valid(){ case "${2:-$1}" in
+  *.xz) [ "$(magic "$1")" = "fd377a585a00" ] ;;
+  *.qcow2) [ "$(magic "$1" | cut -c1-8)" = "514649fb" ] ;;
+  *) [ -s "$1" ] ;; esac; }
+failed=0; n=0
+while read -r file url; do
+  [ -z "${file:-}" ] && continue
+  if ! [[ "$file" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "${url:-}" != https://* ]]; then
+    echo ">>> [lab-images] skipping a malformed line"; failed=1; continue
+  fi
+  if valid "$dir/$file" || valid "$installed/$file"; then
+    echo ">>> [lab-images] $file already here"; n=$((n+1)); continue
+  fi
+  if curl -fsSL --retry 3 --max-time 1800 -o "$dir/$file.part" "$url" && valid "$dir/$file.part" "$file"; then
+    mv -f "$dir/$file.part" "$dir/$file"; chmod 600 "$dir/$file"; n=$((n+1))
+    echo ">>> [lab-images] $file staged ($(du -h "$dir/$file" | cut -f1))"
+  else
+    rm -f "$dir/$file.part"
+    echo ">>> [lab-images] FAILED to download $file (expired link, missing object, or wrong file type)"
+    failed=1
+  fi
+done
+[ "$failed" -eq 0 ] && echo ">>> [lab-images] $n image(s) ready in $dir"
+exit "$failed"
+""" % {"stage": STAGE_DIR}
+
+
+def _stage(inventory: FleetInventory, host: FleetHost, text: str) -> LabImagesRow:
+    res = run_remote(inventory, host, ["bash", "-c", STAGE_SCRIPT], stdin=text, timeout=2400.0)
+    tail = (res.stdout or "").strip().splitlines()[-1:] or [f"exit {res.rc}"]
+    return LabImagesRow(host.id, res.ok, tail[0][-200:])
+
+
 def fleet_lab_images(inventory: FleetInventory, *, bucket: str, prefix: str = "images/",
                      seconds: int = 6 * 3600, run: bool = False, concurrency: int = 8,
                      sign: Signer | None = None,
                      seconds_left: Callable[[], float | None] | None = None) -> list[LabImagesRow]:
     if not inventory.hosts:
         raise ConfigError("no hosts in the inventory (run `rodeo fleet provision` first)")
+    if stages_before_deploy(inventory.lab_profile):
+        # Downloaded now, while the links are fresh; --run changes nothing.
+        images = tuple((name, False) for name in BEFORE_DEPLOY[str(inventory.lab_profile)])
+        text = list_text(bucket, prefix, seconds, sign or s3_signer(bucket_region(bucket)), images)
+        return fanout(inventory.hosts, lambda h: _stage(inventory, h, text), concurrency=concurrency)
     if not run:
         left = (seconds_left or credential_seconds_left)()
         if left is not None and left < PRE_DEPLOY_MIN:

@@ -13,6 +13,23 @@
 # fetched anonymously. The plan points at a file already on the KVM host
 # (telco_base_image.path) or at a URL the instructor controls (telco_base_image.url).
 
+# `rodeo fleet lab-images` (fleet up --images-bucket) downloads it before the
+# deploy to telco_base_image_staged, on the root disk: the NVMe instance store
+# is mounted over the image dir later and would hide a file put there first.
+- name: Move a base image staged by rodeo fleet lab-images into place
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if [ ! -e '{{ telco_base_image.path }}' ] && [ -s '{{ telco_base_image_staged }}' ]; then
+      mv -f '{{ telco_base_image_staged }}' '{{ telco_base_image.path }}.partial'
+      mv -f '{{ telco_base_image.path }}.partial' '{{ telco_base_image.path }}'
+      echo moved
+    fi
+  args:
+    executable: /bin/bash
+  register: _telco_staged
+  changed_when: "'moved' in _telco_staged.stdout"
+  when: telco_base_image_staged | default('') | length > 0
+
 - name: Check for the staged SL Micro base image
   ansible.builtin.stat:
     path: "{{ telco_base_image.path }}"
@@ -43,7 +60,8 @@
       SL Micro 6.2 base image not found at {{ telco_base_image.path }}.
       Download SL-Micro.x86_64-6.2-Base-GM.raw.xz from the SUSE Linux Micro
       download page and copy it there, or set telco.base_image.url in
-      rodeo-plan.yaml to a URL this host can fetch.
+      rodeo-plan.yaml to a URL this host can fetch. On a fleet, put it in the
+      private images bucket and run fleet up with --images-bucket.
     quiet: true
 
 - name: Verify the SL Micro base image checksum

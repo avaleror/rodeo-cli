@@ -5,7 +5,9 @@ import calendar
 import math
 import os
 import sys
+import threading
 import time
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from ..config import ConfigError
@@ -20,6 +22,7 @@ from ..ssh_key import (
     ensure_ec2_key_pair,
     list_lab_ssh_keys,
     load_lab_ssh_key,
+    add_lab_key_region,
     new_lab_ssh_key,
     plant_rodeo_ssh_key,
     planted_key,
@@ -53,6 +56,15 @@ TAG_RESOURCE = "rodeo-resource"
 # CreateTime). The orphan prune leaves anything younger than its grace alone.
 TAG_CREATED_AT = "rodeo-created-at"
 ORPHAN_GRACE_HOURS = 2.0
+# Capacity reservations (multi-region placement): a run reserves, launches into
+# them within minutes and cancels them. One left open (a crashed run) ends on
+# its own after RESERVATION_HOURS; `cloud prune` cancels it after the grace.
+RESERVATION_RESOURCE = "capacity-reservation"
+RESERVATION_HOURS = 2
+RESERVATION_GRACE_MINUTES = 45.0
+# The VPC rodeo creates in a region with no default VPC (one per owner, reused).
+VPC_RESOURCE = "vpc"
+RODEO_VPC_CIDR = "10.231.0.0/16"
 # How long past its dead-man expiry an instance may live before a prune ends it.
 EXPIRED_GRACE_MINUTES = 30.0
 LAB_SG_RESOURCE = "security-group"
@@ -170,6 +182,35 @@ def _aws_error_parts(exc: BaseException) -> tuple[str, str]:
         if isinstance(err, dict):
             return str(err.get("Code") or ""), str(err.get("Message") or exc)
     return "", str(exc)
+
+
+class PartialProvision(ConfigError):
+    """Some placement slots failed; ``hosts`` are the ones that came up."""
+
+    def __init__(self, message: str, hosts: list[ProvisionedHost]) -> None:
+        super().__init__(message)
+        self.hosts = hosts
+
+
+def _sg_call(fn: Callable[..., Any], **kwargs: Any) -> None:
+    """An SG rule change that another rodeo run (or slot) may already have made."""
+    try:
+        fn(**kwargs)
+    except Exception as exc:  # noqa: BLE001
+        code, _ = _aws_error_parts(exc)
+        if code not in ("InvalidPermission.Duplicate", "InvalidPermission.NotFound"):
+            raise
+
+
+# Host labels multi-region placement writes into workshop.yaml (rodeo-* so a
+# provider.labels entry can never fake one: reject_reserved_labels).
+LABEL_REGION = "rodeo-region"
+LABEL_AZ = "rodeo-az"
+LABEL_SUBNET = "rodeo-subnet"
+LABEL_TYPE = "rodeo-instance-type"
+
+_CLIENT_LOCK = threading.Lock()  # boto3 client creation is not thread-safe
+_KNOWN_HOSTS_LOCK = threading.Lock()
 
 
 def _tag(inst: dict[str, Any], key: str) -> str | None:
@@ -313,9 +354,17 @@ class AwsHostProvider:
         sleep: Callable[[float], None] = time.sleep,
         caller_ip_fn: Callable[[], str] = _detect_caller_ip,
         sts_fn: Callable[[str], str] = _sts_caller_arn,
+        ec2_factory: Callable[[str], Any] | None = None,
+        cloudwatch_factory: Callable[[str], Any] | None = None,
     ) -> None:
         self._ec2 = ec2_client
         self._cloudwatch = cloudwatch_client
+        # Per-region clients (multi-region placement). The factories are for
+        # tests; real runs build boto3 clients and cache them by region.
+        self._ec2_factory = ec2_factory
+        self._cw_factory = cloudwatch_factory
+        self._ec2_by_region: dict[str, Any] = {}
+        self._cw_by_region: dict[str, Any] = {}
         self._sleep = sleep
         self._caller_ip_fn = caller_ip_fn
         self._sts_fn = sts_fn
@@ -338,23 +387,53 @@ class AwsHostProvider:
     def _client(self, config: dict[str, Any]) -> Any:
         if self._ec2 is not None:
             return self._ec2
-        _require_boto3()
-        import boto3
+        region = str(config["region"])
+        with _CLIENT_LOCK:
+            return self._ec2_client_locked(region)
 
-        return boto3.client("ec2", region_name=str(config["region"]))
+    def _ec2_client_locked(self, region: str) -> Any:
+        if region not in self._ec2_by_region:
+            if self._ec2_factory is not None:
+                self._ec2_by_region[region] = self._ec2_factory(region)
+            else:
+                _require_boto3()
+                import boto3
+
+                self._ec2_by_region[region] = boto3.client("ec2", region_name=region)
+        return self._ec2_by_region[region]
+
+    def _client_in(self, config: dict[str, Any], region: str) -> Any:
+        return self._client({**config, "region": region})
+
+    @staticmethod
+    def lab_regions(config: dict[str, Any], key: LabKey | None = None) -> tuple[str, ...]:
+        """Every region a lab may have hosts in: home, the regions workshop.yaml
+        records for its hosts (``known_regions``, set by the fleet layer) and
+        the ones the lab key was imported into. The inventory travels with
+        `fleet operator push/pull`; the key's own list may not."""
+        regions = [str(config.get("region") or ""), *(config.get("known_regions") or []),
+                   *(key.regions if key is not None else ())]
+        return tuple(dict.fromkeys(r for r in regions if r))
 
     def _cw(self, config: dict[str, Any]) -> Any | None:
         """CloudWatch client for the TTL alarms. None when only an EC2 client
         was injected (tests): the alarms are a backstop, never required."""
         if self._cloudwatch is not None:
             return self._cloudwatch
-        if self._ec2 is not None:
-            return None
-        _require_boto3()
-        import boto3
+        region = str(config["region"])
+        with _CLIENT_LOCK:
+            if self._cw_factory is not None:
+                if region not in self._cw_by_region:
+                    self._cw_by_region[region] = self._cw_factory(region)
+                return self._cw_by_region[region]
+            if self._ec2 is not None or self._ec2_factory is not None:
+                return None
+            if region not in self._cw_by_region:
+                _require_boto3()
+                import boto3
 
-        self._cloudwatch = boto3.client("cloudwatch", region_name=str(config["region"]))
-        return self._cloudwatch
+                self._cw_by_region[region] = boto3.client("cloudwatch", region_name=region)
+            return self._cw_by_region[region]
 
     def _arm_ttl_alarm(self, config: dict[str, Any], inst: dict[str, Any],
                        run_kwargs: dict[str, Any]) -> None:
@@ -677,13 +756,16 @@ class AwsHostProvider:
 
     @staticmethod
     def _find_managed_sg(
-        ec2: Any, *, vpc_id: str, identity: dict[str, str], resource: str = LAB_SG_RESOURCE,
+        ec2: Any, *, vpc_id: str | None, identity: dict[str, str], resource: str = LAB_SG_RESOURCE,
     ) -> str | None:
         """This deployment's rodeo-managed SG (lab or portal), by deployment +
-        owner tags. Never by name: two people may run labs with the same name."""
+        owner tags. Never by name: two people may run labs with the same name.
+        ``vpc_id`` None searches the whole region (a placement region whose
+        subnet the config does not carry)."""
+        vpc_filter = [{"Name": "vpc-id", "Values": [vpc_id]}] if vpc_id else []
         resp = ec2.describe_security_groups(
             Filters=[
-                {"Name": "vpc-id", "Values": [vpc_id]},
+                *vpc_filter,
                 {"Name": f"tag:{TAG_MANAGED_BY}", "Values": [TAG_MANAGED_BY_VALUE]},
                 {"Name": f"tag:{TAG_DEPLOYMENT}", "Values": [identity[TAG_DEPLOYMENT]]},
                 {"Name": f"tag:{TAG_OWNER}", "Values": [identity[TAG_OWNER]]},
@@ -797,7 +879,7 @@ class AwsHostProvider:
                 continue
             stale = current - desired
             if stale:
-                ec2.revoke_security_group_ingress(
+                _sg_call(ec2.revoke_security_group_ingress,
                     GroupId=sg_id,
                     IpPermissions=[
                         {
@@ -810,7 +892,7 @@ class AwsHostProvider:
                 )
             missing = sorted(desired - current)
             if missing:
-                ec2.authorize_security_group_ingress(
+                _sg_call(ec2.authorize_security_group_ingress,
                     GroupId=sg_id,
                     IpPermissions=[
                         {
@@ -920,23 +1002,42 @@ class AwsHostProvider:
         )
         if bad:
             raise ConfigError(f"ports {bad} cannot be opened to students")
-        ec2 = self._client(config)
-        vpc_id = self._vpc_id_for_subnet(ec2, str(config["subnet_id"]))
         key = load_lab_ssh_key(workshop)
-        sg_id = (
-            self._find_managed_sg(ec2, vpc_id=vpc_id, identity=self.identity_tags(config, key))
-            if key is not None else None
-        )
-        if sg_id is None:
+        if key is None:
             raise ConfigError(
                 f"no rodeo-managed security group of yours for workshop {workshop!r} "
                 "(run `rodeo fleet provision` first, from the machine that deployed it)"
             )
+        identity = self.identity_tags(config, key)
         caller_ip = self._caller_ip_fn()
-        self._reconcile_managed_sg_ingress(
-            ec2, sg_id, f"{caller_ip}/32", open_ports=tuple(open_ports)
-        )
-        return sg_id
+        home = str(config["region"])
+        done: list[str] = []
+        failed: list[str] = []
+        # Every region of the lab: with placement the home region may hold no lab at all.
+        for region in self.lab_regions(config, key):
+            rec2 = self._client_in(config, region)
+            try:
+                vpc_id = (self._vpc_id_for_subnet(rec2, str(config["subnet_id"]))
+                          if region == home and config.get("subnet_id") else None)
+                sg_id = self._find_managed_sg(rec2, vpc_id=vpc_id, identity=identity)
+                if sg_id:
+                    self._reconcile_managed_sg_ingress(
+                        rec2, sg_id, f"{caller_ip}/32", open_ports=tuple(open_ports)
+                    )
+                    done.append(sg_id)
+            except Exception as exc:  # noqa: BLE001 - reported below with the others
+                failed.append(f"{region}: {exc}")
+        if failed:
+            raise ConfigError(
+                "student access changed only partly (done: "
+                f"{', '.join(done) or 'none'}); failed in {'; '.join(failed)}. Run it again."
+            )
+        if not done:
+            raise ConfigError(
+                f"no rodeo-managed security group of yours for workshop {workshop!r} "
+                "(run `rodeo fleet provision` first, from the machine that deployed it)"
+            )
+        return ",".join(done)
 
     def _cleanup_managed_sg(
         self,
@@ -956,9 +1057,9 @@ class AwsHostProvider:
         """
         try:
             subnet_id = str(config.get("subnet_id") or "")
-            if not subnet_id:
+            if not subnet_id and not config.get("_any_vpc"):
                 return None
-            vpc_id = self._vpc_id_for_subnet(ec2, subnet_id)
+            vpc_id = self._vpc_id_for_subnet(ec2, subnet_id) if subnet_id else None
             sg_id = self._find_managed_sg(ec2, vpc_id=vpc_id, identity=identity)
             if not sg_id:
                 return None
@@ -1106,14 +1207,39 @@ class AwsHostProvider:
         spec: ProvisionSpec,
         config: dict[str, Any],
     ) -> list[ProvisionedHost]:
+        """Create or reuse the lab hosts of ``spec``.
+
+        Without ``config['placement']`` every host goes to ``config['region']``
+        and ``config['subnet_id']``, exactly as before placement existed. With
+        it (multi-region placement, ``rodeo/fleet/placement.py``) each entry
+        ``{region, subnet_id, instance_type?, capacity_reservation_id?, hosts}``
+        says where its new hosts are created. A host that already runs anywhere
+        in the lab's regions stays where it is.
+
+        Slots run in parallel. If one fails, the hosts the others brought up are
+        still returned, on the raised PartialProvision, so the caller records them.
+        """
         profile = str(config.get("lab_profile") or config.get("profile") or "harvester")
         cfg = self.apply_instance_selection(config, profile=profile)
         self.validate(cfg)
         reject_reserved_labels(cfg.get("labels"))
+        placed_mode = bool(cfg.get("placement"))
+        if placed_mode:
+            if cfg.get("ami") or cfg.get("security_group_ids"):
+                raise ConfigError("provider.placement cannot be used with provider.ami or "
+                                  "provider.security_group_ids: both exist in one region only")
+            if cfg.get("host_to_host"):
+                raise ConfigError("provider.placement cannot be used with host_to_host: hosts in "
+                                  "different regions do not share a network")
+        slots = self._placement_slots(cfg, spec.host_ids)
+        home = str(cfg["region"])
         ec2 = self._client(cfg)
         cfg = dict(cfg)
-        cfg["ami"] = self.resolve_ami(ec2, cfg)
-        lab_key, mine = self._lab_key(ec2, cfg, spec.workshop)
+        if not placed_mode and not cfg.get("ami"):
+            # Before the key: a bad AMI filter must not leave a fresh key pair behind.
+            cfg["ami"] = self.resolve_ami(ec2, cfg)
+        slot_regions = tuple(dict.fromkeys(str(sl["region"]) for sl in slots))
+        lab_key, mine = self._lab_key(ec2, cfg, spec.workshop, regions=slot_regions)
         identity = self.identity_tags(cfg, lab_key)
         key_path = str(lab_key.private)
         # The lab's own key for the SSH wait, whatever ProvisionSpec carried.
@@ -1128,41 +1254,206 @@ class AwsHostProvider:
         )
         cfg["key_name"] = lab_key.key_name
         cfg["public_key"] = lab_key.public.read_text()
-        out: list[ProvisionedHost] = []
-        to_create: list[str] = []
-        existing_map: dict[str, dict[str, Any]] = {}
-        for inst in mine:
-            tags = _tags(inst)
-            if tags.get(TAG_ROLE) in NON_LAB_ROLES:
+        # Hosts that already exist, in any region of this lab.
+        existing: dict[str, tuple[str, dict[str, Any]]] = {}
+        by_region = {home: mine}
+        for r in (*self.lab_regions(cfg, lab_key), *slot_regions):
+            if r not in by_region:
+                by_region[r] = self._mine(self._client_in(cfg, r), spec.workshop, lab_key)
+        for r, insts in by_region.items():
+            for inst in insts:
+                tags = _tags(inst)
+                if tags.get(TAG_ROLE) in NON_LAB_ROLES:
+                    continue
+                hid = tags.get(TAG_HOST_ID)
+                if hid and hid not in existing:
+                    existing[hid] = (r, inst)
+        # One work item per (region, subnet, type, reservation): its new hosts,
+        # plus hosts alive in that region. A live host stays where it runs.
+        work: list[tuple[dict[str, Any], list[str]]] = []
+        if not placed_mode:
+            # One region, one subnet: one work item for every host, as before placement.
+            scfg = dict(cfg)
+            if any(h not in existing for h in wait_spec.host_ids) and not scfg.get("security_group_ids"):
+                self.assert_available(scfg, count=sum(1 for h in wait_spec.host_ids if h not in existing))
+                scfg["security_group_ids"] = self._resolve_security_groups(
+                    ec2, scfg, workshop=wait_spec.workshop, identity=identity)
+            elif any(h not in existing for h in wait_spec.host_ids):
+                self.assert_available(scfg, count=sum(1 for h in wait_spec.host_ids if h not in existing))
+            return self._provision_slot(ec2, scfg, wait_spec, list(wait_spec.host_ids), existing,
+                                        identity, lab_key, key_path, placed_mode=False)
+        for sl in slots:
+            r = str(sl["region"])
+            new = [h for h in sl["hosts"] if h not in existing]
+            if not new:
                 continue
-            hid = tags.get(TAG_HOST_ID)
-            if hid and hid not in existing_map:
-                existing_map[hid] = inst
-        for host_id in wait_spec.host_ids:
-            if host_id not in existing_map:
-                to_create.append(host_id)
-        if to_create:
-            self.assert_available(cfg, count=len(to_create))
-        # Real managed SG (create/reuse + reconcile to this machine's current
-        # IP) only after capacity is confirmed: a failed capacity check must
-        # not leave a security group behind. No-op when the operator supplied
-        # provider.security_group_ids explicitly.
-        cfg["security_group_ids"] = self._resolve_security_groups(
-            ec2, cfg, workshop=wait_spec.workshop, identity=identity
-        )
-        for host_id in wait_spec.host_ids:
-            if host_id in existing_map:
-                inst = existing_map[host_id]
-                action = "reuse"
+            scfg = {k: v for k, v in cfg.items() if k not in ("subnet_id", "capacity_reservation_id")}
+            scfg["region"] = r
+            if r != home:
+                scfg.pop("ami", None)
+            subnet = sl.get("subnet_id") or (cfg.get("subnet_id") if r == home else "")
+            if not subnet:
+                raise ConfigError(f"placement for region {r} needs a subnet_id")
+            scfg["subnet_id"] = subnet
+            for k in ("instance_type", "capacity_reservation_id"):
+                if sl.get(k):
+                    scfg[k] = sl[k]
+            work.append((scfg, new))
+        live_by_region: dict[str, list[str]] = {}
+        for hid in wait_spec.host_ids:
+            if hid in existing:
+                live_by_region.setdefault(existing[hid][0], []).append(hid)
+        for r, hids in live_by_region.items():
+            scfg = {k: v for k, v in cfg.items() if k not in ("subnet_id", "capacity_reservation_id")}
+            scfg["region"] = r
+            if r == home and cfg.get("subnet_id"):
+                scfg["subnet_id"] = cfg["subnet_id"]
+            work.append((scfg, hids))
+        if not work:
+            return []
+        # Security groups once per region and VPC, before the slots run in
+        # parallel: two slots creating or editing the same SG would race.
+        sg_cache: dict[tuple[str, str], list[str]] = {}
+        reconciled: set[str] = set()
+        for scfg, hids in work:
+            if not any(h not in existing for h in hids):
+                # Only reused hosts here: their SG still follows this machine's IP.
+                r = str(scfg["region"])
+                if r not in reconciled:
+                    reconciled.add(r)
+                    rec2 = self._client(scfg)
+                    sg = self._find_managed_sg(rec2, vpc_id=None, identity=identity)
+                    if sg:
+                        self._reconcile_managed_sg_ingress(rec2, sg, f"{self._caller_ip_fn()}/32")
+                continue
+            if not scfg.get("subnet_id"):
+                continue
+            sec2 = self._client(scfg)
+            if not scfg.get("capacity_reservation_id"):
+                if "ami" not in scfg:
+                    scfg["ami"] = self.resolve_ami(sec2, scfg)
+                # Capacity before any SG is made: a failed check leaves nothing behind.
+                self.assert_available(scfg, count=sum(1 for h in hids if h not in existing))
+            vpc = self._vpc_id_for_subnet(sec2, str(scfg["subnet_id"]))
+            if (scfg["region"], vpc) not in sg_cache:
+                sg_cache[(scfg["region"], vpc)] = self._resolve_security_groups(
+                    sec2, scfg, workshop=wait_spec.workshop, identity=identity)
+            scfg["security_group_ids"] = sg_cache[(scfg["region"], vpc)]
+
+        def run(item: tuple[dict[str, Any], list[str]]) -> list[ProvisionedHost]:
+            scfg, hosts = item
+            sec2 = self._client(scfg)
+            return self._provision_slot(sec2, scfg, wait_spec, hosts, existing, identity, lab_key,
+                                        key_path, placed_mode=placed_mode)
+
+        done: list[ProvisionedHost] = []
+        errors: list[BaseException] = []
+        if len(work) == 1:
+            done = run(work[0])
+        else:
+            from concurrent.futures import ThreadPoolExecutor, as_completed
+
+            with ThreadPoolExecutor(max_workers=min(len(work), 8)) as pool:
+                futures = [pool.submit(run, item) for item in work]
+                for fut in as_completed(futures):
+                    try:
+                        done += fut.result()
+                    except Exception as exc:  # noqa: BLE001 - raised below, after the others
+                        errors.append(exc)
+        got = {h.id: h for h in done}
+        ordered = [got[h] for h in wait_spec.host_ids if h in got]
+        if errors:
+            raise PartialProvision(str(errors[0]), ordered) from errors[0]
+        return ordered
+
+    @staticmethod
+    def _placement_slots(cfg: dict[str, Any], host_ids: list[str]) -> list[dict[str, Any]]:
+        placement = cfg.get("placement")
+        if not placement:
+            return [{"region": str(cfg["region"]), "subnet_id": cfg.get("subnet_id"),
+                     "hosts": list(host_ids)}]
+        if not isinstance(placement, list):
+            raise ConfigError("provider.placement must be a list of {region, subnet_id, hosts}")
+        slots: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for entry in placement:
+            if not isinstance(entry, dict) or not entry.get("region"):
+                raise ConfigError("each provider.placement entry needs a region")
+            hosts = [str(h) for h in entry.get("hosts") or []]
+            dup = seen.intersection(hosts)
+            if dup:
+                raise ConfigError(f"hosts placed twice: {sorted(dup)}")
+            seen.update(hosts)
+            slots.append({**entry, "region": str(entry["region"]), "hosts": hosts})
+        missing = [h for h in host_ids if h not in seen]
+        if missing:
+            # Unplaced hosts (an older inventory, a host added by hand) go home.
+            slots.append({"region": str(cfg["region"]), "subnet_id": cfg.get("subnet_id"),
+                          "hosts": missing})
+        for sl in slots:
+            sl["hosts"] = [h for h in sl["hosts"] if h in host_ids]
+        return [sl for sl in slots if sl["hosts"]]
+
+    def _provision_slot(
+        self,
+        ec2: Any,
+        cfg: dict[str, Any],
+        wait_spec: ProvisionSpec,
+        host_ids: list[str],
+        existing: dict[str, tuple[str, dict[str, Any]]],
+        identity: dict[str, str],
+        lab_key: LabKey,
+        key_path: str,
+        *,
+        placed_mode: bool = False,
+    ) -> list[ProvisionedHost]:
+        """Create or reuse ``host_ids`` in ``cfg['region']`` / ``cfg['subnet_id']``.
+        AMI, capacity and security group were settled by ``provision``."""
+        cfg = dict(cfg)
+        if any(h not in existing for h in host_ids) and "ami" not in cfg:
+            cfg["ami"] = self.resolve_ami(ec2, cfg)
+        if not placed_mode and cfg.get("subnet_id") and not cfg.get("security_group_ids"):
+            # Single region, only reused hosts: reconcile the SG to this
+            # machine's IP as before.
+            cfg["security_group_ids"] = self._resolve_security_groups(
+                ec2, cfg, workshop=wait_spec.workshop, identity=identity
+            )
+        # Launch (or start) every host first, then wait for each: a hundred labs
+        # boot in parallel, and the capacity reserved for them is used within
+        # minutes instead of one host at a time.
+        launched: dict[str, tuple[dict[str, Any], str]] = {}
+        for host_id in host_ids:
+            if host_id in existing:
+                inst = existing[host_id][1]
                 if inst["State"]["Name"] in ("stopped", "stopping"):
+                    self._clear_reservation_target(ec2, inst)
                     ec2.start_instances(InstanceIds=[inst["InstanceId"]])
+                launched[host_id] = (inst, "reuse")
             else:
-                inst = self._create(ec2, wait_spec, cfg, host_id, identity)
-                action = "create"
+                launched[host_id] = (self._create(ec2, wait_spec, cfg, host_id, identity), "create")
+        out: list[ProvisionedHost] = []
+        try:
+            self._finish_slot(ec2, cfg, wait_spec, host_ids, launched, identity, lab_key, key_path,
+                              placed_mode, out)
+        except PartialProvision:
+            raise
+        except Exception as exc:
+            if not placed_mode:
+                raise  # one region: fails exactly as before placement existed
+            # The hosts that are up go back to the caller to be recorded.
+            raise PartialProvision(str(exc), out) from exc
+        return out
+
+    def _finish_slot(self, ec2: Any, cfg: dict[str, Any], wait_spec: ProvisionSpec, host_ids: list[str],
+                     launched: dict[str, tuple[dict[str, Any], str]], identity: dict[str, str],
+                     lab_key: LabKey, key_path: str, placed_mode: bool, out: list[ProvisionedHost]) -> None:
+        for host_id in host_ids:
+            inst, action = launched[host_id]
             inst = self._wait_running(ec2, inst["InstanceId"], timeout=float(cfg.get("wait_timeout") or 600))
             public_ip = (inst.get("PublicIpAddress") or "").strip()
             if action == "create":
-                forget_host_key(wait_spec.workshop, public_ip)  # EC2 reuses public IPs
+                with _KNOWN_HOSTS_LOCK:  # slots run in parallel; one known_hosts file
+                    forget_host_key(wait_spec.workshop, public_ip)  # EC2 reuses public IPs
             if not public_ip:
                 raise ConfigError(
                     f"AWS instance {inst['InstanceId']} ({host_id}) has no public IP: "
@@ -1174,6 +1465,15 @@ class AwsHostProvider:
                 **(cfg.get("labels") or {}),
                 "deployment": identity[TAG_DEPLOYMENT],
             }
+            if placed_mode:
+                labels[LABEL_REGION] = str(cfg["region"])
+                az = str((inst.get("Placement") or {}).get("AvailabilityZone") or "")
+                if az:
+                    labels[LABEL_AZ] = az
+                subnet = str(inst.get("SubnetId") or cfg.get("subnet_id") or "")
+                if subnet:
+                    labels[LABEL_SUBNET] = subnet
+                labels[LABEL_TYPE] = str(inst.get("InstanceType") or cfg.get("instance_type") or "")
             expiry_tag = _tag(inst, deadman.TAG_EXPIRES_AT)
             if expiry_tag:
                 labels["expires_at"] = expiry_tag
@@ -1207,7 +1507,22 @@ class AwsHostProvider:
                 provider_id=host.provider_id,
             )
             out.append(host)
-        return out
+
+    @staticmethod
+    def _clear_reservation_target(ec2: Any, inst: dict[str, Any]) -> None:
+        """A host launched into a capacity reservation keeps targeting it, and
+        once the reservation is cancelled it cannot start again. While it is
+        stopped, point it at no reservation."""
+        target = (inst.get("CapacityReservationSpecification") or {}).get("CapacityReservationTarget")
+        if not target or inst["State"]["Name"] != "stopped":
+            return
+        try:
+            ec2.modify_instance_capacity_reservation_attributes(
+                InstanceId=inst["InstanceId"],
+                CapacityReservationSpecification={"CapacityReservationPreference": "none"},
+            )
+        except Exception:  # noqa: BLE001 - start_instances reports the real problem
+            pass
 
     def deprovision(
         self,
@@ -1217,80 +1532,97 @@ class AwsHostProvider:
         """Terminate this caller's deployment of ``spec.workshop`` (never a
         teammate's lab with the same name): matched by deployment id + owner,
         by the local key for labs from before issue #175, or, without a local
-        key, only the instance ids this machine recorded."""
+        key, only the instance ids this machine recorded.
+
+        A multi-region lab is torn down in every region its key was imported
+        into; the key goes once no instance is left in any of them."""
         self.validate(config)
         ec2 = self._client(config)
         owner = self.owner(config)
         key = load_lab_ssh_key(spec.workshop)
-        if key is not None:
-            lab = self._mine(ec2, spec.workshop, key)
-            self._adopt(ec2, config, spec.workshop, key, lab)
-            identity: dict[str, str] | None = self.identity_tags(config, key)
-        else:
-            lab = self._recorded(ec2, spec, owner)
-            deps = {_tags(i).get(TAG_DEPLOYMENT) for i in lab} - {None}
-            identity = (
-                deployment_tags(owner, deps.pop(), _rodeo_version()) if len(deps) == 1 else None
-            )
-        targets: list[tuple[str, str]] = []  # host_id, instance_id
+        home = str(config["region"])
+        regions = list(self.lab_regions(config, key))
+        results: list[DeprovisionResult] = []
+        terminated_ids: set[str] = set()
         want = set(spec.host_ids) if spec.host_ids else None
-        for inst in lab:
-            tags = _tags(inst)
-            hid = tags.get(TAG_HOST_ID) or inst["InstanceId"]
-            if tags.get(TAG_ROLE) in NON_LAB_ROLES:
-                continue  # the portal and the operator host have their own teardown
-            if want is not None and hid not in want:
-                continue
-            targets.append((hid, inst["InstanceId"]))
+        found_any = False
+        for region in regions:
+            rcfg = config if region == home else {
+                k: v for k, v in config.items() if k not in ("subnet_id", "placement")
+            } | {"region": region, "_any_vpc": True}
+            rec2 = ec2 if region == home else self._client(rcfg)
+            if key is not None:
+                lab = self._mine(rec2, spec.workshop, key)
+                self._adopt(rec2, rcfg, spec.workshop, key, lab)
+                identity: dict[str, str] | None = self.identity_tags(rcfg, key)
+            else:
+                lab = self._recorded(rec2, spec, owner)
+                deps = {_tags(i).get(TAG_DEPLOYMENT) for i in lab} - {None}
+                identity = (
+                    deployment_tags(owner, deps.pop(), _rodeo_version()) if len(deps) == 1 else None
+                )
+            targets: list[tuple[str, str]] = []  # host_id, instance_id
+            for inst in lab:
+                tags = _tags(inst)
+                hid = tags.get(TAG_HOST_ID) or inst["InstanceId"]
+                if tags.get(TAG_ROLE) in NON_LAB_ROLES:
+                    continue  # the portal and the operator host have their own teardown
+                if want is not None and hid not in want:
+                    continue
+                targets.append((hid, inst["InstanceId"]))
+            if targets:
+                found_any = True
+                ids = [iid for _, iid in targets]
+                try:
+                    rec2.terminate_instances(InstanceIds=ids)
+                    self._drop_ttl_alarms(rcfg, ids)
+                    results += [
+                        DeprovisionResult(id=hid, ok=True, provider_id=iid, detail="terminating")
+                        for hid, iid in targets
+                    ]
+                except Exception as exc:  # noqa: BLE001
+                    results += [
+                        DeprovisionResult(id=hid, ok=False, error=str(exc), provider_id=iid)
+                        for hid, iid in targets
+                    ]
+                terminated_ids.update(ids)
 
-        if not targets:
-            results = [
+            # Managed-SG cleanup (only ours to delete when the operator didn't
+            # supply provider.security_group_ids), and only once nothing else of
+            # this deployment is still alive in this region: `spec.host_ids` can
+            # scope a partial teardown (Fleet destroying one student while others
+            # keep running). A fresh re-query is the authoritative check, correct
+            # whether termination above succeeded, failed or found nothing to do.
+            if not config.get("security_group_ids") and identity is not None:
+                remaining = self._deployment_instances(rec2, identity)
+                if key is not None:
+                    remaining += self._mine(rec2, spec.workshop, key)
+                # The portal VM (F5.2) has its own SG and lifecycle: it must not keep
+                # the lab SG alive, or `fleet deprovision --keep-portal` leaks it.
+                still_alive = any(
+                    inst["InstanceId"] not in terminated_ids
+                    and _tag(inst, TAG_ROLE) not in NON_LAB_ROLES
+                    for inst in remaining
+                )
+                if not still_alive:
+                    cleanup = self._cleanup_managed_sg(rec2, rcfg, identity=identity)
+                    if cleanup:
+                        results.append(cleanup)
+
+        if not found_any:
+            no_match = [
                 DeprovisionResult(id=hid, ok=True, detail="no matching instance")
                 for hid in (spec.host_ids or [])
             ] or [
                 DeprovisionResult(id="*", ok=True, detail="no matching instances")
             ]
-        else:
-            ids = [iid for _, iid in targets]
-            try:
-                ec2.terminate_instances(InstanceIds=ids)
-                self._drop_ttl_alarms(config, ids)
-                results = [
-                    DeprovisionResult(id=hid, ok=True, provider_id=iid, detail="terminating")
-                    for hid, iid in targets
-                ]
-            except Exception as exc:  # noqa: BLE001
-                results = [
-                    DeprovisionResult(id=hid, ok=False, error=str(exc), provider_id=iid)
-                    for hid, iid in targets
-                ]
-
-        # Managed-SG cleanup (only ours to delete when the operator didn't
-        # supply provider.security_group_ids), and only once nothing else of
-        # this deployment is still alive: `spec.host_ids` can scope a partial
-        # teardown (Fleet destroying one student while others keep running).
-        # A fresh re-query is the authoritative check, correct whether
-        # termination above succeeded, failed or found nothing to do.
-        terminated_ids = {iid for _, iid in targets}
-        if not config.get("security_group_ids") and identity is not None:
-            remaining = self._deployment_instances(ec2, identity)
-            if key is not None:
-                remaining += self._mine(ec2, spec.workshop, key)
-            # The portal VM (F5.2) has its own SG and lifecycle: it must not keep
-            # the lab SG alive, or `fleet deprovision --keep-portal` leaks it.
-            still_alive = any(
-                inst["InstanceId"] not in terminated_ids
-                and _tag(inst, TAG_ROLE) not in NON_LAB_ROLES
-                for inst in remaining
-            )
-            if not still_alive:
-                cleanup = self._cleanup_managed_sg(ec2, config, identity=identity)
-                if cleanup:
-                    results.append(cleanup)
+            results = no_match + results
         # The lab key lives exactly as long as the lab: gone with its last
-        # instance. The portal counts here (it was launched with this key).
-        if key is not None and not self._mine(ec2, spec.workshop, key, exclude=terminated_ids):
-            key_result = self._delete_lab_key(ec2, spec.workshop)
+        # instance in any region. The portal counts here (it was launched with
+        # this key).
+        if key is not None and not self._mine(ec2, spec.workshop, key, exclude=terminated_ids) \
+                and not self._mine_elsewhere(config, spec.workshop, key, exclude=terminated_ids):
+            key_result = self._delete_lab_key(ec2, spec.workshop, config)
             if key_result:
                 results.append(key_result)
         return results
@@ -1412,6 +1744,7 @@ class AwsHostProvider:
 
     def _lab_key(
         self, ec2: Any, cfg: dict[str, Any], workshop: str,
+        *, regions: tuple[str, ...] = (),
     ) -> tuple[LabKey, list[dict[str, Any]]]:
         """The SSH key this deployment of ``workshop`` uses, and its live instances.
 
@@ -1419,33 +1752,89 @@ class AwsHostProvider:
         with (older untagged ones get adopted). Otherwise this is a new
         deployment: a freshly generated key and deployment id, after the
         previous key is deleted locally and in EC2. A teammate's lab with the
-        same name is not ours and does not block this."""
+        same name is not ours and does not block this.
+
+        "Live instances" counts every region the key was imported into, so a
+        multi-region lab whose hosts are all outside ``cfg['region']`` keeps
+        its key. The key pair is imported into ``cfg['region']`` and into each
+        of ``regions``; the instances returned are those in ``cfg['region']``."""
         region = str(cfg.get("region") or "")
         self.owner(cfg)
         self._sweep_stale_lab_keys(ec2, region, skip=workshop)
         key = load_lab_ssh_key(workshop)
         mine = self._mine(ec2, workshop, key)
-        if mine and key is not None:
+        elsewhere = self._mine_elsewhere(cfg, workshop, key)
+        if (mine or elsewhere) and key is not None:
             self._adopt(ec2, cfg, workshop, key, mine)
         else:
             if key is not None:
-                delete_ec2_key_pair(ec2, key.key_name)
+                self._delete_key_pairs(cfg, key)
             key = new_lab_ssh_key(workshop, region=region)
             mine = []
-        ensure_ec2_key_pair(
-            ec2,
-            key_name=key.key_name,
-            public_key=key.public,
-            tags={TAG_MANAGED_BY: TAG_MANAGED_BY_VALUE, TAG_WORKSHOP: workshop,
-                  **self.identity_tags(cfg, key)},
-        )
+        for r in dict.fromkeys((region, *regions)):
+            ensure_ec2_key_pair(
+                self._client_in(cfg, r) if r != region else ec2,
+                key_name=key.key_name,
+                public_key=key.public,
+                tags={TAG_MANAGED_BY: TAG_MANAGED_BY_VALUE, TAG_WORKSHOP: workshop,
+                      **self.identity_tags(cfg, key)},
+            )
+            key = add_lab_key_region(workshop, r) or key
         return key, mine
 
-    def _delete_lab_key(self, ec2: Any, workshop: str) -> DeprovisionResult | None:
+    def _mine_elsewhere(
+        self, cfg: dict[str, Any], workshop: str, key: LabKey | None,
+        *, exclude: set[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """This deployment's live instances in the key's regions other than
+        ``cfg['region']``."""
+        if key is None:
+            return []
+        home = str(cfg.get("region") or "")
+        out: list[dict[str, Any]] = []
+        for r in self.lab_regions(cfg, key):
+            if r != home:
+                out += self._mine(self._client_in(cfg, r), workshop, key, exclude=exclude)
+        return out
+
+    def _deployment_alive_anywhere(self, cfg: dict[str, Any], key: LabKey) -> bool:
+        """Any live instance of the key's deployment in any enabled region. The
+        sweep has no inventory, and a key's region list can be stale (an
+        operator push), so before a key goes it looks everywhere."""
+        if not key.deployment:
+            return False
+        try:
+            regions = self.enabled_regions(cfg)
+        except Exception:  # noqa: BLE001 - cannot tell: keep the key
+            return True
+        flt = [{"Name": f"tag:{TAG_MANAGED_BY}", "Values": [TAG_MANAGED_BY_VALUE]},
+               {"Name": f"tag:{TAG_DEPLOYMENT}", "Values": [key.deployment]}]
+        for r in regions:
+            try:
+                if self._live_instances(self._client_in(cfg, r), flt):
+                    return True
+            except Exception:  # noqa: BLE001
+                return True
+        return False
+
+    def _delete_key_pairs(self, cfg: dict[str, Any], key: LabKey) -> bool:
+        """Delete the key pair in every region it lives in. True when all went."""
+        ok = True
+        for r in self.lab_regions(cfg, key):
+            ok = delete_ec2_key_pair(self._client_in(cfg, r), key.key_name) and ok
+        return ok
+
+    def _delete_lab_key(
+        self, ec2: Any, workshop: str, cfg: dict[str, Any] | None = None,
+    ) -> DeprovisionResult | None:
         key = load_lab_ssh_key(workshop)
         if key is None:
             return None
-        if not delete_ec2_key_pair(ec2, key.key_name):
+        if cfg is not None and len(self.lab_regions(cfg, key)) > 1:
+            deleted = self._delete_key_pairs(cfg, key)
+        else:
+            deleted = delete_ec2_key_pair(ec2, key.key_name)
+        if not deleted:
             return DeprovisionResult(
                 id="key-pair", ok=True, provider_id=key.key_name,
                 detail="delete failed - re-run destroy to retry",
@@ -1458,9 +1847,10 @@ class AwsHostProvider:
         """Delete this machine's lab keys whose lab is gone (dead-man switch,
         console termination): the key pair in EC2 and the private key here.
         Only keys recorded for ``region``, older than ORPHAN_GRACE_HOURS, and
-        only when no instance of that key's own deployment is left; never fails
-        the caller. The grace keeps a second ``fleet up`` on this machine from
-        deleting the key of a lab still provisioning (no instances yet)."""
+        only when no instance of that key's own deployment is left in any of
+        its regions; never fails the caller. The grace keeps a second ``fleet
+        up`` on this machine from deleting the key of a lab still provisioning
+        (no instances yet)."""
         try:
             cutoff = time.time() - ORPHAN_GRACE_HOURS * 3600
             for key in list_lab_ssh_keys():
@@ -1470,7 +1860,14 @@ class AwsHostProvider:
                     continue
                 if self._mine(ec2, key.workshop, key):
                     continue
-                if delete_ec2_key_pair(ec2, key.key_name):
+                cfg = {"region": region}
+                if self._mine_elsewhere(cfg, key.workshop, key):
+                    continue
+                if self._deployment_alive_anywhere(cfg, key):
+                    continue
+                gone = (self._delete_key_pairs(cfg, key) if len(key.regions) > 1
+                        else delete_ec2_key_pair(ec2, key.key_name))
+                if gone:
                     delete_lab_ssh_key(key.workshop)
         except Exception:  # noqa: BLE001 — housekeeping only
             pass
@@ -1564,6 +1961,14 @@ class AwsHostProvider:
                     "Ebs": {"VolumeSize": vol, "VolumeType": "gp3", "DeleteOnTermination": True},
                 }
             ]
+        reservation = str(config.get("capacity_reservation_id") or "")
+        if reservation:
+            # Launch only into the capacity reserved for this host (fleet
+            # placement reserves first, then launches).
+            kwargs["CapacityReservationSpecification"] = {
+                "CapacityReservationPreference": "capacity-reservations-only",
+                "CapacityReservationTarget": {"CapacityReservationId": reservation},
+            }
         itype = str(config["instance_type"]).lower()
         nested = config.get("nested_virtualization")
         if nested is None:
@@ -1952,8 +2357,9 @@ class AwsHostProvider:
             results.append(DeprovisionResult(id=OPERATOR_SG_RESOURCE, ok=detail == "deleted",
                                              provider_id=sg_id, detail=detail))
         exclude = {inst["InstanceId"]} if inst is not None else set()
-        if not self._mine(ec2, workshop, key, exclude=exclude):
-            key_result = self._delete_lab_key(ec2, workshop)
+        if not self._mine(ec2, workshop, key, exclude=exclude) \
+                and not self._mine_elsewhere(config, workshop, key, exclude=exclude):
+            key_result = self._delete_lab_key(ec2, workshop, config)
             if key_result:
                 results.append(key_result)
         return results
@@ -2006,13 +2412,22 @@ class AwsHostProvider:
             results.append(DeprovisionResult(id="portal-security-group", ok=True,
                                              provider_id=sg_id, detail=detail))
         exclude = {inst["InstanceId"]} if inst is not None else set()
-        if not self._mine(ec2, workshop, key, exclude=exclude):
-            key_result = self._delete_lab_key(ec2, workshop)
+        if not self._mine(ec2, workshop, key, exclude=exclude) \
+                and not self._mine_elsewhere(config, workshop, key, exclude=exclude):
+            key_result = self._delete_lab_key(ec2, workshop, config)
             if key_result:
                 results.append(key_result)
         return results
 
     # ------------------------------------------------------------------ rodeo cloud (issue #175)
+    def enabled_regions(self, config: dict[str, Any]) -> list[str]:
+        """Every region this account can use (enabled by default or opted in)."""
+        ec2 = self._client(config)
+        resp = ec2.describe_regions(Filters=[
+            {"Name": "opt-in-status", "Values": ["opt-in-not-required", "opted-in"]},
+        ])
+        return sorted(str(r["RegionName"]) for r in resp.get("Regions") or [])
+
     def list_deployments(self, config: dict[str, Any]) -> list[dict[str, Any]]:
         """Every live rodeo instance in the region, grouped by deployment.
 
@@ -2048,6 +2463,22 @@ class AwsHostProvider:
             if expires and (not row["expires"] or expires > row["expires"]):
                 row["expires"] = expires
         return sorted(groups.values(), key=lambda r: (r["workshop"], r["deployment"]))
+
+    def deployment_owners(self, config: dict[str, Any], deployment: str) -> set[str]:
+        """Owner tags on anything of ``deployment`` in ``config['region']``
+        (instances, security groups, key pairs). Empty: nothing there."""
+        ec2 = self._client(config)
+        dep_filter = [
+            {"Name": f"tag:{TAG_MANAGED_BY}", "Values": [TAG_MANAGED_BY_VALUE]},
+            {"Name": f"tag:{TAG_DEPLOYMENT}", "Values": [deployment]},
+        ]
+        insts = self._live_instances(ec2, dep_filter)
+        sgs = ec2.describe_security_groups(Filters=dep_filter).get("SecurityGroups") or []
+        try:
+            pairs = ec2.describe_key_pairs(Filters=dep_filter).get("KeyPairs") or []
+        except Exception:  # noqa: BLE001
+            pairs = []
+        return {_tags(r).get(TAG_OWNER, "") for r in [*insts, *sgs, *pairs]}
 
     def destroy_deployment(
         self, config: dict[str, Any], deployment: str, *, allow_foreign: bool = False,
@@ -2243,7 +2674,211 @@ class AwsHostProvider:
         verb = "would delete" if dry_run else "deleted"
         results += [DeprovisionResult(id="ttl-alarm", ok=True, provider_id=n,
                                       detail=f"{verb} (its instance is gone)") for n in stale]
+        try:
+            held = self.stale_reservations(config)
+            if held and not dry_run:
+                self.cancel_reservations(config, held)
+        except Exception:  # noqa: BLE001 - they also expire on their own (RESERVATION_HOURS)
+            held = []
+        verb = "would cancel" if dry_run else "cancelled"
+        results += [DeprovisionResult(id="capacity-reservation", ok=True, provider_id=cr,
+                                      detail=f"{verb} (left by a placement run)") for cr in held]
+        try:
+            results += self.prune_rodeo_vpc(config, grace_hours=grace_hours, dry_run=dry_run)
+        except Exception:  # noqa: BLE001 - a VPC costs nothing; the next prune retries
+            pass
         return results
+
+    # ------------------------------------------------------------------ rodeo VPC
+    def rodeo_vpc_subnets(self, config: dict[str, Any]) -> dict[str, str]:
+        """az -> public subnet of this caller's rodeo VPC in ``config['region']``
+        (empty when there is none)."""
+        ec2 = self._client(config)
+        vpc = self._rodeo_vpc(ec2, self.owner(config))
+        if vpc is None:
+            return {}
+        subnets = ec2.describe_subnets(Filters=[{"Name": "vpc-id", "Values": [vpc]}]).get("Subnets") or []
+        return {str(sn["AvailabilityZone"]): str(sn["SubnetId"]) for sn in subnets
+                if sn.get("MapPublicIpOnLaunch") and _tags(sn).get(TAG_MANAGED_BY) == TAG_MANAGED_BY_VALUE}
+
+    @staticmethod
+    def _rodeo_vpc(ec2: Any, owner: str) -> str | None:
+        vpcs = ec2.describe_vpcs(Filters=[
+            {"Name": f"tag:{TAG_MANAGED_BY}", "Values": [TAG_MANAGED_BY_VALUE]},
+            {"Name": f"tag:{TAG_RESOURCE}", "Values": [VPC_RESOURCE]},
+            {"Name": f"tag:{TAG_OWNER}", "Values": [owner]},
+        ]).get("Vpcs") or []
+        return str(vpcs[0]["VpcId"]) if vpcs else None
+
+    def ensure_rodeo_vpc(self, config: dict[str, Any], azs: list[str]) -> dict[str, str]:
+        """A public VPC of this caller's in a region without a default VPC:
+        an internet gateway, a default route and one public subnet per AZ in
+        ``azs``. Reused by later deployments (VPCs cost nothing); `rodeo cloud
+        prune` deletes it once no instance is left in it. Returns az -> subnet."""
+        import ipaddress
+
+        ec2 = self._client(config)
+        owner = self.owner(config)
+        tags = {TAG_MANAGED_BY: TAG_MANAGED_BY_VALUE, TAG_OWNER: owner, TAG_RESOURCE: VPC_RESOURCE,
+                TAG_CREATED_AT: deadman.iso(datetime.now(timezone.utc)), "Name": "rodeo"}
+
+        def spec(rtype: str) -> list[dict[str, Any]]:
+            return [{"ResourceType": rtype, "Tags": _tag_list(tags)}]
+
+        vpc = self._rodeo_vpc(ec2, owner)
+        if vpc is None:
+            vpc = str(ec2.create_vpc(CidrBlock=RODEO_VPC_CIDR, TagSpecifications=spec("vpc"))["Vpc"]["VpcId"])
+            ec2.get_waiter("vpc_available").wait(VpcIds=[vpc])
+            ec2.modify_vpc_attribute(VpcId=vpc, EnableDnsHostnames={"Value": True})
+        else:
+            # Prune keeps a VPC used recently: a run is about to launch into it.
+            ec2.create_tags(Resources=[vpc], Tags=_tag_list({TAG_CREATED_AT: tags[TAG_CREATED_AT]}))
+        igws = ec2.describe_internet_gateways(
+            Filters=[{"Name": "attachment.vpc-id", "Values": [vpc]}]).get("InternetGateways") or []
+        if igws:
+            igw = str(igws[0]["InternetGatewayId"])
+        else:
+            igw = str(ec2.create_internet_gateway(
+                TagSpecifications=spec("internet-gateway"))["InternetGateway"]["InternetGatewayId"])
+            ec2.attach_internet_gateway(InternetGatewayId=igw, VpcId=vpc)
+        main = ec2.describe_route_tables(Filters=[
+            {"Name": "vpc-id", "Values": [vpc]}, {"Name": "association.main", "Values": ["true"]},
+        ]).get("RouteTables") or []
+        if main:
+            rtb = main[0]
+            if not any(r.get("DestinationCidrBlock") == "0.0.0.0/0" for r in rtb.get("Routes") or []):
+                ec2.create_route(RouteTableId=str(rtb["RouteTableId"]), DestinationCidrBlock="0.0.0.0/0",
+                                 GatewayId=igw)
+        have = self.rodeo_vpc_subnets(config)
+        existing = ec2.describe_subnets(Filters=[{"Name": "vpc-id", "Values": [vpc]}]).get("Subnets") or []
+        used = {str(sn["CidrBlock"]) for sn in existing}
+        blocks = (str(b) for b in ipaddress.ip_network(RODEO_VPC_CIDR).subnets(new_prefix=20))
+        for az in azs:
+            if az in have:
+                continue
+            cidr = next(b for b in blocks if b not in used)
+            sid = str(ec2.create_subnet(VpcId=vpc, CidrBlock=cidr, AvailabilityZone=az,
+                                        TagSpecifications=spec("subnet"))["Subnet"]["SubnetId"])
+            ec2.modify_subnet_attribute(SubnetId=sid, MapPublicIpOnLaunch={"Value": True})
+            have[az] = sid
+        return {az: have[az] for az in azs if az in have}
+
+    def prune_rodeo_vpc(self, config: dict[str, Any], *, grace_hours: float = ORPHAN_GRACE_HOURS,
+                        dry_run: bool = False) -> list[DeprovisionResult]:
+        """Delete this caller's rodeo VPC when nothing runs in it any more
+        (no network interface at all) and it is older than the grace."""
+        ec2 = self._client(config)
+        vpc = self._rodeo_vpc(ec2, self.owner(config))
+        if vpc is None:
+            return []
+        if ec2.describe_network_interfaces(
+                Filters=[{"Name": "vpc-id", "Values": [vpc]}]).get("NetworkInterfaces"):
+            return []
+        try:
+            if self.stale_reservations(config, grace_minutes=0):
+                return []  # a placement run holds capacity here and may launch any moment
+        except Exception:  # noqa: BLE001 - unknown: keep the VPC
+            return []
+        info = (ec2.describe_vpcs(VpcIds=[vpc]).get("Vpcs") or [{}])[0]
+        created = _tags(info).get(TAG_CREATED_AT, "")
+        try:
+            age_ok = (datetime.now(timezone.utc) - datetime.fromisoformat(created.replace("Z", "+00:00"))
+                      ).total_seconds() > grace_hours * 3600
+        except ValueError:
+            age_ok = True
+        if not age_ok:
+            return []
+        if dry_run:
+            return [DeprovisionResult(id="vpc", ok=True, provider_id=vpc, detail="would delete (empty)")]
+        try:
+            for sg in ec2.describe_security_groups(
+                    Filters=[{"Name": "vpc-id", "Values": [vpc]}]).get("SecurityGroups") or []:
+                if sg.get("GroupName") != "default":
+                    ec2.delete_security_group(GroupId=sg["GroupId"])
+            for sn in ec2.describe_subnets(Filters=[{"Name": "vpc-id", "Values": [vpc]}]).get("Subnets") or []:
+                ec2.delete_subnet(SubnetId=sn["SubnetId"])
+            for igw in ec2.describe_internet_gateways(
+                    Filters=[{"Name": "attachment.vpc-id", "Values": [vpc]}]).get("InternetGateways") or []:
+                ec2.detach_internet_gateway(InternetGatewayId=igw["InternetGatewayId"], VpcId=vpc)
+                ec2.delete_internet_gateway(InternetGatewayId=igw["InternetGatewayId"])
+            ec2.delete_vpc(VpcId=vpc)
+            detail = "deleted (empty)"
+        except Exception as exc:  # noqa: BLE001 - retried by the next prune
+            code, _ = _aws_error_parts(exc)
+            detail = f"kept ({code or 'error'})"
+        return [DeprovisionResult(id="vpc", ok=True, provider_id=vpc, detail=detail)]
+
+    # ------------------------------------------------------------------ capacity reservations
+    def image_platform(self, config: dict[str, Any], ami: str) -> str:
+        """The billing platform of ``ami`` (``SUSE Linux`` for the SLES PAYG
+        default). A reservation only takes instances of its own platform."""
+        images = self._client(config).describe_images(ImageIds=[ami]).get("Images") or []
+        return str((images[0] if images else {}).get("PlatformDetails") or "Linux/UNIX")
+
+    def reserve_capacity(
+        self, config: dict[str, Any], *, az: str, instance_type: str, count: int,
+        platform: str, workshop: str,
+    ) -> str:
+        """A targeted On-Demand Capacity Reservation in ``config['region']``.
+
+        Targeted: only instances that name it use it, so it never absorbs
+        anyone else's launch. It ends on its own after RESERVATION_HOURS, and
+        `rodeo cloud prune` cancels one left behind sooner. Raises the AWS
+        error (``InsufficientInstanceCapacity``, ``InstanceLimitExceeded``)."""
+        import datetime as _dt
+
+        tags = {TAG_MANAGED_BY: TAG_MANAGED_BY_VALUE, TAG_OWNER: self.owner(config),
+                TAG_WORKSHOP: workshop, TAG_RESOURCE: RESERVATION_RESOURCE,
+                TAG_CREATED_AT: deadman.iso(_dt.datetime.now(_dt.timezone.utc))}
+        resp = self._client(config).create_capacity_reservation(
+            InstanceType=instance_type,
+            InstancePlatform=platform,
+            AvailabilityZone=az,
+            InstanceCount=count,
+            InstanceMatchCriteria="targeted",
+            EndDateType="limited",
+            EndDate=_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(hours=RESERVATION_HOURS),
+            TagSpecifications=[{"ResourceType": "capacity-reservation", "Tags": _tag_list(tags)}],
+        )
+        return str(resp["CapacityReservation"]["CapacityReservationId"])
+
+    def cancel_reservations(self, config: dict[str, Any], ids: list[str]) -> list[str]:
+        """Cancel ``ids`` in ``config['region']``; returns the ones that failed.
+        Instances already running in them keep running as plain on-demand."""
+        ec2 = self._client(config)
+        failed = []
+        for cr in ids:
+            try:
+                ec2.cancel_capacity_reservation(CapacityReservationId=cr)
+            except Exception as exc:  # noqa: BLE001
+                code, _ = _aws_error_parts(exc)
+                if code not in ("InvalidCapacityReservationId.NotFound",):
+                    failed.append(cr)
+        return failed
+
+    def stale_reservations(self, config: dict[str, Any], *,
+                           grace_minutes: float = RESERVATION_GRACE_MINUTES) -> list[str]:
+        """This caller's rodeo reservations still open after ``grace_minutes``:
+        a placement run that crashed between reserving and launching."""
+        ec2 = self._client(config)
+        owner = self.owner(config)
+        cutoff = time.time() - grace_minutes * 60
+        out = []
+        resp = ec2.describe_capacity_reservations(Filters=[
+            {"Name": "state", "Values": ["active", "pending"]},
+            {"Name": f"tag:{TAG_MANAGED_BY}", "Values": [TAG_MANAGED_BY_VALUE]},
+            {"Name": f"tag:{TAG_OWNER}", "Values": [owner]},
+        ])
+        for cr in resp.get("CapacityReservations") or []:
+            tags = _tags(cr)
+            if tags.get(TAG_RESOURCE) != RESERVATION_RESOURCE:
+                continue
+            created = cr.get("CreateDate")
+            stamp = created.timestamp() if hasattr(created, "timestamp") else 0.0
+            if stamp and stamp > cutoff:
+                continue
+            out.append(str(cr["CapacityReservationId"]))
+        return out
 
     def _delete_sg_retrying(self, ec2: Any, sg_id: str, attempts: int = 12) -> DeprovisionResult:
         detail = "still attached - re-run in a minute"

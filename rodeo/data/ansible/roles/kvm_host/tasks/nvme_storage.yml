@@ -91,6 +91,49 @@
       {{ '/dev/md/rodeo-pool' if (_gce_lssd_devices | length > 1) else _gce_lssd_devices[0] }}
   when: _gce_lssd_devices | length > 0
 
+# AWS instance store: some types split it over several devices (i7i.8xlarge has
+# two 3.75 TB disks; m8id has one). The by-id names tell instance store from EBS;
+# several links point at one disk, so resolve and de-duplicate. Two or more are
+# striped like GCE local SSDs; a single one keeps the largest-device pick above.
+- name: List AWS instance-store NVMe disks
+  ansible.builtin.shell: |
+    set -euo pipefail
+    shopt -s nullglob
+    for l in /dev/disk/by-id/nvme-Amazon_EC2_NVMe_Instance_Storage_*; do
+      case "$l" in *-part*) continue ;; esac
+      readlink -f "$l"
+    done | grep -Ev 'p[0-9]+$' | sort -u
+  args:
+    executable: /bin/bash
+  register: _aws_store
+  changed_when: false
+  when: _gce_lssd_devices | length == 0
+
+- name: Install mdadm to stripe the AWS instance-store disks
+  ansible.builtin.package:
+    name: mdadm
+    state: present
+  when:
+    - _gce_lssd_devices | length == 0
+    - (_aws_store.stdout_lines | default([]) | length) > 1
+
+- name: Stripe AWS instance-store disks into one RAID0 device
+  ansible.builtin.command: >-
+    mdadm --create /dev/md/rodeo-pool --level=0 --run --name=rodeo-pool
+    --raid-devices={{ _aws_store.stdout_lines | length }} {{ _aws_store.stdout_lines | join(' ') }}
+  args:
+    creates: /dev/md/rodeo-pool
+  when:
+    - _gce_lssd_devices | length == 0
+    - (_aws_store.stdout_lines | default([]) | length) > 1
+
+- name: Use the AWS instance-store pool
+  ansible.builtin.set_fact:
+    _nvme_pool_device: /dev/md/rodeo-pool
+  when:
+    - _gce_lssd_devices | length == 0
+    - (_aws_store.stdout_lines | default([]) | length) > 1
+
 - name: Decide whether NVMe pool setup is needed
   ansible.builtin.set_fact:
     _nvme_pool_needed: >-

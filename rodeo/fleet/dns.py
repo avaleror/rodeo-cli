@@ -169,7 +169,8 @@ def plan_publish(inventory: FleetInventory, records: list[dict[str, Any]],
         for name in names:
             changes.append({"Action": "UPSERT", "ResourceRecordSet": {
                 "Name": name, "Type": "TXT", "TTL": TTL,
-                "ResourceRecords": [{"Value": _txt_value(inventory.name, host.id, _region(inventory))}]}})
+                "ResourceRecords": [{"Value": _txt_value(
+                    inventory.name, host.id, host.labels.get("rodeo-region") or _region(inventory))}]}})
             changes.append({"Action": "UPSERT", "ResourceRecordSet": {
                 "Name": name, "Type": "A", "TTL": TTL,
                 "ResourceRecords": [{"Value": host.public_ip}]}})

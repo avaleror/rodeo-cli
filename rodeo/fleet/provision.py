@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ..config import ConfigError
 from ..providers import DeprovisionResult, ProvisionSpec, ProvisionedHost, get_provider
@@ -22,6 +22,7 @@ def fleet_provision(
     host_ids: list[str] | None = None,
     wait_ssh: bool = True,
     write_inventory: bool = True,
+    echo: Callable[[str], None] = lambda _m: None,
 ) -> list[ProvisionedHost]:
     """Ensure cloud hosts exist; optionally merge into workshop.yaml."""
     provider_cfg = require_provider(inventory)
@@ -44,10 +45,120 @@ def fleet_provision(
         # rancher lab that needs m8id.4xlarge).
         provider_cfg = {**provider_cfg, "lab_profile": inventory.lab_profile}
     provider = get_provider(str(provider_cfg["type"]))
-    hosts = provider.provision(spec, provider_cfg)
+    reservations: list[Any] = []
+    if str(provider_cfg.get("placement") or "") == "auto":
+        try:
+            provider_cfg, reservations = plan_placement(inventory, provider, provider_cfg, ids, echo=echo)
+        except ConfigError:
+            raise
+        except Exception as exc:  # an AWS API error: a message, not a traceback
+            from ..providers.aws import _aws_error_parts
+
+            code, msg = _aws_error_parts(exc)
+            raise ConfigError(f"placement failed ({code or exc.__class__.__name__}): {msg}") from exc
+    try:
+        try:
+            hosts = provider.provision(spec, provider_cfg)
+        except Exception as exc:
+            # Some regions came up, another failed: record what runs before
+            # failing, so the next run reuses it instead of launching it again.
+            partial = getattr(exc, "hosts", None)
+            if partial and write_inventory:
+                merge_provisioned_hosts(inventory_path, partial)
+            raise
+    finally:
+        # Launched instances keep running; what is left of a reservation is
+        # released (and if the launch failed, the whole reservation).
+        if reservations:
+            from .placement import cancel_slots
+
+            cancel_slots(provider, provider_cfg, reservations)
     if write_inventory:
         merge_provisioned_hosts(inventory_path, hosts)
     return hosts
+
+
+def plan_placement(
+    inventory: FleetInventory,
+    provider: Any,
+    provider_cfg: dict[str, Any],
+    host_ids: list[str],
+    *,
+    echo: Callable[[str], None] = lambda _m: None,
+) -> tuple[dict[str, Any], list[Any]]:
+    """``provider.placement: auto``: plan the new hosts over the geo's regions and
+    reserve their capacity. Returns the provider config with a concrete
+    placement and the reservations to cancel once the hosts are launched."""
+    from .placement import (DEFAULT_REGION_SHARE, PlacementPlan, candidate_types, capacity_table,
+                            fill_vpc_subnets, plan_regions, reserve_plan)
+
+    if str(provider_cfg.get("type")) != "aws":
+        raise ConfigError("provider.placement: auto is only for AWS")
+    if provider_cfg.get("host_to_host"):
+        raise ConfigError("provider.placement: auto cannot spread a kvm-hosts cluster (host_to_host): "
+                          "its hosts must share one network")
+    geo = provider_cfg.get("geo")
+    if geo and geo not in ("emea", "apac", "americas"):
+        raise ConfigError("provider.geo must be emea, apac or americas")
+    profile = str(provider_cfg.get("lab_profile") or "harvester")
+    cfg = provider.apply_instance_selection(provider_cfg, profile=profile)
+    known = {h.id: h for h in inventory.hosts}
+    new = [h for h in host_ids if not (known.get(h) and known[h].labels.get("provider_id"))]
+    # A recorded host whose subnet is gone (its rodeo VPC was pruned after the
+    # host itself went) is planned again like a new one.
+    gone = _hosts_with_missing_subnet(provider, cfg, [known[h] for h in host_ids if h not in new])
+    new += [h for h in host_ids if h in gone]
+    placed = []
+    for h in host_ids:
+        if h in new:
+            continue
+        labels = known[h].labels
+        entry = {"region": str(labels.get("rodeo-region") or cfg["region"]), "hosts": [h]}
+        if labels.get("rodeo-subnet"):
+            entry["subnet_id"] = str(labels["rodeo-subnet"])  # to re-create it if it is gone
+        if labels.get("rodeo-instance-type"):
+            entry["instance_type"] = str(labels["rodeo-instance-type"])
+        placed.append(entry)
+    if not new:
+        return {**cfg, "placement": placed}, []
+    share = float(cfg.get("region_share") or DEFAULT_REGION_SHARE)
+    if not 0 < share <= 1:
+        raise ConfigError("provider.region_share must be between 0 and 1")
+    per_region = cfg.get("max_per_region")
+    geo, views = plan_regions(cfg, aws=provider, allow_other_geo=bool(cfg.get("allow_other_geo")))
+    types = candidate_types(str(cfg["instance_type"]), cfg)
+    from .placement import type_vcpus
+
+    vcpus = type_vcpus(provider, cfg, types, views)
+    echo(f"  Placement: {len(new)} lab(s) over the {geo} regions, nearest first, "
+         f"at most {share:.0%} of each region's free quota")
+    echo(capacity_table(views, types, vcpus, share))
+    platforms: dict[str, str] = {}
+
+    def reserve(slot: Any, n: int) -> str:
+        rcfg = {**cfg, "region": slot.region, "subnet_id": slot.subnet_id}
+        if slot.region not in platforms:
+            ec2 = provider._client(rcfg)
+            platforms[slot.region] = provider.image_platform(rcfg, provider.resolve_ami(ec2, rcfg))
+        return provider.reserve_capacity(rcfg, az=slot.az, instance_type=slot.instance_type, count=n,
+                                         platform=platforms[slot.region], workshop=inventory.name)
+
+    def cancel(slots: list[Any]) -> None:
+        from .placement import cancel_slots
+
+        cancel_slots(provider, cfg, slots)
+
+    slots = reserve_plan(len(new), views, types, vcpus, reserve=reserve, cancel=cancel, share=share,
+                         per_region_max=int(per_region) if per_region else None, echo=echo)
+    try:
+        fill_vpc_subnets(provider, cfg, slots)
+    except BaseException:
+        cancel(slots)
+        raise
+    plan = PlacementPlan(home=str(cfg["region"]), geo=geo, slots=slots)
+    for s in slots:
+        echo(f"  reserved {s.count} x {s.instance_type} in {s.az}")
+    return {**cfg, "placement": [*placed, *plan.provider_placement(new)]}, slots
 
 
 def fleet_deprovision(
@@ -113,3 +224,20 @@ def deprovision_payload(
             for r in results
         ],
     }
+
+
+def _hosts_with_missing_subnet(provider: Any, cfg: dict[str, Any], hosts: list[Any]) -> set[str]:
+    by_region: dict[str, dict[str, list[str]]] = {}
+    for h in hosts:
+        region, subnet = h.labels.get("rodeo-region"), h.labels.get("rodeo-subnet")
+        if region and subnet:
+            by_region.setdefault(str(region), {}).setdefault(str(subnet), []).append(h.id)
+    gone: set[str] = set()
+    for region, subnets in by_region.items():
+        ec2 = provider._client({**cfg, "region": region})
+        found = {str(sn["SubnetId"]) for sn in ec2.describe_subnets(
+            Filters=[{"Name": "subnet-id", "Values": sorted(subnets)}]).get("Subnets") or []}
+        for subnet, ids in subnets.items():
+            if subnet not in found:
+                gone.update(ids)
+    return gone

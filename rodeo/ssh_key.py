@@ -21,10 +21,13 @@ from .paths import fix_invoking_ownership, rodeo_ssh_dir
 DEFAULT_EC2_KEY_NAME = "rodeo"
 _PRIVATE_NAME = "id_ed25519"
 _REMOTE_ROOT_KEY = "/root/.ssh/id_ed25519"
-# Per-lab keys: ~/.rodeo/ssh/labs/<lab>/{id_ed25519,id_ed25519.pub,key_name,region}
+# Per-lab keys: ~/.rodeo/ssh/labs/<lab>/{id_ed25519,id_ed25519.pub,key_name,region,regions}
 _LABS_SUBDIR = "labs"
 _KEY_NAME_FILE = "key_name"
 _REGION_FILE = "region"
+# Further regions one deployment's key pair was imported into (multi-region
+# placement), one per line. ``region`` stays the home region.
+_REGIONS_FILE = "regions"
 # The deployment id (issue #175): the 8 hex chars the key name ends with, kept
 # in its own file so nothing has to parse the name.
 _DEPLOYMENT_FILE = "deployment_id"
@@ -174,6 +177,13 @@ class LabKey:
     key_name: str
     region: str = ""
     deployment: str = ""
+    extra_regions: tuple[str, ...] = ()
+
+    @property
+    def regions(self) -> tuple[str, ...]:
+        """Every region this key pair lives in, home region first."""
+        out = [r for r in (self.region, *self.extra_regions) if r]
+        return tuple(dict.fromkeys(out))
 
 
 def _deployment_from_key_name(key_name: str) -> str:
@@ -209,7 +219,25 @@ def load_lab_ssh_key(workshop: str) -> LabKey | None:
     deployment = dep_file.read_text().strip() if dep_file.is_file() else ""
     if not _DEPLOYMENT_RE.fullmatch(deployment):
         deployment = _deployment_from_key_name(key_name)
-    return LabKey(workshop, private, public, key_name, region, deployment)
+    regions_file = d / _REGIONS_FILE
+    extra = tuple(
+        r for r in (regions_file.read_text().split() if regions_file.is_file() else [])
+        if r and r != region
+    )
+    return LabKey(workshop, private, public, key_name, region, deployment, tuple(dict.fromkeys(extra)))
+
+
+def add_lab_key_region(workshop: str, region: str) -> LabKey | None:
+    """Record that the lab's key pair now also exists in ``region``."""
+    key = load_lab_ssh_key(workshop)
+    if key is None or not region or region in key.regions:
+        return key
+    if not key.region:
+        (lab_ssh_dir(workshop) / _REGION_FILE).write_text(region + "\n")
+    else:
+        (lab_ssh_dir(workshop) / _REGIONS_FILE).write_text(
+            "".join(f"{r}\n" for r in (*key.extra_regions, region)))
+    return load_lab_ssh_key(workshop)
 
 
 def new_lab_ssh_key(workshop: str, *, region: str = "") -> LabKey:

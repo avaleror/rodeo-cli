@@ -194,12 +194,48 @@ def preflight(inventory: FleetInventory, *, count: int | None = None, ec2: Any =
         from ..providers.aws import DEFAULT_PORTAL_INSTANCE_TYPE
 
         extra[portal.instance_type or DEFAULT_PORTAL_INSTANCE_TYPE] = 1
-    offering = check_offering(ec2, subnet, itype)
-    checks = [check_session(*session()), offering]
-    if offering.state != "fail":  # a type AWS does not have cannot be sized for the quota
-        checks.append(check_quota(ec2, quotas, itype, new_hosts, extra))
+    if str(provider.get("placement") or "") == "auto":
+        # The labs spread over a geo's regions: size the plan, not one subnet.
+        # The home region still holds the portal (quota) and must offer nothing else.
+        checks = [check_session(*session()), check_placement(inventory, provider, itype, new_hosts)]
+        if extra:
+            checks.append(check_quota(ec2, quotas, itype, 0, extra))
+    else:
+        offering = check_offering(ec2, subnet, itype)
+        checks = [check_session(*session()), offering]
+        if offering.state != "fail":  # a type AWS does not have cannot be sized for the quota
+            checks.append(check_quota(ec2, quotas, itype, new_hosts, extra))
     if inventory.player is not None:
         from . import dns
 
         checks += check_player(inventory, route53 or dns.route53_client())
     return checks
+
+
+def check_placement(inventory: FleetInventory, provider: dict[str, Any], itype: str, new_hosts: int,
+                    *, aws: Any = None) -> Check:
+    """``placement: auto``: how many labs the geo's regions hold right now
+    (quota and offerings; capacity itself is only known when reserving)."""
+    from ..providers.aws import AwsHostProvider
+    from .placement import DEFAULT_REGION_SHARE, allocate, candidate_types, plan_regions
+
+    aws = aws or AwsHostProvider()
+    cfg = {**provider, "instance_type": itype}
+    share = float(provider.get("region_share") or DEFAULT_REGION_SHARE)
+    try:
+        geo, views = plan_regions(cfg, aws=aws, allow_other_geo=bool(provider.get("allow_other_geo")))
+        types = candidate_types(itype, cfg)
+        from .placement import type_vcpus
+
+        vcpus = type_vcpus(aws, cfg, types, views)
+        per = provider.get("max_per_region")
+        slots, left = allocate(new_hosts, views, types, vcpus, share=share,
+                               per_region_max=int(per) if per else None)
+    except Exception as exc:  # noqa: BLE001 - reported as a failed check
+        return Check("placement", "fail", f"could not plan ({exc})")
+    regions = sorted({s.region for s in slots})
+    detail = f"{geo}: {new_hosts - left} of {new_hosts} labs over {', '.join(regions) or 'no region'}"
+    if left:
+        return Check("placement", "fail", detail + ": ask AWS for more vCPU quota in this geo, "
+                     "deploy fewer labs, or set provider.allow_other_geo")
+    return Check("placement", "ok", detail + " (capacity is confirmed when it is reserved)")

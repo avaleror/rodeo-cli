@@ -251,8 +251,9 @@ rodeo fleet up -f workshop.yaml
 ```
 
 With `--profile` and `--count` it writes `-f` (default `workshop.yaml`, which
-must not exist yet): AWS in `--region` (default `RODEO_AWS_REGION`, else
-eu-north-1), the profile's `--instance-tier` (default `recommended`) unless
+must not exist yet): AWS, with the labs spread over the regions of your geo
+([below](#hundreds-of-labs-spread-over-regions-placement-auto)) and the portal in
+`--region` (default `RODEO_AWS_REGION`, else the nearest region), the profile's `--instance-tier` (default `recommended`) unless
 `--instance-type` is given, the region's default VPC public subnet unless
 `--subnet-id` is given, `--ttl-hours` (default 6) and the claim portal unless
 `--no-portal`. Every later `rodeo fleet` command uses that same file.
@@ -261,6 +262,83 @@ It waits up to `--wait-minutes` (default 90) and stops at the first failed lab
 with the `diagnose` / `retry --failed-only` commands to run. Running
 `rodeo fleet up -f workshop.yaml` again resumes: hosts are reused and finished
 labs are skipped. Tear down with `rodeo fleet deprovision -f workshop.yaml --yes`.
+
+## Hundreds of labs: spread over regions (`--placement auto`)
+
+One AWS region stops a big event twice. Its on-demand vCPU quota is per
+region (1152 vCPU on a new account: about 35 virt labs on m8id.8xlarge), and
+one Availability Zone can simply run out of a type. So on AWS, `rodeo fleet up`
+decides at deploy time where each lab goes (`placement: auto`, the default for
+the workshops it writes):
+
+```bash
+rodeo fleet up --profile virt-rodeo --count 120 --track-ref <sha>
+rodeo fleet up --profile suse-edge --count 60 --geo apac
+rodeo fleet up --profile virt-rodeo --count 3 --placement single --region eu-north-1   # one region
+```
+
+One region (`--placement single`) is still what you get with `--subnet-id`,
+for `kvm-hosts` clusters, and for a `workshop.yaml` without `provider.placement`
+(files written before it, or by hand).
+
+- **Geo**: the labs stay in one geo group, `emea`, `apac` or `americas`: the
+  geo of `--region` when given, else the one nearest the machine you deploy from (measured latency to
+  each region's EC2 endpoint). An event's students are normally where its
+  instructor is; `--geo` picks another. The home region (the nearest one)
+  holds the portal and the operator host.
+- **Discovery**: in your own account, at deploy time: the regions you have
+  enabled, each one's free quota (running instances and open reservations
+  count), which zones offer the lab type, the SLES image and the VPC.
+  Nothing is hardcoded to one account.
+- **Spread, cheapest type first**: the profile's type (m8id for the virt,
+  edge and telco labs) in every region of the geo before any fallback type
+  anywhere, so a farther m8id region wins over a nearer one that has only the
+  dearer i7i. Within a type, nearest region first, at most 80% of each region's
+  free quota (`provider.region_share`), evenly over its zones.
+  `provider.max_per_region` caps it further.
+- **Reserve first**: AWS has no API for free capacity; it is only known by
+  trying. rodeo asks for targeted On-Demand Capacity Reservations zone by zone.
+  A zone without room is dropped (after a smaller try) and its labs planned
+  again elsewhere. Only when every lab has reserved capacity are the hosts
+  launched into the reservations, which are then cancelled: the hosts keep
+  running as normal on-demand instances. If the geo cannot hold the workshop,
+  every reservation is cancelled, nothing is launched, and the message says
+  how many labs fit. A reservation costs the on-demand price only while
+  unused, which here is minutes; one left behind by a crashed run ends on its
+  own after 2 hours, and `rodeo cloud prune` cancels it after 45 minutes.
+- **Fallback type**: only for what the profile's type cannot hold, a
+  same-size one is used (m8id.8xlarge to i7i.8xlarge, m8id.4xlarge to i7i.4xlarge; the lab
+  host stripes i7i.8xlarge's two NVMe disks into one). `provider.fallback_types:
+  false` turns it off, or give your own list.
+- **Regions without a default VPC** (some accounts in us-east-1, us-west-2,
+  eu-west-1, eu-central-1): rodeo creates one VPC of yours there, only if labs
+  land there, with a public subnet per zone, tagged `ManagedBy=rodeo` and your
+  owner tag. It is reused by later events and deleted by `rodeo cloud prune`
+  once nothing runs in it.
+- **Not for**: `kvm-hosts` clusters (their hosts must share a network), and
+  `provider.ami` / `provider.security_group_ids` (both exist in one region
+  only).
+
+Before the event, `rodeo fleet preflight` sizes the plan (quota and offerings
+per region; capacity is confirmed only when it is reserved). For hundreds of
+virt labs in one geo you will still need more quota: ask AWS for "Running
+On-Demand Standard (A, C, D, H, I, M, R, T, Z) instances" (L-1216C47A) in the
+geo's regions, weeks before.
+
+Each host records its region in `workshop.yaml` (`rodeo-region`,
+`rodeo-az`, `rodeo-subnet`, `rodeo-instance-type` labels), so every later
+command, `fleet destroy` included, reaches all of them, also from the operator
+host. `rodeo cloud ls|prune|destroy --all-regions` looks at every region your
+account has enabled; run the prune timer with it.
+
+**Lab images** for a spread fleet: put them once in a private bucket of your
+own account and region, then hand the labs links as before. Links are signed
+for the bucket's own region, so labs in any region can use them:
+
+```bash
+rodeo fleet lab-images-upload --bucket my-rodeo-images --create-in eu-west-1 ~/Downloads/sles-images
+rodeo fleet up ... --images-bucket my-rodeo-images
+```
 
 ## F2: deploy, retry, access
 
@@ -449,8 +527,13 @@ never picks cloud resources by lab name alone. Every resource carries
   as yours whose deployment no instance carries any more, older than two hours
   (`--grace-hours`). `--dns-zone <zone>` also removes rodeo-marked names that
   point at no live lab. `--dry-run` lists without changing anything.
-  It also deletes your TTL alarms (`rodeo-ttl-*`) whose instance is gone.
-  `fleet provision` and `fleet destroy` run the first two steps too.
+  It also deletes your TTL alarms (`rodeo-ttl-*`) whose instance is gone,
+  cancels capacity reservations a placement run left open for 45 minutes, and
+  deletes your rodeo VPC in a region once nothing runs in it.
+  `--all-regions` does all of this in every region your account has enabled
+  (`cloud ls` and `cloud destroy` take it too).
+  `fleet provision` and `fleet destroy` run the first two steps too, in every
+  region the fleet uses.
 - To have that happen without anyone running rodeo, run `rodeo cloud prune` from
   a timer on a machine that holds AWS credentials, for example a systemd user
   timer every hour:
@@ -459,7 +542,7 @@ never picks cloud resources by lab name alone. Every resource carries
   # ~/.config/systemd/user/rodeo-prune.service
   [Service]
   Type=oneshot
-  ExecStart=%h/.local/bin/rodeo cloud prune --region eu-north-1 --dns-zone rodeocli.com
+  ExecStart=%h/.local/bin/rodeo cloud prune --all-regions --dns-zone rodeocli.com
 
   # ~/.config/systemd/user/rodeo-prune.timer
   [Timer]

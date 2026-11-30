@@ -725,6 +725,7 @@ def fleet_provision_cmd(
             host_ids=list(host_ids) or None,
             wait_ssh=not no_wait_ssh,
             write_inventory=not no_write,
+            echo=(lambda _m: None) if output_fmt == "json" else console.print,
         )
     except ConfigError as exc:
         console.print(f"[red]✗  {exc}[/red]")
@@ -1126,11 +1127,22 @@ def _prune_cloud(inventory: FleetInventory) -> list[Any]:
         return []
     from ..providers.aws import AwsHostProvider
 
-    try:
-        prov, cfg = AwsHostProvider(), {"region": str(provider["region"])}
-        return prov.terminate_expired(cfg) + prov.prune_orphans(cfg)
-    except Exception:  # noqa: BLE001
-        return []
+    from ..fleet.inventory import host_regions
+    from ..ssh_key import load_lab_ssh_key
+
+    prov = AwsHostProvider()
+    key = load_lab_ssh_key(inventory.name)
+    # Home, every region workshop.yaml places a host in, and the key's regions.
+    regions = prov.lab_regions({"region": str(provider["region"]),
+                                "known_regions": host_regions(inventory)}, key)
+    out: list[Any] = []
+    for region in regions:
+        try:
+            cfg = {"region": region}
+            out += prov.terminate_expired(cfg) + prov.prune_orphans(cfg)
+        except Exception:  # noqa: BLE001
+            continue
+    return out
 
 
 def _prune_dns(inventory: FleetInventory, *, quiet: bool = False) -> list[str]:
@@ -1268,6 +1280,26 @@ def fleet_cert_cmd(inventory_path: Path) -> None:
     staging = " (STAGING: browsers will not trust it)" if inventory.player.staging else ""
     console.print(f"[green]✓[/green]  *.{inventory.player.domain}, {files.days_left:.0f} days left{staging}")
     console.print(f"   {files.cert}")
+
+
+@fleet_cmd.command("lab-images-upload")
+@click.option("--bucket", required=True, help="Your private S3 bucket for the lab images.")
+@click.option("--create-in", default=None, metavar="REGION",
+              help="Create the bucket first, private, in this region (near where you run workshops).")
+@click.option("--prefix", default="images/", show_default=True, help="Key prefix in the bucket.")
+@click.argument("folder", type=click.Path(exists=True, file_okay=False, path_type=Path))
+def fleet_lab_images_upload_cmd(bucket: str, create_in: str | None, prefix: str, folder: Path) -> None:
+    """Put the lab images (downloaded from the SUSE Customer Center into FOLDER)
+    in your own private bucket, once per account. `fleet lab-images --bucket`
+    then hands labs in any region short-lived links to them."""
+    from ..fleet.lab_images import upload_images
+
+    try:
+        upload_images(bucket, folder, prefix=prefix, create_in=create_in, echo=console.print)
+    except ConfigError as exc:
+        console.print(f"[red]✗  {exc}[/red]")
+        raise SystemExit(1)
+    console.print(f"  [green]✓[/green]  images in s3://{bucket}/{prefix}")
 
 
 @fleet_cmd.command("lab-images")

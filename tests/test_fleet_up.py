@@ -13,20 +13,22 @@ from rodeo.fleet.status import HostStatusResult
 
 
 def _subnet(provider, *, instance_type=""):
-    assert provider["region"] and instance_type
+    # auto placement: the home region may hold only the portal, no lab type needed
+    assert provider["region"] and (instance_type or provider.get("placement") == "auto")
     return "subnet-default"
 
 
 def test_build_inventory_is_a_valid_workshop(tmp_path):
     data = up.build_inventory(profile="virt-workshop", count=3, default_subnet=_subnet,
-                              guide_url="https://example.test/guide/")
+                              guide_url="https://example.test/guide/", nearest_region=lambda geo: "eu-north-1")
     path = tmp_path / "workshop.yaml"
     path.write_text(yaml.safe_dump(data))
     inv = load_inventory(path)
     assert inv.name.startswith("virt-workshop-") and inv.lab_profile == "virt-workshop"
     assert inv.lab_dir == up.LAB_DIR and inv.deploy_concurrency == 3
     assert data["provider"] == {"type": "aws", "count": 3, "region": "eu-north-1", "student_access": "open",
-                                "ttl_hours": 6, "instance_tier": "recommended", "subnet_id": "subnet-default",
+                                "ttl_hours": 6, "placement": "auto", "geo": "emea",
+                                "instance_tier": "recommended", "subnet_id": "subnet-default",
                                 "per_host_ssh_key": True}
     assert "player" not in data  # on by default; no domain given: test mode
     assert inv.portal.enabled and inv.portal.title == "virt-workshop workshop"
@@ -112,12 +114,14 @@ def test_up_without_portal_prints_the_access_sheet(tmp_path, steps):
 
 def test_up_writes_the_inventory_from_flags(tmp_path, steps, monkeypatch):
     monkeypatch.setattr("rodeo.providers.aws.AwsHostProvider.default_subnet", lambda self, p, **k: "subnet-d")
+    monkeypatch.setattr("rodeo.fleet.placement.nearest_home_region", lambda geo=None: "eu-west-3")
     path = tmp_path / "virt" / "workshop.yaml"
     r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--profile", "virt-workshop",
                                                  "--count", "3", "--name", "virt-3"])
     assert r.exit_code == 0, r.output
     inv = load_inventory(path)
     assert (inv.name, inv.provider["count"], inv.provider["subnet_id"]) == ("virt-3", 3, "subnet-d")
+    assert (inv.provider["placement"], inv.provider["region"]) == ("auto", "eu-west-3")  # the default
     assert steps[0] == "fleet_provision_cmd"
 
 
@@ -246,6 +250,7 @@ def test_runs_player_rules(tmp_path):
 
 def test_up_flags_write_the_player_choice(tmp_path, steps, monkeypatch):
     monkeypatch.setattr("rodeo.providers.aws.AwsHostProvider.default_subnet", lambda self, p, **k: "subnet-d")
+    monkeypatch.setattr("rodeo.fleet.placement.nearest_home_region", lambda geo=None: "eu-west-3")
     on = tmp_path / "on.yaml"
     r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(on), "--profile", "virt-workshop",
                                                  "--count", "1", "--player-domain", "example.org"])
@@ -256,3 +261,45 @@ def test_up_flags_write_the_player_choice(tmp_path, steps, monkeypatch):
                                                  "--count", "1", "--no-player"])
     assert r.exit_code == 0, r.output
     assert yaml.safe_load(off.read_text())["player"] is False
+
+
+def test_build_inventory_with_auto_placement():
+    from rodeo.commands.fleet_up_cmd import build_inventory
+
+    asked = {}
+
+    def subnet(provider, instance_type=""):
+        asked["type"] = instance_type
+        return "subnet-home"
+
+    data = build_inventory(profile="virt-rodeo", count=40, placement="auto", geo="apac",
+                           default_subnet=subnet, nearest_region=lambda geo: f"{geo}-home-1")
+    prov = data["provider"]
+    assert prov["placement"] == "auto" and prov["geo"] == "apac"
+    assert prov["region"] == "apac-home-1" and prov["subnet_id"] == "subnet-home"
+    assert asked["type"] == ""  # home may hold only the portal: no lab type needed there
+
+
+def test_build_inventory_refuses_auto_placement_for_a_kvm_cluster():
+    import pytest
+
+    from rodeo.commands.fleet_up_cmd import build_inventory
+    from rodeo.config import ConfigError
+
+    with pytest.raises(ConfigError, match="kvm-hosts"):
+        build_inventory(profile="kvm-hosts", count=3, placement="auto", region="eu-west-1",
+                        default_subnet=lambda p, instance_type="": "s")
+    with pytest.raises(ConfigError, match="not with one region"):
+        build_inventory(profile="virt-rodeo", count=3, geo="emea", region="eu-west-1", placement="single",
+                        default_subnet=lambda p, instance_type="": "s")
+
+
+def test_one_region_when_asked_for_given_a_subnet_or_for_a_kvm_cluster():
+    from rodeo.commands.fleet_up_cmd import build_inventory
+
+    sub = lambda p, instance_type="": "s"  # noqa: E731
+    assert "placement" not in build_inventory(profile="virt-rodeo", count=3, region="eu-west-1",
+                                              placement="single", default_subnet=sub)["provider"]
+    assert "placement" not in build_inventory(profile="virt-rodeo", count=3, subnet_id="subnet-1")["provider"]
+    assert "placement" not in build_inventory(profile="kvm-hosts", count=3, region="eu-west-1",
+                                              default_subnet=sub)["provider"]

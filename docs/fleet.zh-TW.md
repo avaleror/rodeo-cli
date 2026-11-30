@@ -280,9 +280,11 @@ rodeo fleet up --profile virt-rodeo --count 3 --placement single --region eu-nor
 分散的 fleet 使用 **lab 映像** 時：把映像放進你自己帳號與區域中的私有 bucket 一次，之後照常把連結交給 lab。連結會依 bucket 所在的區域簽署，因此任何區域的 lab 都能使用：
 
 ```bash
-rodeo fleet lab-images-upload --bucket my-rodeo-images --create-in eu-west-1 ~/Downloads/sles-images
+rodeo fleet lab-images-upload --bucket my-rodeo-images --create-in eu-west-1 ~/Downloads/lab-images
 rodeo fleet up ... --images-bucket my-rodeo-images
 ```
+
+它會上傳資料夾中找到的每個已知 lab 映像：virt-rodeo 需要的 SLES 雲端映像，以及 suse-telco 需要的 SL Micro 基礎映像。`--profile virt-rodeo|suse-telco` 只上傳單一 profile 的映像組，缺少檔案時會失敗。
 
 ## F2：deploy、retry、access { #f2-deploy-retry-access }
 

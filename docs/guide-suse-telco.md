@@ -40,7 +40,8 @@ On `--target aws` the instance's NVMe is mounted over `/var/lib/libvirt/images`,
 On a fleet, put the image in a private S3 bucket under `images/` and pass the bucket to `fleet up`:
 
 ```bash
-aws s3 cp SL-Micro.x86_64-6.2-Base-GM.raw.xz s3://<bucket>/images/
+# once per account: a private bucket (--create-in makes it) and the image in it
+rodeo fleet lab-images-upload --bucket <bucket> --create-in <region> --profile suse-telco ~/Downloads
 rodeo fleet up -f workshop.yaml --track-ref <sha> --images-bucket <bucket>
 ```
 

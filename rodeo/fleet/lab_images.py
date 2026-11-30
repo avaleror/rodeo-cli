@@ -49,6 +49,18 @@ BEFORE_DEPLOY: dict[str, tuple[str, ...]] = {
     "suse-telco": ("SL-Micro.x86_64-6.2-Base-GM.raw.xz",),
 }
 
+
+
+def profile_images(profile: str | None = None) -> tuple[str, ...]:
+    """Image files a profile's labs need from the bucket; every known one without a profile."""
+    known = {"virt-rodeo": tuple(n for n, _ in VIRT_RODEO_IMAGES), **BEFORE_DEPLOY}
+    if profile is None:
+        return tuple(dict.fromkeys(n for names in known.values() for n in names))
+    if profile not in known:
+        raise ConfigError(f"no lab images for profile {profile!r}: one of {', '.join(sorted(known))}")
+    return known[profile]
+
+
 _BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 _PREFIX_RE = re.compile(r"^[A-Za-z0-9._/-]*$")
 
@@ -211,13 +223,16 @@ def fleet_lab_images(inventory: FleetInventory, *, bucket: str, prefix: str = "i
 
 
 def upload_images(bucket: str, folder: Any, *, prefix: str = "images/", create_in: str | None = None,
-                  client: object | None = None, images: tuple[tuple[str, bool], ...] = VIRT_RODEO_IMAGES,
+                  client: object | None = None, profile: str | None = None,
                   echo: Callable[[str], None] = lambda _m: None) -> list[str]:
     """Put the lab images from ``folder`` in your own private bucket, once.
 
-    With ``create_in`` the bucket is created there first, private (every
-    public access blocked) and tagged ManagedBy=rodeo. Files already in the
-    bucket with the same size are skipped. Returns the keys uploaded."""
+    With ``profile`` every image that profile needs must be in ``folder``
+    (virt-rodeo: the SLES cloud images; suse-telco: the SL Micro base image).
+    Without it, every known lab image found there is uploaded. With
+    ``create_in`` the bucket is created there first, private (every public
+    access blocked) and tagged ManagedBy=rodeo. Files already in the bucket
+    with the same size are skipped. Returns the keys uploaded."""
     from pathlib import Path
 
     if not _BUCKET_RE.match(bucket):
@@ -225,9 +240,10 @@ def upload_images(bucket: str, folder: Any, *, prefix: str = "images/", create_i
     if not _PREFIX_RE.match(prefix) or ".." in prefix:
         raise ConfigError(f"bad key prefix: {prefix!r}")
     folder = Path(folder)
-    found = [(name, folder / name) for name, _ in images if (folder / name).is_file()]
-    missing = [name for name, _ in images if not (folder / name).is_file()]
-    if missing:
+    names = profile_images(profile)
+    found = [(name, folder / name) for name in names if (folder / name).is_file()]
+    missing = [name for name in names if not (folder / name).is_file()]
+    if (profile and missing) or not found:
         raise ConfigError(f"not in {folder}: {', '.join(missing)} (download them from the SUSE Customer Center)")
     if client is None:
         import boto3

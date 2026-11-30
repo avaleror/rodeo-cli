@@ -300,3 +300,25 @@ def test_stage_script_rejects_a_wrong_file_and_bad_lines(tmp_path):
     assert res.returncode == 1
     assert "FAILED to download" in res.stdout and "malformed" in res.stdout
     assert not any((tmp_path / "stage").iterdir())
+
+
+def test_upload_a_telco_folder_puts_the_sl_micro_image(tmp_path):
+    from rodeo.fleet.lab_images import upload_images
+
+    (tmp_path / "SL-Micro.x86_64-6.2-Base-GM.raw.xz").write_bytes(b"x" * 10)
+    s3 = _S3()
+    assert upload_images("my-lab-images", tmp_path, client=s3) == ["images/SL-Micro.x86_64-6.2-Base-GM.raw.xz"]
+    assert upload_images("my-lab-images", tmp_path, client=_S3(), profile="suse-telco") == [
+        "images/SL-Micro.x86_64-6.2-Base-GM.raw.xz"]
+
+
+def test_a_profile_needs_all_of_its_images(tmp_path):
+    from rodeo.config import ConfigError
+    from rodeo.fleet.lab_images import profile_images, upload_images
+
+    (tmp_path / "SL-Micro.x86_64-6.2-Base-GM.raw.xz").write_bytes(b"x")
+    with pytest.raises(ConfigError, match="SLES-16.0"):
+        upload_images("my-lab-images", tmp_path, client=_S3(), profile="virt-rodeo")
+    with pytest.raises(ConfigError, match="no lab images for profile"):
+        profile_images("suse-edge")
+    assert "SL-Micro.x86_64-6.2-Base-GM.raw.xz" in profile_images()

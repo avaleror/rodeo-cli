@@ -1319,6 +1319,9 @@ def fleet_lab_images_cmd(inventory_path: Path, bucket: str, prefix: str, seconds
     Signs the links on this machine and writes them root-only to each host;
     the hosts never get AWS credentials. Before `fleet deploy`, the deploy
     fetches them; after it, add --run.
+
+    suse-telco (SL Micro base image): the hosts download it right away into
+    /var/lib/rodeo/lab-images, so run it before `fleet deploy`; --run is not needed.
     """
     from ..fleet.lab_images import fleet_lab_images
 

@@ -37,6 +37,15 @@ Neither edition needs an SCC registration code. If `credentials.scc_registration
 
 On `--target aws` the instance's NVMe is mounted over `/var/lib/libvirt/images`, so a file you copied onto the host before `rodeo up` is hidden. Set `telco.base_image.url` (a presigned link in the same region works).
 
+On a fleet, put the image in a private S3 bucket under `images/` and pass the bucket to `fleet up`:
+
+```bash
+aws s3 cp SL-Micro.x86_64-6.2-Base-GM.raw.xz s3://<bucket>/images/
+rodeo fleet up -f workshop.yaml --track-ref <sha> --images-bucket <bucket>
+```
+
+Right after provisioning, every lab host downloads it with a short-lived signed link into `/var/lib/rodeo/lab-images` (root only, on the root disk, which the NVMe mount does not hide). The deploy then moves it into the image dir. The hosts never get AWS credentials. By hand, run `rodeo fleet lab-images -f workshop.yaml --bucket <bucket>` between `fleet provision` and `fleet deploy`.
+
 ---
 
 ## Deploy

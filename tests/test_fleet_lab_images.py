@@ -219,3 +219,84 @@ def test_upload_refuses_a_folder_without_the_images(tmp_path):
 
     with pytest.raises(ConfigError, match="not in"):
         upload_images("my-lab-images", tmp_path, client=_S3())
+
+
+# -- suse-telco: images the deploy needs, staged before it -------------------------
+
+TELCO_IMAGE = "SL-Micro.x86_64-6.2-Base-GM.raw.xz"
+
+
+def _telco_inv(tmp_path):
+    _inv(tmp_path)
+    data = yaml.safe_load((tmp_path / "workshop.yaml").read_text())
+    data["lab"]["profile"] = "suse-telco"
+    (tmp_path / "workshop.yaml").write_text(yaml.safe_dump(data))
+    return load_inventory(tmp_path / "workshop.yaml")
+
+
+def test_telco_stages_now_with_links_on_stdin_and_ignores_the_session_clock(tmp_path, monkeypatch):
+    calls = []
+
+    def fake(inventory, host, argv, *, timeout=120.0, as_root=True, stdin=None):
+        calls.append((argv, stdin))
+        return RemoteResult(host.id, 0, ">>> [lab-images] 1 image(s) ready in /var/lib/rodeo/lab-images\n", "")
+
+    monkeypatch.setattr(li, "run_remote", fake)
+    # Short aws login credentials: fine, the hosts download straight away.
+    rows = li.fleet_lab_images(_telco_inv(tmp_path), bucket="rodeo-lab-images-x", sign=_sign,
+                               seconds_left=lambda: 5 * 60.0)
+    assert all(r.ok for r in rows) and len(rows) == 2 and "ready" in rows[0].detail
+    assert len(calls) == 2
+    for argv, stdin in calls:
+        assert argv[:2] == ["bash", "-c"] and "X-Amz-Signature" not in " ".join(argv)
+        assert stdin.startswith(f"{TELCO_IMAGE} https://") and f"images/{TELCO_IMAGE}" in stdin
+        assert "SLES" not in stdin
+
+
+def test_only_profiles_whose_deploy_needs_images_stage_early():
+    assert li.stages_before_deploy("suse-telco")
+    assert not li.stages_before_deploy("virt-rodeo") and not li.stages_before_deploy(None)
+
+
+def _stage(tmp_path, body):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    # curl writes an xz header, or garbage for ".../bad", and logs each call.
+    (bin_dir / "curl").write_text('#!/bin/bash\nout=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; https://*) url="$1";; esac; shift; done\n'
+                                  'echo x >> "$CURL_LOG"\n'
+                                  'case "$url" in *bad*) printf "nope" > "$out";; *) printf "\\xfd7zXZ\\x00rest" > "$out";; esac\n')
+    (bin_dir / "curl").chmod(0o755)
+    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "RODEO_LAB_IMAGES_STAGE": str(tmp_path / "stage"),
+           "RODEO_IMAGE_DIR": str(tmp_path / "images"), "CURL_LOG": str(tmp_path / "curl.log")}
+    return subprocess.run(["bash", "-c", li.STAGE_SCRIPT], input=body, env=env,
+                          capture_output=True, text=True, timeout=60)
+
+
+def test_stage_script_downloads_root_only_and_never_prints_links(tmp_path):
+    body = li.list_text("rodeo-lab-images-x", "images/", 3600, _sign, ((TELCO_IMAGE, False),))
+    res = _stage(tmp_path, body)
+    assert res.returncode == 0, res.stdout + res.stderr
+    staged = tmp_path / "stage" / TELCO_IMAGE
+    assert staged.read_bytes().startswith(b"\xfd7zXZ\x00")
+    assert oct(staged.stat().st_mode & 0o777) == "0o600"
+    assert "X-Amz-Signature" not in res.stdout + res.stderr
+    assert "1 image(s) ready" in res.stdout
+    # Again (fleet up resumed): nothing downloaded twice.
+    res2 = _stage(tmp_path, body)
+    assert res2.returncode == 0 and "already here" in res2.stdout
+    assert (tmp_path / "curl.log").read_text().count("x") == 1
+
+
+def test_stage_script_skips_an_image_a_deploy_already_moved_in(tmp_path):
+    (tmp_path / "images").mkdir()
+    (tmp_path / "images" / TELCO_IMAGE).write_bytes(b"\xfd7zXZ\x00rest")
+    res = _stage(tmp_path, f"{TELCO_IMAGE} https://x.example/ok\n")
+    assert res.returncode == 0 and "already here" in res.stdout
+    assert not (tmp_path / "curl.log").exists()
+
+
+def test_stage_script_rejects_a_wrong_file_and_bad_lines(tmp_path):
+    res = _stage(tmp_path, f"{TELCO_IMAGE} https://x.example/bad\n../evil https://x.example/ok\n")
+    assert res.returncode == 1
+    assert "FAILED to download" in res.stdout and "malformed" in res.stdout
+    assert not any((tmp_path / "stage").iterdir())

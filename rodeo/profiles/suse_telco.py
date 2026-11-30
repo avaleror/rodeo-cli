@@ -116,7 +116,10 @@ class SuseTelcoProfile(RodeoProfile):
 
     def ansible_vars(self, cfg: dict) -> dict:
         """Vars for the bmc role: listen address, credentials, allowed guests."""
+        from pathlib import PurePosixPath
+
         from .. import inventory
+        from ..fleet.lab_images import STAGE_DIR
 
         telco = cfg.get("telco", {})
         bmc = telco.get("bmc", {})
@@ -137,6 +140,9 @@ class SuseTelcoProfile(RodeoProfile):
                 for flavor, spec in self.resources.items()
             },
             "telco_base_image": base,
+            # `rodeo fleet lab-images` stages it here before the deploy (outside
+            # the image dir, which the NVMe mount would hide).
+            "telco_base_image_staged": f"{STAGE_DIR}/{PurePosixPath(base['path']).name}",
             "mgmt_root_password": cfg.get("credentials", {}).get("mgmt_root_password", ""),
             # Metal3MachineTemplates fetch the downstream image from
             # http://imagecache.local:8080, served from mgmt.

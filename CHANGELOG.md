@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.0](https://github.com/avaleror/rodeo-cli/compare/v0.37.0...v0.38.0) (2026-11-30)
+
+
+### Features
+
+* **aws:** spread fleet labs over a geo's regions, m8id first, capacity reserved first ([#268](https://github.com/avaleror/rodeo-cli/issues/268)) ([c14d0f7](https://github.com/avaleror/rodeo-cli/commit/c14d0f79733d6bb969ab7ef5e93a6ef969bf5977))
+
 ## [0.37.0](https://github.com/avaleror/rodeo-cli/compare/v0.36.0...v0.37.0) (2026-11-28)
 
 

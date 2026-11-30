@@ -147,3 +147,75 @@ def test_pre_deploy_links_allowed_with_long_lived_credentials(tmp_path, monkeypa
     rows = li.fleet_lab_images(_inv(tmp_path), bucket="rodeo-lab-images-x", sign=_sign,
                                seconds_left=lambda: None)
     assert all(r.ok for r in rows)
+
+
+def test_links_are_signed_for_the_buckets_own_region():
+    from rodeo.fleet.lab_images import bucket_region
+
+    class S3:
+        def __init__(self, loc):
+            self.loc = loc
+
+        def get_bucket_location(self, Bucket):
+            return {"LocationConstraint": self.loc}
+
+    assert bucket_region("rodeo-lab-images", client=S3("eu-north-1")) == "eu-north-1"
+    assert bucket_region("rodeo-lab-images", client=S3(None)) == "us-east-1"
+
+
+class _S3:
+    def __init__(self, have=None):
+        self.have, self.calls = dict(have or {}), []
+
+    def create_bucket(self, **kw):
+        self.calls.append(("create", kw))
+
+    def put_public_access_block(self, Bucket, PublicAccessBlockConfiguration):
+        self.calls.append(("block", PublicAccessBlockConfiguration))
+
+    def put_bucket_tagging(self, Bucket, Tagging):
+        self.calls.append(("tag", Tagging))
+
+    def put_bucket_lifecycle_configuration(self, Bucket, LifecycleConfiguration):
+        self.calls.append(("lifecycle", LifecycleConfiguration))
+
+    def head_object(self, Bucket, Key):
+        if Key not in self.have:
+            raise KeyError(Key)
+        return {"ContentLength": self.have[Key]}
+
+    def upload_file(self, path, bucket, key):
+        self.calls.append(("upload", key))
+
+
+def _images(tmp_path):
+    from rodeo.fleet.lab_images import VIRT_RODEO_IMAGES
+
+    for name, _ in VIRT_RODEO_IMAGES:
+        (tmp_path / name).write_bytes(b"x" * 10)
+    return [name for name, _ in VIRT_RODEO_IMAGES]
+
+
+def test_upload_creates_a_private_bucket_and_skips_what_is_there(tmp_path):
+    from rodeo.fleet.lab_images import upload_images
+
+    names = _images(tmp_path)
+    s3 = _S3({f"images/{names[0]}": 10})
+    done = upload_images("my-lab-images", tmp_path, create_in="ap-southeast-2", client=s3)
+    assert done == [f"images/{names[1]}"]
+    create = next(kw for op, kw in s3.calls if op == "create")
+    assert create["CreateBucketConfiguration"] == {"LocationConstraint": "ap-southeast-2"}
+    block = next(kw for op, kw in s3.calls if op == "block")
+    assert all(block.values())
+    tags = {t["Key"]: t["Value"] for t in next(kw for op, kw in s3.calls if op == "tag")["TagSet"]}
+    assert tags["ManagedBy"] == "rodeo" and tags["rodeo-owner"]
+    rule = next(kw for op, kw in s3.calls if op == "lifecycle")["Rules"][0]
+    assert rule["AbortIncompleteMultipartUpload"] == {"DaysAfterInitiation": 1}
+
+
+def test_upload_refuses_a_folder_without_the_images(tmp_path):
+    from rodeo.config import ConfigError
+    from rodeo.fleet.lab_images import upload_images
+
+    with pytest.raises(ConfigError, match="not in"):
+        upload_images("my-lab-images", tmp_path, client=_S3())

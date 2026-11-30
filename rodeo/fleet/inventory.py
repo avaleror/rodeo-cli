@@ -633,7 +633,25 @@ def require_provider(inventory: FleetInventory) -> dict[str, Any]:
         raise ConfigError(
             "fleet provision requires provider: in workshop.yaml (e.g. type: aws)"
         )
+    regions = host_regions(inventory)
+    if regions:
+        # Hosts placed in other regions (provider.placement): every provider
+        # call must look there too, whatever the local key remembers.
+        return {**inventory.provider, "known_regions": regions}
     return inventory.provider
+
+
+def host_regions(inventory: FleetInventory) -> list[str]:
+    """The AWS regions workshop.yaml records for its hosts, besides provider.region."""
+    home = str((inventory.provider or {}).get("region") or "")
+    found = {str(h.labels.get("rodeo-region") or "") for h in inventory.hosts}
+    bad = sorted(r for r in found if r and not _AWS_REGION_RE.match(r))
+    if bad:
+        raise ConfigError(f"hosts[].labels.rodeo-region is not an AWS region: {', '.join(bad)}")
+    return sorted(r for r in found if r and r != home)
+
+
+_AWS_REGION_RE = re.compile(r"^[a-z]{2}(-[a-z]+)+-\d$")
 
 
 def desired_host_ids(

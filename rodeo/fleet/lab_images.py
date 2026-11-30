@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Callable
+from typing import Any, Callable
 
 from ..config import ConfigError
 from .fanout import fanout
@@ -77,6 +77,23 @@ def s3_signer(region: str) -> Signer:
     return sign
 
 
+def bucket_region(bucket: str, *, client: object | None = None) -> str:
+    """The bucket's own region. A link must be signed for it: labs in other
+    regions (multi-region placement) download from the same bucket."""
+    if not _BUCKET_RE.match(bucket):
+        raise ConfigError(f"not an S3 bucket name: {bucket!r}")
+    if client is None:
+        import boto3
+
+        client = boto3.client("s3")
+    try:
+        loc = client.get_bucket_location(Bucket=bucket).get("LocationConstraint")  # type: ignore[attr-defined]
+    except Exception as exc:  # noqa: BLE001
+        raise ConfigError(f"cannot read the region of bucket {bucket!r} ({exc.__class__.__name__}): "
+                          "is it yours, and does it exist?") from exc
+    return str(loc or "us-east-1")  # AWS reports us-east-1 as no constraint
+
+
 def list_text(bucket: str, prefix: str, seconds: int, sign: Signer,
               images: tuple[tuple[str, bool], ...] = VIRT_RODEO_IMAGES) -> str:
     """The list file: ``<file> <signed url> [harvester]`` per image. A secret."""
@@ -121,7 +138,63 @@ def fleet_lab_images(inventory: FleetInventory, *, bucket: str, prefix: str = "i
                 f"your AWS credentials end in {max(left, 0) / 60:.0f} min, and the signed links "
                 "end with them, before a deploy reaches its custom scripts. Run "
                 "`rodeo fleet lab-images --run` after `rodeo fleet deploy` instead.")
-    region = str((inventory.provider or {}).get("region") or "")
-    signer = sign or s3_signer(region)
+    signer = sign or s3_signer(bucket_region(bucket))
     text = list_text(bucket, prefix, seconds, signer)
     return fanout(inventory.hosts, lambda h: _push(inventory, h, text, run), concurrency=concurrency)
+
+
+def upload_images(bucket: str, folder: Any, *, prefix: str = "images/", create_in: str | None = None,
+                  client: object | None = None, images: tuple[tuple[str, bool], ...] = VIRT_RODEO_IMAGES,
+                  echo: Callable[[str], None] = lambda _m: None) -> list[str]:
+    """Put the lab images from ``folder`` in your own private bucket, once.
+
+    With ``create_in`` the bucket is created there first, private (every
+    public access blocked) and tagged ManagedBy=rodeo. Files already in the
+    bucket with the same size are skipped. Returns the keys uploaded."""
+    from pathlib import Path
+
+    if not _BUCKET_RE.match(bucket):
+        raise ConfigError(f"not an S3 bucket name: {bucket!r}")
+    if not _PREFIX_RE.match(prefix) or ".." in prefix:
+        raise ConfigError(f"bad key prefix: {prefix!r}")
+    folder = Path(folder)
+    found = [(name, folder / name) for name, _ in images if (folder / name).is_file()]
+    missing = [name for name, _ in images if not (folder / name).is_file()]
+    if missing:
+        raise ConfigError(f"not in {folder}: {', '.join(missing)} (download them from the SUSE Customer Center)")
+    if client is None:
+        import boto3
+
+        client = boto3.client("s3", region_name=create_in or bucket_region(bucket))
+    c: Any = client
+    if create_in:
+        kw: dict[str, Any] = {"Bucket": bucket}
+        if create_in != "us-east-1":
+            kw["CreateBucketConfiguration"] = {"LocationConstraint": create_in}
+        c.create_bucket(**kw)
+        c.put_public_access_block(Bucket=bucket, PublicAccessBlockConfiguration={
+            "BlockPublicAcls": True, "IgnorePublicAcls": True,
+            "BlockPublicPolicy": True, "RestrictPublicBuckets": True})
+        from ..providers.aws import caller_owner
+
+        c.put_bucket_tagging(Bucket=bucket, Tagging={"TagSet": [
+            {"Key": "ManagedBy", "Value": "rodeo"}, {"Key": "rodeo-owner", "Value": caller_owner(create_in)}]})
+        # An interrupted multipart upload would keep billing its parts.
+        c.put_bucket_lifecycle_configuration(Bucket=bucket, LifecycleConfiguration={"Rules": [{
+            "ID": "rodeo-abort-incomplete-uploads", "Status": "Enabled", "Filter": {"Prefix": ""},
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}}]})
+        echo(f"  created private bucket {bucket} in {create_in}")
+    done = []
+    for name, path in found:
+        key = f"{prefix}{name}"
+        try:
+            size = int(c.head_object(Bucket=bucket, Key=key)["ContentLength"])
+        except Exception:  # noqa: BLE001 - not there yet
+            size = -1
+        if size == path.stat().st_size:
+            echo(f"  {key}: already there")
+            continue
+        echo(f"  {key}: uploading {path.stat().st_size / 2**20:.0f} MiB")
+        c.upload_file(str(path), bucket, key)
+        done.append(key)
+    return done

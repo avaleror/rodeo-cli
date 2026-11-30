@@ -15,6 +15,8 @@ failed run is resumed with the same ``rodeo fleet up -f workshop.yaml``.
 """
 from __future__ import annotations
 
+import os
+
 import re
 import time
 from datetime import datetime
@@ -33,7 +35,7 @@ POLL_SECONDS = 120
 # Flags that describe the workshop; with -f pointing at an existing file they are refused.
 _BUILD_FLAGS = ("profile", "count", "name", "region", "instance_type", "instance_tier",
                 "subnet_id", "ttl_hours", "no_deadman", "title", "guide_url", "player_domain",
-                "no_player")
+                "no_player", "placement", "geo", "allow_other_geo")
 
 
 def build_inventory(*, profile: str, count: int, name: str | None = None,
@@ -41,7 +43,9 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
                     instance_tier: str | None = None, subnet_id: str | None = None,
                     ttl_hours: float | str = 6, portal: bool = True, title: str | None = None,
                     guide_url: str | None = None, default_subnet: Any = None,
-                    player_domain: str | None = None, player: bool = True) -> dict[str, Any]:
+                    player_domain: str | None = None, player: bool = True,
+                    placement: str | None = None, geo: str | None = None,
+                    allow_other_geo: bool = False, nearest_region: Any = None) -> dict[str, Any]:
     """The workshop.yaml mapping for *count* AWS hosts running *profile*.
 
     A ``kvm-hosts`` profile gets what a KVM cluster needs instead of a workshop:
@@ -57,6 +61,28 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
     from ..fleet.inventory import profile_plan_type
 
     kvm_cluster = profile_plan_type(profile) == "kvm-hosts"
+    if placement not in (None, "auto", "single"):
+        raise ConfigError("--placement takes 'auto' or 'single'")
+    if placement == "auto" and kvm_cluster:
+        raise ConfigError("--placement auto is for workshops: a kvm-hosts cluster needs one network")
+    if placement == "auto" and subnet_id:
+        raise ConfigError("--subnet-id pins one region: it excludes --placement auto")
+    if placement is None:
+        # Default for cloud workshops: spread over the geo's regions. One
+        # region when the hosts must share a network or a subnet is given.
+        placement = "single" if (kvm_cluster or subnet_id) else "auto"
+    if (geo or allow_other_geo) and placement != "auto":
+        raise ConfigError("--geo and --allow-other-geo spread over regions: not with one region "
+                          "(--placement single, --subnet-id or a kvm-hosts profile)")
+    if placement == "auto":
+        from ..fleet.placement import geo_of, nearest_home_region
+        from ..providers.aws import REGION_ENV
+
+        # Home region (portal, operator, first labs): the one asked for, else
+        # the nearest in the geo. An explicit home also names the geo.
+        region = region or os.environ.get(REGION_ENV) or (nearest_region or nearest_home_region)(geo)
+        if not geo and geo_of(region):
+            geo = geo_of(region)
     provider: dict[str, Any] = {
         "type": "aws",
         "count": count,
@@ -64,6 +90,12 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
         "student_access": "operator" if kvm_cluster else "open",
         "ttl_hours": ttl_hours,
     }
+    if placement == "auto":
+        provider["placement"] = "auto"
+        if geo:
+            provider["geo"] = geo
+        if allow_other_geo:
+            provider["allow_other_geo"] = True
     if kvm_cluster:
         provider["host_to_host"] = True
         portal = False
@@ -77,7 +109,9 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
         itype, _ = resolve_instance_type(profile=profile, instance_type=instance_type,
                                          instance_tier=provider.get("instance_tier"))
         finder = default_subnet or AwsHostProvider().default_subnet
-        provider["subnet_id"] = finder(provider, instance_type=itype)
+        # With placement the home region may hold only the portal and operator:
+        # its subnet need not offer the lab type.
+        provider["subnet_id"] = finder(provider, instance_type="" if placement == "auto" else itype)
     out: dict[str, Any] = {
         "name": name or "{}-{}".format(profile, datetime.now().strftime("%Y%m%d-%H%M")),
         "lab": {"dir": LAB_DIR, "profile": profile, "target": "baremetal",
@@ -157,11 +191,21 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
 @click.option("--profile", default=None, help="Lab profile on every host (e.g. virt-workshop).")
 @click.option("--count", default=None, type=click.IntRange(1, 200), help="Number of labs (hosts).")
 @click.option("--name", default=None, help="Workshop name, tags its AWS resources (default: <profile>-<date>).")
-@click.option("--region", default=None, help="AWS region (default: RODEO_AWS_REGION, else eu-north-1).")
+@click.option("--region", default=None,
+              help="AWS home region: the portal and operator, and the first labs (default: the "
+                   "nearest; with --placement single, RODEO_AWS_REGION, else eu-north-1).")
 @click.option("--instance-type", default=None, help="EC2 instance type (default: the profile's --instance-tier).")
 @click.option("--instance-tier", default=None, type=click.Choice(["budget", "recommended", "performance"]),
               help="Size from the profile's catalog when --instance-type is not given (default: recommended).")
 @click.option("--subnet-id", default=None, help="Subnet (default: the region's default VPC public subnet).")
+@click.option("--placement", type=click.Choice(["auto", "single"]), default=None,
+              help="auto (default): spread the labs over the regions of a geo with room for them, "
+                   "m8id regions first, reserving capacity first (docs/fleet.md). single: all in "
+                   "--region (the default with --subnet-id and for kvm-hosts).")
+@click.option("--geo", type=click.Choice(["emea", "apac", "americas"]), default=None,
+              help="With --placement auto: the regions to use (default: the geo nearest you).")
+@click.option("--allow-other-geo", is_flag=True, default=False,
+              help="With --placement auto: use other geos when this one is full.")
 @click.option("--ttl-hours", default=None, type=float,
               help="Dead-man switch: every host is terminated after this many hours (default: 6).")
 @click.option("--no-deadman", is_flag=True, default=False,
@@ -195,7 +239,8 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                  concurrency: int | None, wait_minutes: int, ref: str | None,
                  track_ref: str | None = None, images_bucket: str | None = None,
                  trust_source_flag: bool = False, player_domain: str | None = None,
-                 no_player: bool = False) -> None:
+                 no_player: bool = False, placement: str | None = None, geo: str | None = None,
+                 allow_other_geo: bool = False) -> None:
     """Provision, deploy and open a whole workshop: one command, start to finish."""
     from .fleet_cmd import (_approve_source, console, fleet_access_cmd, fleet_cert_cmd, fleet_deploy_cmd,
                             fleet_dns_cmd, fleet_lab_images_cmd, fleet_open_access_cmd,
@@ -232,7 +277,8 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                                    instance_type=instance_type, instance_tier=instance_tier,
                                    subnet_id=subnet_id, ttl_hours=ttl,
                                    portal=portal, title=title, guide_url=guide_url,
-                                   player_domain=player_domain, player=not no_player)
+                                   player_domain=player_domain, player=not no_player,
+                                   placement=placement, geo=geo, allow_other_geo=allow_other_geo)
         except ConfigError as exc:
             console.print(f"[red]✗  {exc}[/red]")
             raise SystemExit(1)

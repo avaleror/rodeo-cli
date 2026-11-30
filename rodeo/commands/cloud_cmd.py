@@ -14,6 +14,7 @@ commands read them from the cloud, so they work after the local lab key is gone.
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -111,10 +112,46 @@ def _target(provider: str, region: str | None, project: str | None,
     return AwsHostProvider(), cfg, cfg["region"]
 
 
+_ALL_REGIONS_OPT = click.option(
+    "--all-regions", "all_regions", is_flag=True,
+    help="AWS: every region the account has enabled (multi-region labs, a timer).")
+
+
+def _aws_regions(prov: Any, cfg: dict[str, Any], all_regions: bool) -> list[str]:
+    if all_regions:
+        return prov.enabled_regions(cfg)
+    elsewhere = sorted({r for k in list_lab_ssh_keys() for r in k.regions} - {cfg["region"]})
+    if elsewhere:
+        console.print(f"[dim]  Your labs on this machine also use {', '.join(elsewhere)}: "
+                      "add --all-regions to include them.[/dim]")
+    return [cfg["region"]]
+
+
 _PROVIDER_OPT = click.option("--provider", "provider", type=click.Choice(["aws", "gcp"]),
                              default="aws", show_default=True, help="Which cloud.")
 _PROJECT_OPT = click.option("--project", default=None,
                             help="GCP project (default: environment / gcloud).")
+
+
+def _merge_regions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per deployment even when its hosts span regions."""
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        gid = r["deployment"] or f"legacy:{r['workshop']}:{r['key_name']}:{r.get('region', '')}"
+        if gid not in out:
+            out[gid] = {**r, "regions": [r["region"]] if r.get("region") else [],
+                        "hosts": list(r["hosts"]), "instances": list(r["instances"]),
+                        "states": list(r["states"])}
+            continue
+        m = out[gid]
+        m["regions"].append(r["region"])
+        for k in ("hosts", "instances", "states"):
+            m[k] += r[k]
+        if r["launched"] and (not m["launched"] or r["launched"] < m["launched"]):
+            m["launched"] = r["launched"]
+        if r["expires"] and (not m["expires"] or r["expires"] > m["expires"]):
+            m["expires"] = r["expires"]
+    return sorted(out.values(), key=lambda r: (r["workshop"], r["deployment"]))
 
 
 @click.group("cloud")
@@ -128,15 +165,26 @@ def cloud_cmd() -> None:
 @click.option("--region", default=None, help="AWS region (default: plan, then env).")
 @click.option("--config-dir", "config_dir", default=None, metavar="DIR",
               help="Lab directory to read provider.region from.")
+@_ALL_REGIONS_OPT
 @_PROVIDER_OPT
 @_PROJECT_OPT
-def cloud_ls(mine: bool, region: str | None, config_dir: str | None, provider: str,
-             project: str | None) -> None:
+def cloud_ls(mine: bool, region: str | None, config_dir: str | None, all_regions: bool,
+             provider: str, project: str | None) -> None:
     """List live rodeo deployments (one AWS region, or a whole GCP project)."""
     prov, cfg, where = _target(provider, region, project, config_dir)
     owner = prov.owner(cfg)
     local = _local_keys()
-    rows = prov.list_deployments(cfg)
+    if provider == "aws":
+        regions = _aws_regions(prov, cfg, all_regions)
+        rows = []
+        for r in regions:
+            for row in prov.list_deployments({**cfg, "region": r}):
+                rows.append({**row, "region": r})
+        rows = _merge_regions(rows)
+        if all_regions:
+            where = f"{len(regions)} regions"
+    else:
+        rows = prov.list_deployments(cfg)
     if mine:
         rows = [r for r in rows if _is_mine(r, owner, local)]
     if not rows:
@@ -144,13 +192,17 @@ def cloud_ls(mine: bool, region: str | None, config_dir: str | None, provider: s
                       f"in {where}.")
         return
     table = Table(title=f"rodeo deployments in {where}")
-    for col in ("deployment", "lab", "owner", "hosts", "state", "age", "expires"):
+    show_region = provider == "aws" and all_regions
+    cols = ("deployment", "lab", "owner", "hosts", "state", "age", "expires")
+    for col in (*cols[:2], "regions", *cols[2:]) if show_region else cols:
         table.add_column(col, overflow="fold")
     for r in rows:
         states = ",".join(sorted(set(r["states"])))
+        lead = [r["deployment"] or "legacy", r["workshop"]]
+        if show_region:
+            lead.append(",".join(r.get("regions") or []))
         table.add_row(
-            r["deployment"] or "legacy",
-            r["workshop"],
+            *lead,
             _short_owner(r["owner"]) if not r["legacy"] else "unknown (legacy)",
             str(len(r["hosts"])),
             states,
@@ -169,19 +221,40 @@ def cloud_ls(mine: bool, region: str | None, config_dir: str | None, provider: s
 @click.option("--region", default=None, help="AWS region (default: plan, then env).")
 @click.option("--config-dir", "config_dir", default=None, metavar="DIR",
               help="Lab directory to read provider.region from.")
+@_ALL_REGIONS_OPT
 @_PROVIDER_OPT
 @_PROJECT_OPT
 def cloud_destroy(deployment: str, not_mine: bool, assume_yes: bool,
-                  region: str | None, config_dir: str | None, provider: str,
-                  project: str | None) -> None:
+                  region: str | None, config_dir: str | None, all_regions: bool,
+                  provider: str, project: str | None) -> None:
     """Terminate one deployment: instances, security groups or firewall, key pair."""
     deployment = deployment.strip().lower()
     prov, cfg, where = _target(provider, region, project, config_dir)
     owner = prov.owner(cfg)
-    rows = [r for r in prov.list_deployments(cfg) if r["deployment"] == deployment]
-    owners = sorted({r["owner"] for r in rows})
-    foreign = [o for o in owners if o != owner]
-    if foreign:
+    cfgs = [cfg]
+    if provider == "aws":
+        # A deployment spread over regions: every enabled region with
+        # --all-regions, else the region asked for plus the ones this
+        # machine's key of that deployment was imported into.
+        regions = _aws_regions(prov, cfg, all_regions)
+        regions += [r for k in list_lab_ssh_keys() if k.deployment == deployment
+                    for r in k.regions if r not in regions]
+        cfgs = [{**cfg, "region": r} for r in regions]
+    # Every region's owners first: nothing is terminated before all are checked.
+    hit: list[dict[str, Any]] = []
+    owners: set[str] = set()
+    for c in cfgs:
+        found = (prov.deployment_owners(c, deployment) if provider == "aws"
+                 else {r["owner"] for r in prov.list_deployments(c) if r["deployment"] == deployment})
+        if found:
+            hit.append(c)
+            owners |= found
+    if provider == "aws" and len(cfgs) > 1:
+        where = ", ".join(c["region"] for c in hit) or f"{len(cfgs)} regions"
+    foreign = sorted(o for o in owners if o != owner)
+    if not hit:
+        console.print(f"[green]✓[/green]  {deployment}  -  nothing found in {where}")
+    elif foreign:
         if not not_mine:
             raise ConfigError(
                 f"deployment {deployment} belongs to {', '.join(foreign)}. "
@@ -199,7 +272,9 @@ def cloud_destroy(deployment: str, not_mine: bool, assume_yes: bool,
     ):
         console.print("Aborted.")
         raise SystemExit(0)
-    results = prov.destroy_deployment(cfg, deployment, allow_foreign=bool(foreign))
+    results: list[Any] = []
+    for c in hit:
+        results += prov.destroy_deployment(c, deployment, allow_foreign=bool(foreign))
     for r in results:
         console.print(f"[green]✓[/green]  {r.id}  {r.provider_id or '-'}  {r.detail or 'done'}")
     if foreign:
@@ -225,8 +300,9 @@ def cloud_destroy(deployment: str, not_mine: bool, assume_yes: bool,
 @click.option("--region", default=None, help="AWS region (default: plan, then env).")
 @click.option("--config-dir", "config_dir", default=None, metavar="DIR",
               help="Lab directory to read provider.region from.")
+@_ALL_REGIONS_OPT
 def cloud_prune(dry_run: bool, grace_hours: float | None, keep_expired: bool, dns_zone: str | None,
-                region: str | None, config_dir: str | None) -> None:
+                region: str | None, config_dir: str | None, all_regions: bool) -> None:
     """Clean up what labs that are gone left behind (AWS).
 
     A dead-man switch powers a host off at its expiry and AWS terminates it.
@@ -246,8 +322,18 @@ def cloud_prune(dry_run: bool, grace_hours: float | None, keep_expired: bool, dn
     from ..providers.aws import ORPHAN_GRACE_HOURS
 
     prov, cfg, where = _target("aws", region, None, config_dir)
-    results = [] if keep_expired else prov.terminate_expired(cfg, dry_run=dry_run)
-    results += prov.prune_orphans(cfg, grace_hours=grace_hours or ORPHAN_GRACE_HOURS, dry_run=dry_run)
+    regions = _aws_regions(prov, cfg, all_regions)
+    if all_regions:
+        where = f"{len(regions)} regions"
+    results = []
+    for r in regions:
+        rcfg = {**cfg, "region": r}
+        found = [] if keep_expired else prov.terminate_expired(rcfg, dry_run=dry_run)
+        found += prov.prune_orphans(rcfg, grace_hours=grace_hours or ORPHAN_GRACE_HOURS,
+                                    dry_run=dry_run)
+        if all_regions:
+            found = [replace(f, detail=f"{f.detail} (in {r})") for f in found]
+        results += found
     names: list[str] = []
     if dns_zone:
         from ..fleet import dns

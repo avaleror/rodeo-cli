@@ -26,3 +26,15 @@ def test_nvme_format_only_when_no_fstype():
     assert "blkid" in text
     assert "_pool_fstype" in text
     assert "when:" in text
+
+
+def test_aws_instance_store_disks_are_striped_only_when_there_are_several():
+    tasks = yaml.safe_load(_NVME.read_text())
+    by_name = {t["name"]: t for t in tasks}
+    listing = by_name["List AWS instance-store NVMe disks"]["ansible.builtin.shell"]
+    assert "nvme-Amazon_EC2_NVMe_Instance_Storage_" in listing  # never an EBS volume
+    assert "sort -u" in listing
+    stripe = by_name["Stripe AWS instance-store disks into one RAID0 device"]
+    assert "(_aws_store.stdout_lines | default([]) | length) > 1" in stripe["when"]
+    assert stripe["args"]["creates"] == "/dev/md/rodeo-pool"  # idempotent on re-runs
+    assert by_name["Install mdadm to stripe the AWS instance-store disks"]["when"] == stripe["when"]

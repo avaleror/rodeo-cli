@@ -14,6 +14,7 @@ Checked against the tree at v0.34.0 (2026-11-25).
 4. **Phase H Level 1** — Hauler prefetch. Not started.
 5. **Phase B remainder** — B1 ownership tags are in. Broader topology and pxe reconcile is not.
 6. **Fleet SSH key** — every lab host still shares `/root/.ssh/id_ed25519`. A per-host key is not built.
+7. **Capacity for big rodeos beyond EMEA**: multi-region placement (F6, PR #268) spreads one event over its geo, but the account it runs in caps it. See F6 below: more regions per geo, raised quotas, and likely a dedicated SUSE AWS account used only for rodeos.
 
 Plugins (`rodeo.plugins`), `rodeo story render`, and `rodeo export` shipped with #48. This file never grew a phase for them. They are in the tree.
 
@@ -332,6 +333,29 @@ over OpenSSH (workshop inventory). Engine/phases stay single-host. See [docs/fle
   - [x] F5.3: `rodeo fleet portal publish|invite|status|...`
   - [x] F5.4: optional student SSH, off by default, no sudo, port 2222, never port 22. Removed in #249: students come in through the player only
   - [x] F5.5: CHANGELOG entries for 0.18.0 and 0.20.1. The design page said "pending" until the 2026-11 docs pass.
+- [x] F6: Multi-region placement on AWS (PR #268, 2026-11-30). `fleet up` spreads the labs over the regions of one geo (`emea`, `apac`, `americas`), m8id regions first, at most 80% of each region's free vCPU quota, capacity reserved before anything launches. Design and live tests: [docs/fleet.md](docs/fleet.md#hundreds-of-labs-spread-over-regions-placement-auto).
+- [ ] F6.1: **Capacity for big rodeos outside EMEA, or one global pool.** Placement only spreads what the account can hold. Measured on the account used so far (2026-11-30), these are the limits:
+  - **Quota is per account and per region.** Every region has the default 1152 vCPU for standard on-demand instances (L-1216C47A). At the 80% share that is 28 virt labs (m8id.8xlarge, 32 vCPU) or 57 edge/telco labs (m8id.4xlarge, 16 vCPU) per region. Capacity reservations count against the same quota. A raise is per region, needs a justification, and can take days to weeks.
+  - **m8id is not everywhere.** It is offered in 11 of the 17 enabled regions, often in only 2 or 3 zones:
+    - EMEA: eu-north-1 (2 AZs), eu-west-1 (2), eu-west-2 (3), eu-central-1 (3). None in eu-west-3 (Paris).
+    - APAC: ap-south-1, ap-southeast-2 and ap-northeast-1. None in ap-southeast-1 (Singapore), ap-northeast-2 or ap-northeast-3.
+    - Americas: us-east-1 (5 AZs), us-east-2, us-west-2 and ca-central-1 (2). None in us-west-1 or sa-east-1.
+
+    Elsewhere the labs fall back to i7i, about 45% dearer per hour (on-demand, 2026-11: $2.09 vs $3.02 in us-east-1, $2.42 vs $3.50 in eu-west-2).
+  - **Today's ceiling.** EMEA holds about 112 virt labs on m8id plus 28 on i7i in Paris, so about 140, before a quota raise. APAC has 3 m8id regions and the Americas 4.
+  - **Some regions are not enabled at all.** That covers eu-south-2 (Spain), eu-south-1 (Milan), eu-central-2 (Zurich), me-*, il-central-1, af-south-1, ap-southeast-3 to 7, ca-west-1 and mx-central-1. Their m8id offering is unknown until they are opted in.
+  - **Free capacity cannot be queried.** It is only known by reserving. Spot placement scores for 30 m8id.8xlarge were 1 to 3 out of 10, a hint that large pools of one type are not guaranteed in any single zone. Reserving the day before (`fleet reserve --at`, not built) is the only guarantee for a fixed start time.
+  - **Not every region has a default VPC.** us-east-1, us-west-2, eu-west-1 and eu-central-1 have none; rodeo creates its own VPC there.
+  - **A shared account also runs other work.** Its instances and reservations eat the same quota (eu-central-1 had 14 vCPU in use).
+
+  Proposal: a **dedicated SUSE AWS account (an AWS Organizations member account) used only for rodeos**:
+  - quotas raised ahead of time in the m8id regions of all three geos;
+  - extra EMEA regions opted in once their m8id offering is checked;
+  - budget alerts and cost allocation by the existing rodeo tags;
+  - an SCP that limits it to rodeo-tagged resources;
+  - instructor access through IAM Identity Center (`aws login`, which rodeo already supports).
+
+  `--allow-other-geo` already covers a one-off spill into a neighbouring geo. A truly global event, with students on several continents, would also need the portal to hand each student a lab in their own geo. That is not built.
 - [ ] Per-host nested-hop key: today every lab host carries the fleet-wide rodeo private key in `/root/.ssh/id_ed25519`, so root on one host is root on all. Replace with a per-host key; needs a live `rodeo ssh host/vm` regression. Prerequisite for ever giving students root on their host.
 
 ---

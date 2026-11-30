@@ -242,8 +242,8 @@ rodeo fleet up -f workshop.yaml
 ```
 
 加上 `--profile` 與 `--count` 時，它會寫入 `-f`（預設為 `workshop.yaml`，這個檔案
-必須還不存在）：AWS 位於 `--region`（預設為 `RODEO_AWS_REGION`，否則為
-eu-north-1）、使用 profile 的 `--instance-tier`（預設 `recommended`），除非
+必須還不存在）：AWS，lab 分散到你所在群組的各區域（[見下方](#hundreds-of-labs-spread-over-regions-placement-auto)），
+portal 位於 `--region`（預設為 `RODEO_AWS_REGION`，否則為最近的區域）、使用 profile 的 `--instance-tier`（預設 `recommended`），除非
 指定了 `--instance-type`、使用該 region 預設 VPC 的 public subnet，除非指定了
 `--subnet-id`、`--ttl-hours`（預設 6），以及領取入口，除非加上
 `--no-portal`。之後每一個 `rodeo fleet` 指令都使用同一個檔案。
@@ -252,6 +252,37 @@ eu-north-1）、使用 profile 的 `--instance-tier`（預設 `recommended`）�
 並列出要執行的 `diagnose`／`retry --failed-only` 指令。再次執行
 `rodeo fleet up -f workshop.yaml` 就會接續：主機會被重用，已完成的
 lab 會被略過。用 `rodeo fleet deprovision -f workshop.yaml --yes` 拆除。
+
+## 數百個 lab：分散到多個區域（`--placement auto`） { #hundreds-of-labs-spread-over-regions-placement-auto }
+
+單一 AWS 區域會在大型活動時兩度卡住：隨需 vCPU 配額以區域計算（新帳號為 1152 vCPU，約 35 個 m8id.8xlarge 的 virt lab），而單一可用區域也可能用完某個執行個體類型。因此在 AWS 上，`rodeo fleet up` 會在部署當下決定每個 lab 放在哪裡（`placement: auto`，它寫出的 workshop 預設如此）：
+
+```bash
+rodeo fleet up --profile virt-rodeo --count 120 --track-ref <sha>
+rodeo fleet up --profile suse-edge --count 60 --geo apac
+rodeo fleet up --profile virt-rodeo --count 3 --placement single --region eu-north-1   # 單一區域
+```
+
+使用 `--subnet-id`、`kvm-hosts` 叢集，以及沒有 `provider.placement` 的 `workshop.yaml`（較早或手寫的檔案）時，仍是單一區域（`--placement single`）。
+
+- **地理群組**：lab 只留在一個群組內，`emea`、`apac` 或 `americas`，有 `--region` 時為其所屬群組，否則為離部署機器最近的群組（量測到各區域 EC2 端點的延遲）。`--geo` 可改選。最近的區域是主區域，放置 portal 與 operator 主機。
+- **探索**：在你自己的帳號中、於部署當下讀取：已啟用的區域、各區域的可用配額（執行中的執行個體與未用完的保留都算在內）、提供 lab 類型的可用區域、SLES 映像與 VPC。不會寫死任何帳號。
+- **分配，最便宜的類型優先**：先在群組內每個區域使用 profile 的類型（virt、edge、telco lab 為 m8id），之後才在任何地方使用備用類型；因此較遠但有 m8id 的區域，優先於較近但只有較貴 i7i 的區域。同一類型內，最近的區域優先，每個區域最多使用其可用配額的 80%（`provider.region_share`），並平均分到各可用區域。`provider.max_per_region` 可再設上限。
+- **先保留**：AWS 沒有查詢可用容量的 API，只能實際嘗試。rodeo 逐區申請 targeted On-Demand Capacity Reservation；沒有空間的可用區域（先試較小數量後）會被排除，其 lab 重新規劃到其他地方。只有每個 lab 都保留到容量後才會啟動主機，之後取消保留，主機繼續以一般隨需執行個體執行。若整個群組放不下，所有保留都會取消、不會啟動任何主機，並告訴你能放多少個 lab。保留只在未使用時以隨需價格計費（這裡只有幾分鐘）；中斷的執行留下的保留會在 2 小時後自動結束，`rodeo cloud prune` 會在 45 分鐘後取消它。
+- **備用類型**：只有 profile 的類型放不下的部分，才改用同等大小的類型（m8id.8xlarge 改 i7i.8xlarge、m8id.4xlarge 改 i7i.4xlarge；lab 主機會把 i7i.8xlarge 的兩顆 NVMe 磁碟條帶化成一個）。`provider.fallback_types: false` 可關閉，或提供自己的清單。
+- **沒有預設 VPC 的區域**：只有在 lab 落到該區域時，rodeo 才會在那裡建立一個屬於你的 VPC（每個可用區域一個公用子網路，標記 `ManagedBy=rodeo` 與你的 owner 標籤）。之後的活動會重複使用，裡面不再有任何東西執行時由 `rodeo cloud prune` 刪除。
+- **不適用於**：`kvm-hosts` 叢集（主機必須在同一個網路），以及 `provider.ami`／`provider.security_group_ids`（兩者只存在於單一區域）。
+
+活動前，`rodeo fleet preflight` 會估算計畫（各區域的配額與類型；容量要到保留時才確認）。若要在一個群組內放數百個 virt lab，仍需要更多配額：提早數週向 AWS 申請該群組各區域的「Running On-Demand Standard (A, C, D, H, I, M, R, T, Z) instances」（L-1216C47A）。
+
+每台主機都在 `workshop.yaml` 記錄它的區域（`rodeo-region`、`rodeo-az`、`rodeo-subnet`、`rodeo-instance-type` 標籤），因此之後的每個指令（包括 `fleet destroy`）都能找到所有主機，從 operator 主機執行也一樣。`rodeo cloud ls|prune|destroy --all-regions` 會檢查帳號啟用的所有區域；prune 計時器請加上它。
+
+分散的 fleet 使用 **lab 映像** 時：把映像放進你自己帳號與區域中的私有 bucket 一次，之後照常把連結交給 lab。連結會依 bucket 所在的區域簽署，因此任何區域的 lab 都能使用：
+
+```bash
+rodeo fleet lab-images-upload --bucket my-rodeo-images --create-in eu-west-1 ~/Downloads/sles-images
+rodeo fleet up ... --images-bucket my-rodeo-images
+```
 
 ## F2：deploy、retry、access { #f2-deploy-retry-access }
 

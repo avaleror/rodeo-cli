@@ -35,6 +35,9 @@ class _FakeEC2:
         self.key_pairs: dict[str, dict] = {}
         self.imported: list[str] = []
 
+    def describe_regions(self, Filters=None, AllRegions=None):
+        return {"Regions": [{"RegionName": "eu-central-1"}]}
+
     def describe_key_pairs(self, KeyNames=None, Filters=None):
         if Filters is not None:
             pairs = list(self.key_pairs.values())

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.39.0](https://github.com/avaleror/rodeo-cli/compare/v0.38.0...v0.39.0) (2026-11-30)
+
+
+### Features
+
+* **fleet:** suse-telco gets its SL Micro base image from the images bucket ([#267](https://github.com/avaleror/rodeo-cli/issues/267)) ([9401f36](https://github.com/avaleror/rodeo-cli/commit/9401f3670bdfbcb94438f528fd1cf607fdd14c43))
+
+
+### Bug Fixes
+
+* **fleet:** lab-images-upload also puts suse-telco's SL Micro base image ([#272](https://github.com/avaleror/rodeo-cli/issues/272)) ([1d6d72e](https://github.com/avaleror/rodeo-cli/commit/1d6d72e86046d721b3336e41e8bb3b10750a2df4))
+
 ## [0.38.0](https://github.com/avaleror/rodeo-cli/compare/v0.37.0...v0.38.0) (2026-11-30)
 
 

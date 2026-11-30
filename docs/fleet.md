@@ -336,9 +336,14 @@ own account and region, then hand the labs links as before. Links are signed
 for the bucket's own region, so labs in any region can use them:
 
 ```bash
-rodeo fleet lab-images-upload --bucket my-rodeo-images --create-in eu-west-1 ~/Downloads/sles-images
+rodeo fleet lab-images-upload --bucket my-rodeo-images --create-in eu-west-1 ~/Downloads/lab-images
 rodeo fleet up ... --images-bucket my-rodeo-images
 ```
+
+It uploads every known lab image it finds in the folder: the SLES cloud images
+virt-rodeo needs, the SL Micro base image suse-telco needs. `--profile
+virt-rodeo|suse-telco` uploads exactly one profile's set and fails if a file
+is missing.
 
 ## F2: deploy, retry, access
 

@@ -1287,15 +1287,21 @@ def fleet_cert_cmd(inventory_path: Path) -> None:
 @click.option("--create-in", default=None, metavar="REGION",
               help="Create the bucket first, private, in this region (near where you run workshops).")
 @click.option("--prefix", default="images/", show_default=True, help="Key prefix in the bucket.")
+@click.option("--profile", type=click.Choice(["virt-rodeo", "suse-telco"]), default=None,
+              help="Upload exactly what this profile needs, and fail if one is missing "
+                   "(default: every known lab image found in FOLDER).")
 @click.argument("folder", type=click.Path(exists=True, file_okay=False, path_type=Path))
-def fleet_lab_images_upload_cmd(bucket: str, create_in: str | None, prefix: str, folder: Path) -> None:
+def fleet_lab_images_upload_cmd(bucket: str, create_in: str | None, prefix: str, profile: str | None,
+                                folder: Path) -> None:
     """Put the lab images (downloaded from the SUSE Customer Center into FOLDER)
-    in your own private bucket, once per account. `fleet lab-images --bucket`
-    then hands labs in any region short-lived links to them."""
+    in your own private bucket, once per account: the SLES cloud images for
+    virt-rodeo, the SL Micro base image for suse-telco. `fleet up
+    --images-bucket` then hands labs in any region short-lived links to them."""
     from ..fleet.lab_images import upload_images
 
     try:
-        upload_images(bucket, folder, prefix=prefix, create_in=create_in, echo=console.print)
+        upload_images(bucket, folder, prefix=prefix, create_in=create_in, profile=profile,
+                      echo=console.print)
     except ConfigError as exc:
         console.print(f"[red]✗  {exc}[/red]")
         raise SystemExit(1)

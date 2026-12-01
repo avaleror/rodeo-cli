@@ -425,7 +425,7 @@ rodeo status --cloud --lines 200 --output json
 
 **主機在 session 中途消失。** 是自動銷毀計時（dead-man switch）把它終止了：每台雲端主機都會在啟動後經過 `provider.ttl_hours`（預設 6）到期，這會在 `rodeo up` 結束時以 `Self-destructs` 顯示，也記錄在 `rodeo-expires-at` 執行個體 tag 中。重新部署，並在為長時間 session 建立主機之前，設定更長的 `provider.ttl_hours`。
 
-**還有東西在計費嗎？** 用 `rodeo destroy --cloud --yes --config-dir <lab dir>` 拆除（fleet 則用 `rodeo fleet deprovision`）。兩者也會移除被終止主機在本機留下的東西（host key、學員 key、`~/.rodeo/fleet/<name>/`），所以重用 IP 的新執行個體絕不會撞到過期的 host key。要檢查每個 region 是否有殘留：
+**還有東西在計費嗎？** 用 `rodeo destroy --cloud --yes --config-dir <lab dir>` 拆除（fleet 則用 `rodeo fleet deprovision`，別名 `rodeo fleet destroy`）。兩者也會移除被終止主機在本機留下的東西（host key、學員 key、`~/.rodeo/fleet/<name>/`），所以重用 IP 的新執行個體絕不會撞到過期的 host key。要檢查每個 region 是否有殘留：
 
 ```bash
 for r in $(aws ec2 describe-regions --query 'Regions[].RegionName' --output text); do

@@ -1575,6 +1575,7 @@ class AwsHostProvider:
                 ids = [iid for _, iid in targets]
                 try:
                     rec2.terminate_instances(InstanceIds=ids)
+                    terminated_ids.update(ids)
                     self._drop_ttl_alarms(rcfg, ids)
                     results += [
                         DeprovisionResult(id=hid, ok=True, provider_id=iid, detail="terminating")
@@ -1585,7 +1586,6 @@ class AwsHostProvider:
                         DeprovisionResult(id=hid, ok=False, error=str(exc), provider_id=iid)
                         for hid, iid in targets
                     ]
-                terminated_ids.update(ids)
 
             # Managed-SG cleanup (only ours to delete when the operator didn't
             # supply provider.security_group_ids), and only once nothing else of

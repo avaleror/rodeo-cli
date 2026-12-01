@@ -605,6 +605,25 @@ def provider_supports_player(provider_type: str) -> bool:
         return False
 
 
+def ui_components(inventory: FleetInventory) -> list[str] | None:
+    """The product UIs a lab shows: ``lab.components`` when set, else the UIs of
+    the lab profile's ``player.yaml`` (``rancher`` is Rancher only). None means
+    unknown (no player.yaml): Harvester and Rancher, as before (issue #223)."""
+    if inventory.lab_components is not None:
+        return inventory.lab_components
+    from ..player.profile import ProfileError, has_profile, load
+
+    if not inventory.lab_profile or not has_profile(inventory.lab_profile):
+        return None
+    try:
+        keys = {ui.key for ui in load(inventory.lab_profile).uis}
+    except ProfileError:
+        return None
+    out = [c for c, names in (("harvester", {"hv", "harvester"}), ("rancher", {"rancher"}))
+           if keys & names]
+    return out or None
+
+
 def runs_player(inventory: FleetInventory) -> bool:
     """Every rodeo fleet is a workshop and runs the student UI (the rodeo player),
     except: ``player: false``; a ``kvm-hosts`` fleet (KVM clusters for operators,

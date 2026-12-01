@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from .inventory import FleetHost, FleetInventory, host_public_ip
+from .inventory import FleetHost, FleetInventory, host_public_ip, ui_components
 
 
 @dataclass(frozen=True)
@@ -27,7 +27,7 @@ def access_for_host(inventory: FleetInventory, host: FleetHost) -> HostAccess:
             rancher_url=None,
             note="set public_ip (or use a resolvable ssh host) in workshop.yaml",
         )
-    components = inventory.lab_components
+    components = ui_components(inventory)
     show_harvester = components is None or "harvester" in components
     show_rancher = components is None or "rancher" in components
     return HostAccess(

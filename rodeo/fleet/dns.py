@@ -368,8 +368,10 @@ def publish(inventory: FleetInventory, *, host_ids: list[str] | None = None,
     seen: dict[str, set[str]] = {}
 
     def is_live(ip: str, region: str) -> bool:
+        if not region:
+            return True  # no region to ask (not an AWS fleet): publish it, as prune keeps it
         if region not in seen:
-            seen[region] = (live_ips or live_rodeo_ips)(region)  # "" = the account's default region
+            seen[region] = (live_ips or live_rodeo_ips)(region)
         return ip in seen[region]
 
     changes, rows = plan_publish(inventory, _all_records(client, zone_id), hosts, is_live)

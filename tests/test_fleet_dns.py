@@ -253,7 +253,7 @@ def test_prune_removes_nothing_when_it_cannot_list_instances():
     assert client.calls == []
 
 
-def test_live_rodeo_ips_asks_for_rodeo_instances_not_terminated(monkeypatch):
+def test_live_rodeo_ips_asks_for_rodeo_instances_not_terminated():
     class Ec2:
         def get_paginator(self, name):
             assert name == "describe_instances"
@@ -266,8 +266,7 @@ def test_live_rodeo_ips_asks_for_rodeo_instances_not_terminated(monkeypatch):
             return P()
 
     ec2 = Ec2()
-    monkeypatch.undo()  # the autouse stub replaces live_rodeo_ips
-    assert dns.live_rodeo_ips("eu-north-1", ec2=ec2) == {"198.51.100.1"}
+    assert _REAL_LIVE_RODEO_IPS("eu-north-1", ec2=ec2) == {"198.51.100.1"}
     f = {x["Name"]: x["Values"] for x in ec2.filters}
     assert f["tag:ManagedBy"] == ["rodeo"] and "terminated" not in f["instance-state-name"]
     assert "running" in f["instance-state-name"] and "stopped" in f["instance-state-name"]
@@ -456,6 +455,16 @@ def test_prune_dry_run_lists_and_removes_nothing():
     names = dns.prune(ZONE, default_region="eu-north-1", client=client, live_ips=lambda r: set(),
                       dry_run=True)
     assert names == [f"dead1.{ZONE}"] and client.calls == []
+
+
+_REAL_LIVE_RODEO_IPS = dns.live_rodeo_ips  # the autouse stub below replaces the module attribute
+
+
+def test_publish_without_a_region_never_asks_aws(tmp_path):
+    _, inv = _ready(tmp_path)  # no provider block: not an AWS fleet
+    asked = []
+    rows = dns.publish(inv, client=FakeRoute53(), live_ips=lambda region: asked.append(region) or set())
+    assert all(r.ok for r in rows) and asked == []
 
 
 @pytest.fixture(autouse=True)

@@ -3,7 +3,20 @@ from __future__ import annotations
 
 from rodeo.fleet import dns
 from rodeo.fleet.inventory import player_id
-from tests.test_fleet_dns import ZONE, FakeRoute53, _ready
+import yaml
+
+from rodeo.fleet.inventory import ensure_player_ids, load_inventory
+from tests.test_fleet_dns import ZONE, FakeRoute53, _workshop
+
+
+def _ready(tmp_path):
+    """An AWS fleet: two hosts in eu-north-1, so publish can ask which addresses are live."""
+    p = _workshop(tmp_path)
+    raw = yaml.safe_load(p.read_text())
+    raw["provider"] = {"type": "aws", "region": "eu-north-1", "count": 2}
+    p.write_text(yaml.safe_dump(raw))
+    ensure_player_ids(p)
+    return p, load_inventory(p)
 
 
 def test_publish_skips_a_host_the_dead_man_switch_terminated(tmp_path):
@@ -16,7 +29,7 @@ def test_publish_skips_a_host_the_dead_man_switch_terminated(tmp_path):
         return {"203.0.113.1"}
 
     rows = {r.id: r for r in dns.publish(inv, client=client, live_ips=live)}
-    assert asked, "publish must ask which addresses are still live"
+    assert asked == ["eu-north-1"], "publish must ask the fleet's region which addresses are live"
 
     gone = rows["lab-2"]
     assert not gone.ok and "gone" in gone.detail

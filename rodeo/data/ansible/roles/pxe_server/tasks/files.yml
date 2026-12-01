@@ -27,3 +27,24 @@
     - "harvester-v{{ harvester_version }}-initrd-amd64"
     # rootfs.squashfs (~1.5 GB) last in the loop — largest PXE artifact.
     - "harvester-v{{ harvester_version }}-rootfs-amd64.squashfs"
+
+# A bad copy is deleted: curl_fetch skips files that already exist, so keeping
+# it would make every rerun pass the download and fail here again.
+- name: Verify Harvester {{ harvester_version }} PXE artifact checksums
+  ansible.builtin.shell: |
+    set -euo pipefail
+    dest={{ (pxe_http_root ~ '/harvester/' ~ item) | quote }}
+    expected={{ (pxe_harvester_checksums[harvester_version][item] | regex_replace('^sha512:', '')) | quote }}
+    actual=$(sha512sum "$dest" | awk '{print $1}')
+    if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+      rm -f "$dest"
+      echo "sha512 mismatch for $dest" >&2
+      exit 1
+    fi
+  args:
+    executable: /bin/bash
+  changed_when: false
+  loop:
+    - "harvester-v{{ harvester_version }}-vmlinuz-amd64"
+    - "harvester-v{{ harvester_version }}-initrd-amd64"
+    - "harvester-v{{ harvester_version }}-rootfs-amd64.squashfs"

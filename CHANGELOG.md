@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.40.0](https://github.com/avaleror/rodeo-cli/compare/v0.39.1...v0.40.0) (2026-12-01)
+
+
+### Features
+
+* **lab-in-a-box:** leave unanswered secrets to lab-in-a-box; add a h… ([7b67288](https://github.com/avaleror/rodeo-cli/commit/7b67288544e11291429919c48ebfceb668a53f5d))
+* **lab-in-a-box:** leave unanswered secrets to lab-in-a-box; add a host-wide secrets file ([2b6f015](https://github.com/avaleror/rodeo-cli/commit/2b6f015b5ccb9e556c9ad767b34c6d5a6bbe8d7b))
+
+
+### Bug Fixes
+
+* harden lab defaults for Gitea and the workshop NFS target ([#290](https://github.com/avaleror/rodeo-cli/issues/290)) ([a0f143e](https://github.com/avaleror/rodeo-cli/commit/a0f143e80845e2bff692eb372db7f0f85ef8f777))
+
 ## [0.39.1](https://github.com/avaleror/rodeo-cli/compare/v0.39.0...v0.39.1) (2026-12-01)
 
 

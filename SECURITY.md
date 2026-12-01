@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---------|-----------|
-| 0.16.x (current) | Yes |
-| < 0.16 | No |
+| The release in [`STABLE`](STABLE) (what `install.sh` and `rodeo self-update` install) | Yes |
+| Older releases | No: update with `rodeo self-update` |
 
 ## Reporting a vulnerability
 

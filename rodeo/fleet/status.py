@@ -19,17 +19,38 @@ class HostStatusResult:
     report: dict[str, Any] | None
 
 
-def _status_one(inventory: FleetInventory, host: FleetHost, timeout: float) -> HostStatusResult:
-    # Single remote shell string: cd into lab then status. Path is shell-quoted.
-    # The JSON report, then one marker line with the fleet deploy's exit code
-    # (empty while it runs or for deploys from before the exit file existed)
-    # and whether its tmux session is still alive.
-    remote_script = (
-        f"cd {shlex.quote(inventory.lab_dir)} && rodeo status --output json && "
+def status_command(lab_dir: str) -> str:
+    """Remote shell string: cd into the lab, then status. Path is shell-quoted.
+    The JSON report, then one marker line with the fleet deploy's exit code
+    (empty while it runs or for deploys from before the exit file existed)
+    and whether its tmux session is still alive. Parse with ``parse_status``."""
+    return (
+        f"cd {shlex.quote(lab_dir)} && rodeo status --output json && "
         f"printf '\\n{_MARK}%s:%s\\n' "
         f"\"$(cat \"$HOME/.rodeo/logs/fleet-up.exit\" 2>/dev/null)\" "
         f"\"$(tmux ls 2>/dev/null | grep -c '^rodeo-fleet-')\""
     )
+
+
+def parse_status(stdout: str) -> dict[str, Any] | None:
+    """The report from ``status_command`` output (with ``fleet_up_exit`` /
+    ``fleet_up_running`` when known), or None when it is not a JSON object."""
+    body, up_exit, up_running = _split_marker(stdout)
+    try:
+        report = json.loads(body)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(report, dict):
+        return None
+    if up_exit is not None:
+        report["fleet_up_exit"] = up_exit
+    if up_running is not None:
+        report["fleet_up_running"] = up_running
+    return report
+
+
+def _status_one(inventory: FleetInventory, host: FleetHost, timeout: float) -> HostStatusResult:
+    remote_script = status_command(inventory.lab_dir)
     result = run_remote(
         inventory,
         host,

@@ -153,7 +153,13 @@ A workshop fleet (`rodeo fleet`) can provision many AWS or GCP hosts. The studen
 | `start-if-needed` | Idempotent boot guard: start only what is stopped |
 | `clean` | Destroy lab VMs, disks, state. `--all --yes --secrets` for a full host reset |
 | `destroy` | Terminate the cloud host of a lab (`--cloud`) and its security group |
-| `fleet` | Multi-host workshops: `provision`, `deploy`, `status`, `doctor`, `retry`, `diagnose`, `access`, `open-access`, `portal` (student claim portal), `deprovision` |
+| `fleet` | Multi-host workshops: `provision`, `deploy`, `status`, `doctor`, `retry`, `diagnose`, `access`, `open-access`, `portal` (student claim portal), `deprovision` (alias `destroy`, the name the CLI hints print) |
+| `cloud` | Your rodeo deployments on a shared AWS or GCP account: `cloud ls`, `cloud destroy`, `cloud prune` (leftovers of labs the dead-man switch terminated) |
+| `player` | Lab player for one lab: assignment, tabs and Check. `fleet up` sets it up on every lab whose profile has a `player.yaml` (see [docs/player.md](docs/player.md)) |
+| `trust` | Approve a lab so deploy and other write commands may resolve its secrets and run its scripts |
+| `lab` | The labs MCP tools may use (allow-list of lab directories) |
+| `logins` | Users who may log in to the Rodeo Builder (bcrypt, htpasswd format) |
+| `agent-setup` | Write Claude Code settings that keep an agent on the rodeo MCP tools |
 | `mcp` | Serve rodeo to MCP clients (agents, editors) over stdio. Read-only unless `--allow-write`; covers native and external engines. See [MCP server](docs/mcp.md) |
 | `watch` | Split-panel TUI: phase progress + VM serial logs |
 | `ssh` | SSH into a lab VM: `rodeo ssh harvester1` |

@@ -16,7 +16,7 @@ from .fanout import fanout
 from .inventory import FleetHost, FleetInventory
 from .job import FleetJob, job_path_for, load_job
 from .ssh_exec import run_remote
-from .status import HostStatusResult, fleet_status
+from .status import HostStatusResult, failed_up_exit, fleet_status
 
 _DEFAULT_LINES = 500
 _MAX_LINES = 20_000
@@ -140,6 +140,8 @@ def host_needs_forensics(
     if not status.ok:
         return True
     if failed_phases(status.report):
+        return True
+    if failed_up_exit(status.report) is not None:
         return True
     return False
 

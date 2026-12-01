@@ -46,7 +46,7 @@ from ..fleet.portal import (
     remove_labs,
     set_claiming,
 )
-from ..fleet.status import fleet_status
+from ..fleet.status import failed_up_exit, fleet_status
 from ..fleet.student_access import fleet_open_access, open_access_payload
 from ..install_source import resolve_install_source
 
@@ -263,15 +263,16 @@ def fleet_status_cmd(
                 vip = r.report.get("vip", "")
                 vip_s = f"{vip} ({'up' if vip_ok else 'down'})" if vip else "—"
                 up_exit = r.report.get("fleet_up_exit")
-                if isinstance(up_exit, int) and up_exit != 0:
-                    detail = f"[red]rodeo up exited {up_exit}[/red] (rodeo fleet diagnose)"
+                failed = failed_up_exit(r.report)
+                if failed is not None:
+                    detail = f"[red]rodeo up exited {failed}[/red] (rodeo fleet diagnose)"
                 elif up_exit is None and r.report.get("fleet_up_running"):
                     detail = "deploy running"
                 else:
                     detail = ""
                 table.add_row(
                     r.id,
-                    "[green]yes[/green]",
+                    "[red]failed[/red]" if failed is not None else "[green]yes[/green]",
                     str(r.report.get("name", "")),
                     vip_s,
                     f"{done}/{total}",
@@ -285,7 +286,7 @@ def fleet_status_cmd(
         console.print(table)
         console.print()
 
-    if any(not r.ok for r in results):
+    if any(not r.ok or failed_up_exit(r.report) is not None for r in results):
         raise SystemExit(1)
 
 

@@ -67,6 +67,16 @@ def _status_one(inventory: FleetInventory, host: FleetHost, timeout: float) -> H
 _MARK = "RODEO_FLEET_UP:"
 
 
+def failed_up_exit(report: dict[str, Any] | None) -> int | None:
+    """Non-zero exit code of the host's fleet ``rodeo up``, else None.
+
+    A deploy stopped by preflight records no failed phase, so this is the only
+    sign it failed (issue #222).
+    """
+    code = (report or {}).get("fleet_up_exit")
+    return code if isinstance(code, int) and code != 0 else None
+
+
 def _split_marker(stdout: str) -> tuple[str, int | None, bool | None]:
     """JSON body, deploy exit code (None if unknown), deploy session alive."""
     head, sep, tail = stdout.rpartition(_MARK)

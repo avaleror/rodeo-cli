@@ -352,3 +352,15 @@ def test_prune_deletes_only_your_alarms_whose_instance_is_gone():
     assert len(cw.alarms) == 4
     _aws_cw(fake, cw).prune_orphans({"region": "eu-north-1"})
     assert set(cw.alarms) == {"rodeo-ttl-i-live0001", "rodeo-ttl-i-theirs"}
+
+
+def test_prune_reports_a_failed_reservation_cancel():
+    """#284: a cancel that fails bills until the reservation ends; prune must
+    not report it as cancelled."""
+    p = _aws(FakeEc2(instances=[]))
+    p.stale_reservations = lambda config, **k: ["cr-ok", "cr-stuck"]
+    p.cancel_reservations = lambda config, ids: ["cr-stuck"]
+    rows = {r.provider_id: r for r in p.prune_orphans({"region": "eu-north-1"})
+            if r.id == "capacity-reservation"}
+    assert rows["cr-ok"].ok and rows["cr-ok"].detail.startswith("cancelled")
+    assert rows["cr-stuck"].ok is False and "cancel failed" in rows["cr-stuck"].error

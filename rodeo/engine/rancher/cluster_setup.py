@@ -24,8 +24,18 @@ class ClusterSetupMixin:
         script = (
             "set -euo pipefail\n"
             f"export INSTALL_K3S_VERSION={q(self.k3s_version)}\n"
-            "curl -sfL https://get.k3s.io"
+            # Rerun guard (#287): the installer restarts K3s and with it Rancher,
+            # so skip it when K3s is active on the wanted version.
+            "running=''\n"
+            "if systemctl is-active --quiet k3s && command -v k3s >/dev/null 2>&1; then\n"
+            "  running=$(k3s --version 2>/dev/null | awk 'NR==1{print $3}') || running=''\n"
+            "fi\n"
+            'if [ -n "$running" ] && [ "$running" = "$INSTALL_K3S_VERSION" ]; then\n'
+            '  echo "K3s $running already running, skipping installer"\n'
+            "else\n"
+            "  curl -sfL https://get.k3s.io"
             f" | sh -s - --write-kubeconfig-mode 644{disable_traefik} --node-name rancher\n"
+            "fi\n"
         )
         yield LogLine("  Running K3s installer (1-3 min)...")
         r = self._ssh_script(script, timeout=300)

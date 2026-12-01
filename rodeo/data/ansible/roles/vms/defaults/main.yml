@@ -4,7 +4,7 @@ config_dir: /root/harvester-configs
 serial_log_dir: /var/log/libvirt/qemu
 
 harvester_version: "1.8.2"
-harvester_iso_checksum: "sha512:3f53f3a38b6496b86e8f23912999bb32ac7d93caba5b1245598390145dae369fd1dd54fff0fbc8839b13ebae8be295695bbf33356920a979b684ea75e5d18625"  # harvester-v1.8.2-amd64.iso from releases.rancher.com, verified live 2026-09-16 (downloaded + sha512sum, no published checksum exists upstream)
+harvester_iso_checksum: "sha512:3f53f3a38b6496b86e8f23912999bb32ac7d93caba5b1245598390145dae369fd1dd54fff0fbc8839b13ebae8be295695bbf33356920a979b684ea75e5d18625"  # harvester-v1.8.2-amd64.iso from releases.rancher.com, matches harvester-v1.8.2-amd64.sha512 published on releases.rancher.com
 # Floating kube-vip VIP — a free address, NOT any node IP (nodes are .11/.12/.13,
 # rancher .9). It migrates to a surviving node on failure. Outside the DHCP pool.
 harvester_vip: "192.168.122.10"

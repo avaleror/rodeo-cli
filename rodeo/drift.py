@@ -196,3 +196,21 @@ def collect_drift(cfg: dict, actual: dict | None = None) -> DriftReport:
     ]
 
     return report
+
+
+def reconcile_reset(report: DriftReport, plan_name: str, phases: list[str]) -> list[str]:
+    """Reset the phases ``--reconcile`` must redo and return them.
+
+    Memory/vCPU drift only needs ``vms`` redone. DHCP drift changes the addresses
+    later phases use, so it resets ``vms`` and everything after it. Nothing is
+    reset when the host is unreachable or nothing drifted.
+    """
+    from .state import reset_from, reset_phase
+
+    if "vms" not in report.phases_affected or "vms" not in phases:
+        return []
+    if any(c.kind == "dhcp" for c in report.vm_changes):
+        reset_from("vms", plan_name, phases)
+        return list(phases[phases.index("vms"):])
+    reset_phase("vms", plan_name)
+    return ["vms"]

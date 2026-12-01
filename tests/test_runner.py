@@ -234,7 +234,7 @@ def test_stale_vars_files_are_swept(fake_profile, fake_cfg, tmp_path):
 
 
 def test_reconcile_reruns_vms_on_memory_drift(fake_profile, fake_cfg, tmp_path, monkeypatch):
-    """Default reconcile + VM memory drift clears vms cache; unrelated done phases stay skipped."""
+    """Default reconcile + VM memory drift clears vms cache; later phases stay done (#287)."""
     from rodeo.drift import DriftReport, VmChange
 
     fake_profile.phases = ["alpha", "vms", "gamma"]
@@ -259,10 +259,10 @@ def test_reconcile_reruns_vms_on_memory_drift(fake_profile, fake_cfg, tmp_path, 
 
     events = _events(DeployRunner(fake_cfg, tmp_path, reconcile=True))
     assert "vms" in fake_profile.ran
-    assert "gamma" in fake_profile.ran
-    # alpha stays completed and is skipped (reset_from starts at vms)
+    # memory drift resets only vms (#287): alpha and gamma stay done and are skipped
+    assert "gamma" not in fake_profile.ran
     skipped_done = [e for e in _of_type(events, PhaseSkipped) if e.reason == "done"]
-    assert [e.phase for e in skipped_done] == ["alpha"]
+    assert [e.phase for e in skipped_done] == ["alpha", "gamma"]
     assert any("drift:" in e.line for e in _of_type(events, LogLine))
     assert any("--reconcile" in e.line for e in _of_type(events, LogLine))
 

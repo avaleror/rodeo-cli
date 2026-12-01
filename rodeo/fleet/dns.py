@@ -128,8 +128,12 @@ def _require_player(inventory: FleetInventory) -> str:
 
 
 def plan_publish(inventory: FleetInventory, records: list[dict[str, Any]],
-                 hosts: list[FleetHost]) -> tuple[list[dict[str, Any]], list[DnsRow]]:
-    """UPSERTs for ``hosts`` and one row per host. Pure: no AWS calls."""
+                 hosts: list[FleetHost], is_live: Callable[[str, str], bool] | None = None
+                 ) -> tuple[list[dict[str, Any]], list[DnsRow]]:
+    """UPSERTs for ``hosts`` and one row per host. Pure: no AWS calls.
+
+    ``is_live(ip, region)`` says whether a live rodeo instance holds the
+    address; a host whose address is not live is reported as gone."""
     domain = _require_player(inventory)
     by_name: dict[str, list[dict[str, Any]]] = {}
     for rr in records:
@@ -144,6 +148,9 @@ def plan_publish(inventory: FleetInventory, records: list[dict[str, Any]],
             continue
         if not host.public_ip:
             rows.append(DnsRow(host.id, False, detail="no public_ip in workshop.yaml"))
+            continue
+        if is_live and not is_live(host.public_ip, host.labels.get("rodeo-region") or _region(inventory)):
+            rows.append(DnsRow(host.id, False, detail=f"host is gone: no live rodeo instance holds {host.public_ip}"))
             continue
         names = list(lab_names(domain, pid, keys).values())
         refused = ""
@@ -350,14 +357,24 @@ def publish_portal(inventory: FleetInventory, *, client: Any | None = None) -> D
 
 
 def publish(inventory: FleetInventory, *, host_ids: list[str] | None = None,
-            client: Any | None = None) -> list[DnsRow]:
+            client: Any | None = None,
+            live_ips: Callable[[str], set[str]] | None = None) -> list[DnsRow]:
     domain = _require_player(inventory)
     hosts = [h for h in inventory.hosts if host_ids is None or h.id in set(host_ids)]
     if not hosts:
         raise ConfigError("no hosts to publish (run `rodeo fleet provision` first)")
     client = client or route53_client()
     zone_id = find_zone(client, domain)
-    changes, rows = plan_publish(inventory, _all_records(client, zone_id), hosts)
+    seen: dict[str, set[str]] = {}
+
+    def is_live(ip: str, region: str) -> bool:
+        if not region:
+            return True  # no region to ask (not an AWS fleet): publish it, as prune keeps it
+        if region not in seen:
+            seen[region] = (live_ips or live_rodeo_ips)(region)
+        return ip in seen[region]
+
+    changes, rows = plan_publish(inventory, _all_records(client, zone_id), hosts, is_live)
     if changes:
         _apply(client, zone_id, changes, f"rodeo fleet dns {inventory.name}")
     return rows

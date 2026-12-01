@@ -253,7 +253,7 @@ def test_prune_removes_nothing_when_it_cannot_list_instances():
     assert client.calls == []
 
 
-def test_live_rodeo_ips_asks_for_rodeo_instances_not_terminated():
+def test_live_rodeo_ips_asks_for_rodeo_instances_not_terminated(monkeypatch):
     class Ec2:
         def get_paginator(self, name):
             assert name == "describe_instances"
@@ -266,6 +266,7 @@ def test_live_rodeo_ips_asks_for_rodeo_instances_not_terminated():
             return P()
 
     ec2 = Ec2()
+    monkeypatch.undo()  # the autouse stub replaces live_rodeo_ips
     assert dns.live_rodeo_ips("eu-north-1", ec2=ec2) == {"198.51.100.1"}
     f = {x["Name"]: x["Values"] for x in ec2.filters}
     assert f["tag:ManagedBy"] == ["rodeo"] and "terminated" not in f["instance-state-name"]
@@ -280,7 +281,7 @@ def test_publish_marks_carry_the_region(tmp_path):
     ensure_player_ids(p)
     inv = load_inventory(p)
     client = FakeRoute53()
-    dns.publish(inv, client=client)
+    dns.publish(inv, client=client, live_ips=lambda region: {inv.hosts[0].public_ip})
     pid = player_id(inv.hosts[0])
     assert client.records[(f"{pid}.{ZONE}.", "TXT")]["ResourceRecords"] == [
         {"Value": '"managed-by=rodeo fleet=ws host=lab-1 region=eu-north-1"'}]
@@ -455,3 +456,10 @@ def test_prune_dry_run_lists_and_removes_nothing():
     names = dns.prune(ZONE, default_region="eu-north-1", client=client, live_ips=lambda r: set(),
                       dry_run=True)
     assert names == [f"dead1.{ZONE}"] and client.calls == []
+
+
+@pytest.fixture(autouse=True)
+def _every_host_live(monkeypatch):
+    """No AWS in unit tests: unless a test passes live_ips, every address is live."""
+    monkeypatch.setattr(dns, "live_rodeo_ips", lambda region, ec2=None: {
+        *(f"203.0.113.{i}" for i in range(256)), "198.51.100.9"})

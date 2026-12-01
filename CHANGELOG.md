@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.40.1](https://github.com/avaleror/rodeo-cli/compare/v0.40.0...v0.40.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **aws:** a failed terminate keeps the lab key pair ([#281](https://github.com/avaleror/rodeo-cli/issues/281)) ([#293](https://github.com/avaleror/rodeo-cli/issues/293)) ([d44ea6d](https://github.com/avaleror/rodeo-cli/commit/d44ea6d776db8a4595699face39645ef6aaeb495))
+* **aws:** cloud prune reports a failed reservation cancel ([#299](https://github.com/avaleror/rodeo-cli/issues/299)) ([168b604](https://github.com/avaleror/rodeo-cli/commit/168b60462c25690a226b0e7c9eaa8d3b4d807f00)), closes [#284](https://github.com/avaleror/rodeo-cli/issues/284)
+* **engine:** reconcile resets only the vms phase on memory or vCPU drift ([#287](https://github.com/avaleror/rodeo-cli/issues/287)) ([#305](https://github.com/avaleror/rodeo-cli/issues/305)) ([1d62c0b](https://github.com/avaleror/rodeo-cli/commit/1d62c0bc0e8f621f706b9814a1c6fcd3d85612fe))
+* **fleet:** fleet dns skips hosts that are gone ([#283](https://github.com/avaleror/rodeo-cli/issues/283)) ([#294](https://github.com/avaleror/rodeo-cli/issues/294)) ([67c3f19](https://github.com/avaleror/rodeo-cli/commit/67c3f19f418c4d21971a8dfaf7cf11587c2f388d))
+* **fleet:** publish, open-access and deploy honour a failed rodeo up ([#298](https://github.com/avaleror/rodeo-cli/issues/298)) ([6c9d6fd](https://github.com/avaleror/rodeo-cli/commit/6c9d6fd18c465d568fc789bf6d5ce925fea92b3e)), closes [#282](https://github.com/avaleror/rodeo-cli/issues/282)
+* **gcp:** an adopted lab is yours in cloud ls and cloud destroy ([#300](https://github.com/avaleror/rodeo-cli/issues/300)) ([3aeb306](https://github.com/avaleror/rodeo-cli/commit/3aeb306e58bb6486242481efa153bc3f44634b7a)), closes [#285](https://github.com/avaleror/rodeo-cli/issues/285)
+* **pxe:** verify Harvester PXE artifacts and the ISO against pinned sha512 ([#286](https://github.com/avaleror/rodeo-cli/issues/286)) ([#302](https://github.com/avaleror/rodeo-cli/issues/302)) ([519b25f](https://github.com/avaleror/rodeo-cli/commit/519b25facc954ebce893a10257b263b082aca77a))
+* **rancher:** skip the K3s installer when K3s already runs the wanted version ([#287](https://github.com/avaleror/rodeo-cli/issues/287)) ([#303](https://github.com/avaleror/rodeo-cli/issues/303)) ([45a3b3c](https://github.com/avaleror/rodeo-cli/commit/45a3b3c125ba228d31c694de2f2a8bd2ff1eb9a1))
+* start and stop exit 1 when a VM fails ([#288](https://github.com/avaleror/rodeo-cli/issues/288)) ([#295](https://github.com/avaleror/rodeo-cli/issues/295)) ([7ae159e](https://github.com/avaleror/rodeo-cli/commit/7ae159e80bcd24e6abbe923a4bac68310f63bfb1))
+
+
+### Documentation
+
+* fix drift found in the 2026-12-01 audit ([#301](https://github.com/avaleror/rodeo-cli/issues/301)) ([fde4423](https://github.com/avaleror/rodeo-cli/commit/fde44239dfa32ba348763495f29ed61900c2bcb6)), closes [#289](https://github.com/avaleror/rodeo-cli/issues/289)
+
 ## [0.40.0](https://github.com/avaleror/rodeo-cli/compare/v0.39.1...v0.40.0) (2026-12-01)
 
 

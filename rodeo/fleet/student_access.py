@@ -21,7 +21,14 @@ from ..providers import get_provider
 from ..secretgen import STRONG_PASSWORD_MIN_LENGTH
 from ..service.status import cacheable_phases_complete
 from .fanout import fanout
-from .inventory import PLAYER_PORT, FleetHost, FleetInventory, require_provider, runs_player
+from .inventory import (
+    PLAYER_PORT,
+    FleetHost,
+    FleetInventory,
+    require_provider,
+    runs_player,
+    ui_components,
+)
 from .ssh_exec import run_remote
 from .status import fleet_status
 
@@ -92,7 +99,7 @@ class OpenAccessResult:
 
 def student_ports(inventory: FleetInventory) -> dict[str, int]:
     """UI component -> port that open-access exposes (never SSH)."""
-    components = inventory.lab_components
+    components = ui_components(inventory)
     out: dict[str, int] = {}
     if components is None or "harvester" in components:
         out["harvester"] = inventory.harvester_ui_port

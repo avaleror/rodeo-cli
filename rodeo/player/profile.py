@@ -214,8 +214,18 @@ def parse(name: str, raw: Any) -> PlayerProfile:
     return profile
 
 
+def example_name(name: str) -> str:
+    """The example directory of lab profile *name*: some public names point at
+    another directory (``rancher`` -> ``rancher-lab-config``, see
+    ``rodeo.labseed.PROFILE_EXAMPLE``), and deprecated names map to current ones."""
+    from ..labseed import PROFILE_EXAMPLE, canonical_profile
+
+    current = canonical_profile(name, warn=False) or name
+    return PROFILE_EXAMPLE.get(current, current)
+
+
 def has_profile(name: str | None, examples: Path = EXAMPLES) -> bool:
-    return bool(name) and (examples / str(name) / FILE).is_file()
+    return bool(name) and (examples / example_name(str(name)) / FILE).is_file()
 
 
 def load(name: str | None = None, examples: Path = EXAMPLES) -> PlayerProfile:
@@ -230,5 +240,5 @@ def load(name: str | None = None, examples: Path = EXAMPLES) -> PlayerProfile:
         raise ProfileError(f"lab profile {name!r} has no {FILE}: the student UI does not know "
                            "what to show for it")
     chosen = name or DEFAULT_PROFILE
-    path = examples / chosen / FILE
+    path = examples / example_name(chosen) / FILE
     return parse(chosen, yaml.safe_load(path.read_text()))

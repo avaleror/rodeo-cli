@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.39.1](https://github.com/avaleror/rodeo-cli/compare/v0.39.0...v0.39.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **fleet:** rancher fleets run the player and show Rancher only ([#276](https://github.com/avaleror/rodeo-cli/issues/276)) ([016dbee](https://github.com/avaleror/rodeo-cli/commit/016dbee0e35df9ac864bac862859a527e4eb7bf9)), closes [#223](https://github.com/avaleror/rodeo-cli/issues/223)
+* **fleet:** status and diagnose flag a host whose rodeo up failed ([#275](https://github.com/avaleror/rodeo-cli/issues/275)) ([4b03352](https://github.com/avaleror/rodeo-cli/commit/4b033522a6582f020df290d4f62677cc5aca39fa)), closes [#222](https://github.com/avaleror/rodeo-cli/issues/222)
+* hints and docs from the 2026-11-25 live run reports ([#277](https://github.com/avaleror/rodeo-cli/issues/277)) ([3b41933](https://github.com/avaleror/rodeo-cli/commit/3b41933b0ab3ce79d7885ba382b83d534abdcf5d)), closes [#224](https://github.com/avaleror/rodeo-cli/issues/224) [#225](https://github.com/avaleror/rodeo-cli/issues/225) [#226](https://github.com/avaleror/rodeo-cli/issues/226) [#227](https://github.com/avaleror/rodeo-cli/issues/227)
+
 ## [0.39.0](https://github.com/avaleror/rodeo-cli/compare/v0.38.0...v0.39.0) (2026-11-30)
 
 

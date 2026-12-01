@@ -35,6 +35,15 @@ lab-in-a-box 安裝好之前連不到）。它也會列出這台機器上的 lab
 這些都沒有時，它會告訴你這個 lab 沒有被檢查；不過 `rodeo up` 在
 建置前還是會檢查。
 
+只有 `lab_in_a_box` 用到的 secret 可以交給 lab-in-a-box 處理。`rodeo up` 或
+`rodeo deploy` 詢問時，留空的回答會把 `??<field>` 占位符原樣傳下去，由
+lab-in-a-box 從它自己的憑證存放區補上，或回報缺少；`rodeo up --yes` 以及沒有
+終端機的 `rodeo deploy` 會不經詢問直接傳下去所有這類占位符。回答可以只保存給
+這個 lab（`.rodeo-secrets.yaml`）、這個使用者（`~/.rodeo/secrets.yaml`），或在
+rodeo 以 root 執行時保存給整台主機（`/etc/rodeo/secrets.yaml`）。lab-in-a-box 會
+優先使用它收到的值而不是自己存放區裡的值，而 `rodeo up` 會給每個沒有列在
+`operator_secrets` 裡的 `??key` 一個隨機值，所以請把每個帳密都列在那裡。
+
 ---
 
 ## 兩個聽起來都像「profile」的詞 { #two-words-that-both-sound-like-profile }

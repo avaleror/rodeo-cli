@@ -35,6 +35,16 @@ doesn't know, which `rodeo up` would refuse. It checks against the installed one
 With none of those, it says the lab wasn't checked; `rodeo up` checks it before
 building anyway.
 
+A secret only `lab_in_a_box` uses may be left to lab-in-a-box. When `rodeo up` or
+`rodeo deploy` asks for it, an empty answer passes the `??<field>` placeholder on as
+written, and lab-in-a-box fills it from its own credential store or reports it
+missing; `rodeo up --yes` and a `rodeo deploy` without a terminal pass every such
+placeholder on without asking. An answer is kept for this lab (`.rodeo-secrets.yaml`),
+for this user (`~/.rodeo/secrets.yaml`) or, when rodeo runs as root, for the whole host
+(`/etc/rodeo/secrets.yaml`). lab-in-a-box uses a value it receives over its own store,
+and `rodeo up` gives every `??key` not listed in `operator_secrets` a random value, so
+list every credential there.
+
 ---
 
 ## Two words that both sound like "profile"

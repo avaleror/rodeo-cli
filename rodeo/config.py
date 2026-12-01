@@ -30,7 +30,7 @@ from typing import Any, Literal
 
 import yaml
 
-from .paths import rodeo_last_lab_file, rodeo_secrets_path, rodeo_trusted_labs_path
+from .paths import rodeo_last_lab_file, rodeo_secrets_path, rodeo_system_secrets_path, rodeo_trusted_labs_path
 from .redact import register_secret, register_secrets
 
 
@@ -72,6 +72,8 @@ _BASE_DEFAULTS: dict[str, Any] = {
 _LAB_MARKERS = ("rodeo-plan.yaml", "definition.yaml")
 # Per-lab secrets (0600, next to rodeo-plan.yaml) — override ~/.rodeo/secrets.yaml.
 LAB_SECRETS_FILE = ".rodeo-secrets.yaml"
+# Owner the host-wide secrets file (paths.rodeo_system_secrets_path()) must have.
+SYSTEM_SECRETS_UID = 0
 
 
 def _resolve_secrets_path() -> Path:
@@ -869,22 +871,53 @@ def checked_lab_secrets(lab_dir: str | Path) -> Path | None:
         or st.st_nlink != 1
         or os.path.dirname(os.path.realpath(path)) != os.path.realpath(lab_dir)
     )
-    glob = _resolve_secrets_path()
-    if not bad and glob.exists():
-        gst = glob.stat()
-        bad = (gst.st_dev, gst.st_ino) == (st.st_dev, st.st_ino)
+    for shared in (_resolve_secrets_path(), rodeo_system_secrets_path()):
+        if not bad and shared.exists():
+            gst = shared.stat()
+            bad = (gst.st_dev, gst.st_ino) == (st.st_dev, st.st_ino)
     if bad:
         raise ConfigError(f"{path} is a hard link, not a regular file, or the global secrets file: refusing it")
     return path
 
 
+def _read_system_secrets() -> dict:
+    """The host-wide secrets file: {} when it is absent or this process may not read it (it is root's only).
+
+    Refused (ConfigError) when it is a symlink, not a regular file, not owned by
+    SYSTEM_SECRETS_UID or writable by group or others: every trusted lab on the
+    host reads it.
+    """
+    path = rodeo_system_secrets_path()
+    if path.is_symlink():
+        raise ConfigError(f"{path} is a symlink: refusing it")
+    if not path.exists():
+        return {}
+    st = path.stat()
+    if (not stat.S_ISREG(st.st_mode) or st.st_uid != SYSTEM_SECRETS_UID
+            or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH)):
+        raise ConfigError(f"{path} must be a regular file that only root owns and writes: refusing it")
+    try:
+        text = path.read_text()
+    except PermissionError:
+        return {}
+    try:
+        data = yaml.safe_load(text) or {}
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{path}: invalid YAML: {exc}")
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path}: the top level must be a mapping")
+    return data
+
+
 def _load_secrets(lab_dir: Path | None, *, include_global: bool) -> dict:
-    """The lab's own secrets file, over ~/.rodeo/secrets.yaml when allowed."""
+    """The lab's own secrets file, over ~/.rodeo/secrets.yaml and then the host-wide file when allowed."""
     secrets: dict = {}
     secrets_path = _resolve_secrets_path()
+    if include_global:
+        secrets = _read_system_secrets()
     if include_global and secrets_path.exists():
         try:
-            secrets = yaml.safe_load(secrets_path.read_text()) or {}
+            secrets = {**secrets, **(yaml.safe_load(secrets_path.read_text()) or {})}
         except yaml.YAMLError as exc:
             raise ConfigError(f"{secrets_path}: invalid YAML: {exc}")
     # A lab's own secrets (e.g. one set of generated passwords per lab instance)
@@ -1092,6 +1125,10 @@ def _validate_placeholders(cfg: dict, *, check: bool) -> None:
         if not trusted:
             raise ConfigError(f"{UNTRUSTED_LAB}\nLab: {lab}")
     leftover = _placeholder_paths(cfg)
+    if cfg.get("type") == "lab-in-a-box":
+        from .secret_prompt import passed_through
+
+        leftover = [(p, v) for p, v in leftover if not passed_through(p)]
     if check and leftover:
         sdir = cfg.get("config_dir") or cfg.get("plan_dir")
         have = _load_secrets(Path(sdir) if sdir else None, include_global=True)

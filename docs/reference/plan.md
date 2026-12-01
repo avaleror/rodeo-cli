@@ -44,7 +44,8 @@ resources:
 # Credentials. Values starting with ?? are resolved at deploy time: never hardcoded here.
 #
 # ?? resolution sources (in order of preference):
-#   ??key            → ~/.rodeo/secrets.yaml key named "key"
+#   ??key            → key named "key" in the lab's .rodeo-secrets.yaml, else
+#                      ~/.rodeo/secrets.yaml, else /etc/rodeo/secrets.yaml (root's only)
 #   ??env:VAR_NAME   → environment variable VAR_NAME
 #   ??file:/path     → contents of a file
 #   ??cmd:command    → stdout of a shell command (trimmed)

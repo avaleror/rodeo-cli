@@ -69,7 +69,7 @@ from ..providers.remote_up import (
     on_cloud_host,
     on_ec2,
 )
-from ..secretgen import append_secret, ensure_plan_secrets, ensure_secrets_file, secrets_path
+from ..secretgen import append_secret, ensure_plan_secrets, ensure_secrets_file, plan_secret_keys, secrets_path
 from .deploy import execute_deploy
 
 console = Console()
@@ -917,6 +917,8 @@ def _ensure_plan_secrets(plan_path: Path, assume_yes: bool) -> None:
     generated, missing = ensure_plan_secrets(plan, lab_path=plan_path.parent / LAB_SECRETS_FILE)
     if generated:
         console.print(f"[green]✓[/green]  Generated lab secrets: {', '.join(generated)}")
+    if missing and plan.get("type") == "lab-in-a-box":
+        missing = _ask_lab_in_a_box_secrets(plan, missing, plan_path.parent, assume_yes)
     if not missing:
         return
     if assume_yes:
@@ -931,6 +933,24 @@ def _ensure_plan_secrets(plan_path: Path, assume_yes: bool) -> None:
             raise SystemExit(f"{key} is required.")
         append_secret(secrets_path(), key, value)
     console.print(f"[green]✓[/green]  Saved {', '.join(missing)} to {secrets_path()}")
+
+
+def _ask_lab_in_a_box_secrets(plan: dict, missing: list[str], lab: Path, assume_yes: bool) -> list[str]:
+    """Ask for the missing secrets only lab_in_a_box uses, letting each be left to lab-in-a-box.
+
+    Answers are kept where the user says (the deploy reads them back from there);
+    with ``assume_yes`` nothing is asked and all of them go to lab-in-a-box as
+    written. Returns the missing secrets rodeo itself needs, for the usual prompt.
+    """
+    from ..secret_prompt import SECTION, ask, note_passed_through
+
+    outside = plan_secret_keys({k: v for k, v in plan.items() if k != SECTION})
+    passed = [k for k in missing if k not in outside]
+    if passed and assume_yes:
+        note_passed_through(passed)
+    elif passed:
+        ask(passed, lab, can_skip=False)
+    return [k for k in missing if k in outside]
 
 
 def _print_host(host: dict) -> None:

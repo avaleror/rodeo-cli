@@ -515,14 +515,12 @@ def stream_labinabox(runner: "DeployRunner") -> Iterator["DeployEvent"]:
     unresolved = unresolved_placeholders(lab)
     if unresolved:
         yield LogLine(
-            "  ✗  unresolved secrets in the lab-in-a-box definition: " + ", ".join(unresolved)
-            + " — add them to ~/.rodeo/secrets.yaml"
+            "  ⚠  left to lab-in-a-box's credential store (it reports any it cannot fill): "
+            + ", ".join(unresolved)
         )
-        runner._last_rc = 1
-        return
 
     root_password = (lab.get("common") or {}).get("VM_ROOT_PASS")
-    if root_password:
+    if root_password and not str(root_password).startswith("??"):
         # cloud-init/Ignition nodes take a crypt hash; virt_customize takes VM_ROOT_PASS.
         r = subprocess.run(["openssl", "passwd", "-6", "-stdin"], input=root_password,
                            capture_output=True, text=True)

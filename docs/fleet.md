@@ -80,6 +80,9 @@ is left and the portal is gone, `~/.rodeo/fleet/<workshop>/` and
 of `workshop.yaml`, plans, `secrets.yaml` and the managed SSH key are never
 touched. `--json` lists what was removed under `local_cleanup`.
 
+`rodeo fleet destroy` is the same command as `rodeo fleet deprovision`. The CLI
+hints print `destroy`; these docs mostly say `deprovision`.
+
 ```bash
 pip install -e '.[aws]'        # once, in your rodeo-cli checkout (see install.md)
 # AWS API creds (boto3: never in YAML). Either:

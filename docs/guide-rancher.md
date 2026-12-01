@@ -87,7 +87,7 @@ rodeo status
 - **Username:** `admin`
 - **Password:** the value of `rancher_admin_password` in `~/.rodeo/secrets.yaml`
 
-First login will prompt you to confirm the server URL. Use the host IP (the one shown in `rodeo status`), not `localhost`.
+rodeo sets the Rancher server URL at install, so login goes straight to the home page. When you deployed from a Mac to AWS (`--target aws`), run `rodeo status --cloud` instead: it prints the URL and password from the AWS host.
 
 ---
 

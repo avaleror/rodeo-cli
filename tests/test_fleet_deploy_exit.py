@@ -96,3 +96,48 @@ def test_player_fleets_make_the_student_vm_key_before_rodeo_up(tmp_path, monkeyp
     monkeypatch.setattr(inventory, "runs_player", lambda i: False)
     assert deploy.student_key_script(inv) == ""
 
+
+
+# Issue #222: a deploy stopped by preflight records no failed phase, so only
+# rodeo up's exit code shows it failed. status, its exit code and diagnose
+# must all see it.
+
+def test_failed_up_exit_helper():
+    assert fstatus.failed_up_exit({"fleet_up_exit": 1}) == 1
+    assert fstatus.failed_up_exit({"fleet_up_exit": 0}) is None
+    assert fstatus.failed_up_exit({}) is None
+    assert fstatus.failed_up_exit(None) is None
+
+
+def test_diagnose_picks_a_host_whose_rodeo_up_failed_without_a_job():
+    from rodeo.fleet.diagnose import host_needs_forensics
+
+    preflight_failed = HostStatusResult("h1", True, None, {"phases": {}, "fleet_up_exit": 1})
+    assert host_needs_forensics(preflight_failed, job=None) is True
+    done = HostStatusResult("h1", True, None, {"phases": DONE, "fleet_up_exit": 0})
+    assert host_needs_forensics(done, job=None) is False
+
+
+def _status_cli(tmp_path, monkeypatch, up_exit, *args):
+    from click.testing import CliRunner
+
+    from rodeo.commands.fleet_cmd import fleet_cmd
+
+    _inv(tmp_path)
+    out = json.dumps({"name": "lab", "phases": {}}) + f"\nRODEO_FLEET_UP:{up_exit}:0\n"
+    monkeypatch.setattr(fstatus, "run_remote", lambda *a, **k: RemoteResult("h1", 0, out, ""))
+    return CliRunner().invoke(fleet_cmd, ["status", "-f", str(tmp_path / "workshop.yaml"), *args],
+                              env={"COLUMNS": "200"})
+
+
+def test_fleet_status_shows_failed_and_exits_1(tmp_path, monkeypatch):
+    res = _status_cli(tmp_path, monkeypatch, 1)
+    assert res.exit_code == 1
+    assert "failed" in res.output and "rodeo up exited 1" in res.output
+    assert _status_cli(tmp_path, monkeypatch, 1, "--output", "json").exit_code == 1
+
+
+def test_fleet_status_ok_when_rodeo_up_succeeded(tmp_path, monkeypatch):
+    res = _status_cli(tmp_path, monkeypatch, 0)
+    assert res.exit_code == 0, res.output
+    assert "failed" not in res.output

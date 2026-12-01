@@ -227,3 +227,23 @@ def test_fake_fingerprint_matches_ssh_keygen(managed_ssh):  # noqa: F811
 
     ec2_style = base64.b64encode(hashlib.sha256(blob).digest()).decode()
     assert local_pubkey_sha256(key.public).removeprefix("SHA256:") == ec2_style.rstrip("=")
+
+
+def test_failed_terminate_keeps_the_key(managed_ssh, no_wait):  # noqa: F811
+    """#281: a terminate that fails leaves the instances running, so the lab
+    key must stay (EC2 key pair and local private key) for the next destroy."""
+    fake = _FakeEC2WithSG()
+    p = _aws(fake)
+    p.provision(_spec(), _provider())
+    key = load_lab_ssh_key("demo")
+
+    def refuse(**kw):
+        raise RuntimeError("UnauthorizedOperation: not allowed to terminate")
+
+    fake.terminate_instances = refuse
+    results = p.deprovision(_spec(), _provider())
+    host = next(r for r in results if r.id == "primary")
+    assert host.ok is False and "UnauthorizedOperation" in (host.error or "")
+    assert not any(r.id == "key-pair" for r in results)
+    assert key.key_name in fake.key_pairs
+    assert load_lab_ssh_key("demo") == key and lab_ssh_dir("demo").exists()

@@ -262,19 +262,24 @@ class DeployRunner:
         # the vms phase cache so deploy re-enters it instead of skipping.
         # --no-reconcile keeps phase-cache-only behaviour.
         if self.reconcile and not self.force and "vms" in profile.phases:
-            from ..drift import collect_drift
+            from ..drift import collect_drift, reconcile_reset
 
             report = collect_drift(self.cfg)
             if "vms" in report.phases_affected:
                 for line in report.resource_change_lines():
                     yield LogLine(f"  ~ drift: {line}")
+                reset = reconcile_reset(report, self._plan_name, profile.phases)
+                scope = (
+                    "resetting only 'vms' (memory/vCPU drift)"
+                    if reset == ["vms"]
+                    else f"resetting from 'vms' onwards: {', '.join(reset)} (DHCP drift)"
+                )
                 yield LogLine(
-                    "  ⚠  --reconcile: resetting from 'vms' due to resource drift. "
+                    f"  ⚠  --reconcile: {scope}. "
                     "Running domains may still need `rodeo clean` + redeploy to apply "
                     "memory/vCPU (libvirt redefine alone is not enough); DHCP host "
                     "redefine also requires VMs stopped."
                 )
-                reset_from("vms", self._plan_name, profile.phases)
                 start_idx = min(start_idx, profile.phases.index("vms"))
 
         # Install Ansible collections if any ansible phase will run

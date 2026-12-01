@@ -194,20 +194,26 @@ def _maybe_skip_complete(
 
     Ignores ``no_cache`` phases such as ``apply`` (never marked completed).
     """
+    from .status import _MARK, _split_marker, failed_up_exit
+
     lab = shlex.quote(inventory.lab_dir)
-    result = run_remote(
-        inventory,
-        host,
-        ["bash", "-lc", f"cd {lab} && rodeo status --output json"],
-        timeout=timeout,
+    # Also read the deploy exit file: a failed rodeo up must re-run, not skip.
+    script = (
+        f"cd {lab} && rodeo status --output json && "
+        f"printf '\\n{_MARK}%s:0\\n' "
+        "\"$(cat \"$HOME/.rodeo/logs/fleet-up.exit\" 2>/dev/null)\""
     )
+    result = run_remote(inventory, host, ["bash", "-lc", script], timeout=timeout)
     if not result.ok:
         return None
+    body, up_exit, _ = _split_marker(result.stdout)
     try:
-        report = json.loads(result.stdout)
+        report = json.loads(body)
     except json.JSONDecodeError:
         return None
     if not isinstance(report, dict):
+        return None
+    if failed_up_exit({"fleet_up_exit": up_exit}) is not None:
         return None
     if report.get("phases_complete") is True or cacheable_phases_complete(
         report.get("phases")

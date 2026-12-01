@@ -240,3 +240,30 @@ def test_cloud_destroy_gcp_not_mine_needs_the_typed_owner(machines, monkeypatch)
     machines("bob-laptop", BOB)
     assert lab_ssh_dir("rancher-test").exists()  # Bob's local files untouched
     shutil.rmtree(lab_ssh_dir("rancher-test"))
+
+
+def test_adopted_legacy_lab_is_yours_in_cloud_ls_and_destroy(machines):
+    """#285: adoption writes only the owner label (readable form + hash), not the
+    raw owner in metadata. list_deployments and destroy_deployment must still
+    see the caller's own lab as theirs, without --not-mine."""
+    api = FakeApi()
+    machines("alice-laptop", ALICE)
+    key = new_lab_ssh_key("rancher-test")
+    name = _legacy(api, key)
+    _p(api).provision(_spec(), CFG)  # adopts it
+    assert "rodeo-owner" not in (api.instances[name].get("metadata") or {})
+    rows = [r for r in _p(api).list_deployments(CFG) if r["deployment"] == key.deployment]
+    assert rows and rows[0]["owner"] == ALICE
+    results = _p(api).destroy_deployment(CFG, key.deployment)
+    assert name in api.deleted and any(r.provider_id == name for r in results)
+
+
+def test_someone_elses_adopted_lab_stays_foreign(machines):
+    api = FakeApi()
+    machines("alice-laptop", ALICE)
+    key = new_lab_ssh_key("rancher-test")
+    _legacy(api, key)
+    _p(api).provision(_spec(), CFG)
+    machines("bob-laptop", BOB)
+    with pytest.raises(ConfigError, match="not to you"):
+        _p(api).destroy_deployment(CFG, key.deployment)

@@ -30,7 +30,7 @@ class ClusterSetupMixin:
             "if systemctl is-active --quiet k3s && command -v k3s >/dev/null 2>&1; then\n"
             "  running=$(k3s --version 2>/dev/null | awk 'NR==1{print $3}') || running=''\n"
             "fi\n"
-            'if [ "$running" = "$INSTALL_K3S_VERSION" ]; then\n'
+            'if [ -n "$running" ] && [ "$running" = "$INSTALL_K3S_VERSION" ]; then\n'
             '  echo "K3s $running already running, skipping installer"\n'
             "else\n"
             "  curl -sfL https://get.k3s.io"

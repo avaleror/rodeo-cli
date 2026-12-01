@@ -167,7 +167,10 @@ def start_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...],
 
     if not all and is_cloud_lab(cfg):
         ok = power(cfg, "start", vm_names, console)
-        console.print("\n[bold green]✓  Start complete.[/bold green]\n" if ok else "")
+        if not ok:
+            console.print("\n[red]✗  Start failed: the cloud power call did not succeed.[/red]\n")
+            sys.exit(1)
+        console.print("\n[bold green]✓  Start complete.[/bold green]\n")
         return
 
     # Start host services first (forward).
@@ -186,6 +189,7 @@ def start_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...],
         edge_node_names = {n for n in _cfg.get("vms", {}) if n.startswith("edge")}
     else:
         edge_node_names = set()
+    failed: list[str] = []
     try:
         with LibvirtDriver(uri) as lv:
             defined = set(lv.list_all_domain_names())
@@ -205,12 +209,18 @@ def start_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...],
                             "     Build the EIB image on the eib VM first, then run:\n"
                             "     [bold]rodeo pull-edge-image[/bold]"
                         )
+                        failed.append(name)
                         continue
                 if lv.is_running(domain_name(cfg, name)):
                     console.print(f"  [dim]skip (already running)[/dim] {name}")
                 else:
                     console.print(f"  [dim]start[/dim] {name}")
-                    lv.start(domain_name(cfg, name))
+                    try:
+                        lv.start(domain_name(cfg, name))
+                    except Exception as exc:
+                        console.print(f"    [red]✗  {name}: {exc}[/red]")
+                        failed.append(name)
+                        continue
                     start_t = time.time()
                     while not lv.is_running(domain_name(cfg, name)) and time.time() - start_t < 30:
                         time.sleep(1)
@@ -229,9 +239,19 @@ def start_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...],
         console.print(f"[yellow]⚠  {exc} — falling back to virsh[/yellow]")
         for name in ( [v for v in start_order if v in vm_names] or vm_names ):
             try:
-                subprocess.run(["virsh", "-c", uri, "start", domain_name(cfg, name)], check=False, capture_output=True)
+                r = subprocess.run(["virsh", "-c", uri, "start", domain_name(cfg, name)], check=False, capture_output=True, text=True)
+                ok = r.returncode == 0
+                err = (r.stderr or "").strip()
+            except Exception as e:
+                ok, err = False, str(e)
+            if ok:
                 console.print(f"  [dim]virsh start[/dim] {name}")
-            except Exception:
-                pass
+            else:
+                console.print(f"  [red]✗  {name}: virsh start failed: {err}[/red]")
+                failed.append(name)
+
+    if failed:
+        console.print(f"\n[red]✗  Start failed for: {', '.join(failed)}[/red]\n")
+        sys.exit(1)
 
     console.print("\n[bold green]✓  Start complete.[/bold green] Use 'rodeo status' or 'rodeo deploy --from cluster' to fully restore.\n")

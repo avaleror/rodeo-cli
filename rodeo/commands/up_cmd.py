@@ -176,7 +176,7 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
         else:
             console.print(
                 "[yellow]⚠  tmux not found — deploy will not survive a disconnect.[/yellow]\n"
-                "  Install it:  sudo zypper install -y tmux   (or apt/dnf)\n"
+                f"  Install it:  {_tmux_install_hint()}\n"
                 "  Then re-run: rodeo up\n"
             )
 
@@ -602,6 +602,13 @@ def _aws_control_plane_deploy(
         cfg, lab, provisioned.public_ip, provisioned.provider_id,
         expires_at=provisioned.labels.get("expires_at", ""),
     ))
+
+
+def _tmux_install_hint() -> str:
+    """How to install tmux on this machine (issue #224: a Mac got the zypper line)."""
+    if sys.platform == "darwin":
+        return "brew install tmux"
+    return "sudo zypper install -y tmux   (or apt/dnf)"
 
 
 def _aws_done_message(

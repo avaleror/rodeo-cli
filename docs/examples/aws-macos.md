@@ -67,7 +67,7 @@ aws login
 aws sts get-caller-identity
 ```
 
-The first time, `aws login` asks for a default region if none is configured: enter `eu-north-1`, the region rodeo uses. Then it opens a browser page to confirm. `get-caller-identity` shows the account and role: check it before you create anything. The session lasts up to 12 hours, depending on the role. When it expires, run `aws login` again. The IAM principal needs the `SignInLocalDevelopmentAccess` managed policy (root users do not).
+The first time, `aws login` asks for a default region if none is configured: enter `eu-north-1`, the region rodeo uses. Then it opens a browser page to confirm. `get-caller-identity` shows the account and role: check it before you create anything. The session lasts up to 12 hours, depending on the role. When it expires, run `aws login` again. If your account signs in through IAM Identity Center (SSO), use `aws sso login --profile <name>` and `export AWS_PROFILE=<name>` instead: rodeo uses that profile. The IAM principal needs the `SignInLocalDevelopmentAccess` managed policy (root users do not).
 
 After the first login, recent AWS CLI versions offer to configure AWS skills and the AWS MCP server for AI coding agents. The lab does not need them: answer `n` to each prompt.
 
@@ -77,7 +77,7 @@ After the first login, recent AWS CLI versions offer to configure AWS skills and
 rodeo up --profile rancher --target aws --yes
 ```
 
-rodeo picks the region (`eu-north-1`, or `$RODEO_AWS_REGION`), the default VPC public subnet and the profile's recommended instance, and writes them to the lab plan. It creates an SSH key and a security group that admits only your current public IP, launches the host, and builds the lab there in tmux. It ends by printing the Rancher URL and credentials. Expect 20 to 40 minutes for `rancher`.
+rodeo picks the region (`eu-north-1`, or `$RODEO_AWS_REGION`), the default VPC public subnet and the profile's recommended instance, and writes them to the lab plan. It creates an SSH key and a security group that admits only your current public IP, launches the host, and builds the lab there in tmux. It ends by printing the Rancher URL, the dead-man switch time and the teardown command. It does not print passwords: see step 7. Expect 20 to 40 minutes for `rancher`.
 
 Local files it creates:
 
@@ -95,7 +95,7 @@ If the terminal closes during the deploy: `tmux attach -t rodeo-rancher`.
 - User: `admin`
 - Password: `rancher_admin_password` in `~/.rodeo/secrets.yaml`
 
-`rodeo status` prints them again. On first login, confirm the server URL with the host IP. For SSH and day-2 commands, see the [Rancher profile guide](../guide-rancher.md#day-2-operations). Run them from `~/rodeo-labs/rancher` or pass `--config-dir ~/rodeo-labs/rancher`.
+On the Mac, use `rodeo status --cloud` (from `~/rodeo-labs/rancher` or with `--config-dir ~/rodeo-labs/rancher`): it connects to the AWS host and prints the end of the deploy log, with the Rancher URL and password. Plain `rodeo status` reads the local libvirt, so on a Mac it only shows phases that never ran. The Rancher that rodeo deploys already has its server URL set: login goes straight to the home page. For SSH and day-2 commands, see the [Rancher profile guide](../guide-rancher.md#day-2-operations). Run them from `~/rodeo-labs/rancher` or pass `--config-dir ~/rodeo-labs/rancher`.
 
 ## Step 8: tear down
 

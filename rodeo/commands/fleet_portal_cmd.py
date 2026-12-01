@@ -71,7 +71,9 @@ def portal_up_cmd(inventory_path: Path, no_wait: bool) -> None:
     except ConfigError as exc:
         _fail(exc)
     console.print(f"\n  [green]✓[/green]  Portal up: [bold]{url}[/bold]")
-    console.print("  Next: [bold]rodeo fleet portal publish -f …[/bold] once the labs are ready\n")
+    console.print("  Next: [bold]rodeo fleet portal publish -f …[/bold] once the labs are ready. "
+                  "An already published workshop stays published: publish again only if "
+                  "the labs changed.\n")
 
 
 @portal_group.command("publish")

@@ -78,6 +78,8 @@ Fleet **尚未**推出的部分。完整檢查清單：[ROADMAP Phase I](https:/
 `workshop.job.yaml` 也會一併刪除。BYO 主機、終止失敗的主機、`workshop.yaml`
 的其他內容、plan、`secrets.yaml` 以及受管理的 SSH key 都不會被動到。`--json` 會在 `local_cleanup` 底下列出移除了哪些東西。
 
+`rodeo fleet destroy` 和 `rodeo fleet deprovision` 是同一個指令。CLI 提示印的是 `destroy`，這份文件大多寫 `deprovision`。
+
 ```bash
 pip install -e '.[aws]'        # 只需一次，在你的 rodeo-cli checkout 中執行（請見 install.md）
 # AWS API 帳密（boto3：絕不放進 YAML）。二擇一：

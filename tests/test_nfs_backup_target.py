@@ -116,9 +116,20 @@ def test_script_text_checks_options_before_export():
     subprocess.run(["bash", "-n", str(SCRIPT)], check=True)
 
 
-def test_virt_workshop_script_is_untouched():
-    """Additive rule: the hardening lives in virt-rodeo only."""
-    assert "MOUNT_OPTS" not in WORKSHOP_SCRIPT.read_text()
+def _body(path):
+    """The script without its leading comment block (profile names differ)."""
+    lines = path.read_text().splitlines()
+    i = next(n for n, line in enumerate(lines) if line and not line.startswith("#"))
+    return "\n".join(lines[i:])
+
+
+def test_virt_workshop_profiles_ship_the_hardened_script():
+    """The workshop profiles export the same root-written NFS target, so they
+    get the same loop mount nosuid,nodev,noexec as virt-rodeo (2026-12-01 audit)."""
+    two_node = example_dir("virt-workshop-2n") / "custom" / "scripts" / "60-nfs-backup-target.sh"
+    for path in (WORKSHOP_SCRIPT, two_node):
+        assert _body(path) == _body(SCRIPT), path
+        assert 'MOUNT_OPTS="loop,nosuid,nodev,noexec"' in path.read_text()
 
 
 def test_fresh_host_mounts_image_hardened_then_exports(tmp_path):

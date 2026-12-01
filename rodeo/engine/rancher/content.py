@@ -209,7 +209,11 @@ class LabContentMixin:
             "podman exec --user git gitea /usr/local/bin/gitea admin user create \\\n"
             '  --username "$GITEA_USER" --password "$GITEA_PASS" \\\n'
             "  --email gitea@rodeo.local --admin --must-change-password=false \\\n"
-            '  || echo "  (admin user already exists, continuing)"\n\n'
+            '  || echo "  (admin user already exists, continuing)"\n'
+            # An admin left in gitea-data by an older deploy may still have
+            # another password: set this lab's one, or the token call fails.
+            "podman exec --user git gitea /usr/local/bin/gitea admin user change-password \\\n"
+            '  --username "$GITEA_USER" --password "$GITEA_PASS" --must-change-password=false\n\n'
             # Generate API token for setup calls. write:repository alone covers
             # the /api/v1/repos/migrate call (alien-geeko) but NOT
             # /api/v1/user/repos (eib-config, further down) — confirmed live:

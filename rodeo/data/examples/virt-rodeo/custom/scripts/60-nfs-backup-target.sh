@@ -6,7 +6,7 @@
 # Harvester's off-cluster backup target: 192.168.122.1:/srv/backups/
 # (192.168.122.1 is the libvirt NAT gateway, the host itself).
 #
-# Differs from virt-workshop's copy in one way: /srv/backups is its own
+# The same script ships in virt-workshop and virt-workshop-2n: /srv/backups is its own
 # ext4 filesystem in a sparse loop file, mounted nosuid,nodev,noexec.
 # The export stays rw,no_root_squash because Longhorn writes backups as
 # root. Without this mount, root in a privileged pod on a Harvester node

@@ -118,10 +118,6 @@ class TelcoPhase(RancherPhase):
         self.bmc_password = cred.get("bmc_password", "")
         self.sites = telco.get("sites", {})
         self.ENROLL_TIMEOUT = int(telco.get("enroll_timeout", 2400))
-        # Gitea admin: the generated Rancher password unless the plan sets its own,
-        # never the base class's fixed fallback.
-        if not cred.get("gitea_admin_password"):
-            self.gitea_password = self.rancher_password
         self.alien_geeko_fleet_branch = cfg.get("alien_geeko", {}).get("fleet_branch", "main")
         self._site_nodes = {
             n["name"]: n for n in _inventory_nodes(cfg) if n["name"] in self.sites

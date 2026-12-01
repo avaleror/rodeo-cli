@@ -30,7 +30,7 @@ from .inventory import (
     ui_components,
 )
 from .ssh_exec import run_remote
-from .status import fleet_status
+from .status import failed_up_exit, fleet_status
 
 # UI component -> secrets.yaml key holding the admin password for that login.
 _PASSWORD_KEY = {
@@ -139,6 +139,10 @@ def _check_host(
     if not status.ok or not status.report:
         return HostReadiness(host.id, False, f"status failed: {status.error or 'no report'}")
     report = status.report
+    failed = failed_up_exit(report)
+    if failed is not None:
+        # Phases can look complete while rodeo up failed later (#282).
+        return HostReadiness(host.id, False, f"rodeo up exited {failed} (rodeo fleet diagnose)")
     if not (
         report.get("phases_complete") is True
         or cacheable_phases_complete(report.get("phases"))

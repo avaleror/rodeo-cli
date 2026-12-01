@@ -6,10 +6,14 @@ chapter text on the left, then tabs for a terminal, Harvester and Rancher, plus
 (`suse-virt-rodeo`) on your own cloud labs, with the same setup, check and solve
 scripts the track already has.
 
-It is opt-in. Nothing in rodeo runs it unless you call `rodeo player` or
-`rodeo fleet player-setup`. Any lab profile can use it: what the player shows
-comes from the profile's `player.yaml` (see [Player profiles](#player-profiles)).
-Today `virt-rodeo` is the profile that ships one.
+`rodeo fleet up` sets it up on every lab whose profile ships a `player.yaml`
+(every rodeo fleet is a workshop: students get the player, not SSH). Set
+`player: false` in `workshop.yaml` for a fleet without it. On one lab, run
+`rodeo player` yourself; on an existing fleet, `rodeo fleet player-setup`.
+What the player shows comes from the profile's `player.yaml` (see
+[Player profiles](#player-profiles)). Profiles that ship one today:
+`harvester`, `harvester-2n`, `rancher` (`rancher-lab-config`), `rancher-test`,
+`suse-edge`, `suse-telco`, `virt-rodeo`, `virt-workshop`, `virt-workshop-2n`.
 
 ## How it fits together
 

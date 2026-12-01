@@ -392,3 +392,17 @@ def test_cli_opened_json(tmp_path, fake_provider, monkeypatch):
     assert res.exit_code == 0, res.output
     assert '"action": "opened"' in res.output
     assert '"ports": [\n    443\n  ]' in res.output
+
+
+def test_check_host_not_ready_when_rodeo_up_failed(tmp_path, monkeypatch):
+    """#282: phases complete but the fleet rodeo up exited 1 (a custom script
+    failed): publish and open-access must not treat the lab as ready."""
+    inv = load_inventory(_inventory(tmp_path))
+    report = {"phases_complete": True, "phases": {}, "fleet_up_exit": 1}
+    monkeypatch.setattr(sa, "fleet_status", lambda inv, hosts, **k: [
+        HostStatusResult(id=h.id, ok=True, error=None, report=report) for h in hosts])
+    fake, calls = _remote("")
+    monkeypatch.setattr(sa, "run_remote", fake)
+    r = sa._check_host(inv, inv.hosts[0], ["harvester_admin_password"], timeout=5)
+    assert r.ready is False and "rodeo up exited 1" in r.reason
+    assert calls == []

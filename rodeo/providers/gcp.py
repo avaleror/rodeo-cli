@@ -226,6 +226,18 @@ def is_mine(inst: dict[str, Any], *, workshop: str, key: LabKey | None, owner: s
     return blob in str(meta.get("ssh-keys") or "")
 
 
+def instance_owner(inst: dict[str, Any], caller: str) -> str:
+    """The owner of an instance: the raw value from its metadata, else its owner
+    label. A lab adopted from before issue #175 has only the label (readable form
+    plus hash), so a label equal to ``owner_label(caller)`` is the caller (#285)."""
+    labels, meta = inst.get("labels") or {}, inst.get("metadata") or {}
+    raw = meta.get(META_OWNER)
+    if raw:
+        return str(raw)
+    label = labels.get(LABEL_OWNER, "")
+    return caller if label and label == owner_label(caller) else label
+
+
 def _fw_description(owner: str, deployment: str) -> str:
     return f"rodeo-cli lab access (managed by rodeo) owner={owner} deployment={deployment}"
 
@@ -996,6 +1008,7 @@ class GcpHostProvider:
     def list_deployments(self, config: dict[str, Any]) -> list[dict[str, Any]]:
         """Every rodeo instance in the project, grouped by deployment (``legacy`` without one)."""
         api = self._client(config)
+        caller = self.owner(config)
         groups: dict[str, dict[str, Any]] = {}
         for inst in api.find_instances(f'labels.{LABEL_MANAGED_BY} = "{TAG_MANAGED_BY_VALUE}"'):
             labels, meta = inst["labels"], inst["metadata"]
@@ -1007,7 +1020,7 @@ class GcpHostProvider:
             row = groups.setdefault(gid, {
                 "deployment": dep, "legacy": not dep,
                 "workshop": meta.get(META_WORKSHOP) or labels.get(LABEL_WORKSHOP, ""),
-                "owner": meta.get(META_OWNER) or labels.get(LABEL_OWNER, ""),
+                "owner": instance_owner(inst, caller),
                 "key_name": "", "ssh_keys": ssh_keys, "hosts": [], "instances": [],
                 "states": [], "launched": "", "expires": "",
             })
@@ -1036,7 +1049,7 @@ class GcpHostProvider:
                  if i["labels"].get(LABEL_DEPLOYMENT) == deployment
                  and i["labels"].get(LABEL_MANAGED_BY) == TAG_MANAGED_BY_VALUE]
         fws = [fw for fw in api.list_firewalls() if _fw_owner(fw["description"])[1] == deployment]
-        owners = {i["metadata"].get(META_OWNER) or i["labels"].get(LABEL_OWNER, "") for i in insts}
+        owners = {instance_owner(i, owner) for i in insts}
         owners |= {_fw_owner(fw["description"])[0] for fw in fws}
         if not owners:
             return [DeprovisionResult(id=deployment, ok=True, detail="nothing found")]

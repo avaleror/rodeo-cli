@@ -2674,15 +2674,23 @@ class AwsHostProvider:
         verb = "would delete" if dry_run else "deleted"
         results += [DeprovisionResult(id="ttl-alarm", ok=True, provider_id=n,
                                       detail=f"{verb} (its instance is gone)") for n in stale]
+        failed: set[str] = set()
         try:
             held = self.stale_reservations(config)
             if held and not dry_run:
-                self.cancel_reservations(config, held)
+                failed = set(self.cancel_reservations(config, held))
         except Exception:  # noqa: BLE001 - they also expire on their own (RESERVATION_HOURS)
             held = []
         verb = "would cancel" if dry_run else "cancelled"
-        results += [DeprovisionResult(id="capacity-reservation", ok=True, provider_id=cr,
-                                      detail=f"{verb} (left by a placement run)") for cr in held]
+        # A failed cancel bills until the reservation ends: say so (#284).
+        results += [
+            DeprovisionResult(id="capacity-reservation", ok=False, provider_id=cr,
+                              error=f"cancel failed; it ends on its own within {RESERVATION_HOURS} h")
+            if cr in failed else
+            DeprovisionResult(id="capacity-reservation", ok=True, provider_id=cr,
+                              detail=f"{verb} (left by a placement run)")
+            for cr in held
+        ]
         try:
             results += self.prune_rodeo_vpc(config, grace_hours=grace_hours, dry_run=dry_run)
         except Exception:  # noqa: BLE001 - a VPC costs nothing; the next prune retries

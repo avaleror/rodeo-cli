@@ -30,6 +30,11 @@ def rodeo_secrets_path() -> Path:
     return rodeo_dir() / "secrets.yaml"
 
 
+def rodeo_system_secrets_path() -> Path:
+    """Secrets every lab on this host may use, root's only; the lowest of the three secrets files."""
+    return Path("/etc/rodeo/secrets.yaml")
+
+
 def rodeo_trusted_sources_path() -> Path:
     """Obsolete per-string trust file from PR #178; only checked to warn about it."""
     return rodeo_dir() / "trusted-sources.yaml"

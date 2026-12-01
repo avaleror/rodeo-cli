@@ -464,15 +464,15 @@ def test_failed_setup_ends_with_its_summary():
     assert [e.line for e in phase._run_setup(runner, ["setup_lab.py"])] == ["ok"]
 
 
-def test_stream_labinabox_refuses_unresolved_secrets(tmp_path, monkeypatch):
+def test_stream_labinabox_leaves_unresolved_secrets_to_lab_in_a_box(tmp_path, monkeypatch):
     cfg = _smlm_cfg(tmp_path, {"universal_pwd": "u", "smlm_admin_password": "a"})
     runner = _Runner(cfg, tmp_path)
     monkeypatch.setattr(phase.subprocess, "run", lambda *a, **k: _Completed())
     lines = [e.line for e in phase.stream_labinabox(runner) if isinstance(e, LogLine)]
-    assert runner._last_rc == 1
-    assert any("smlm.smlm_image_admin_pass" in line for line in lines)
-    assert not (Path(cfg["config_dir"]) / phase.LAB_JSON_RELPATH).exists()
-    assert runner.streamed == []
+    assert any("left to lab-in-a-box" in line and "smlm.smlm_image_admin_pass" in line for line in lines)
+    path = Path(cfg["config_dir"]) / phase.LAB_JSON_RELPATH
+    assert json.loads(path.read_text())["smlm"]["smlm_image_admin_pass"] == "??smlm_image_admin_pass"
+    assert runner.streamed == [[str(host.LIAB_BIN / "setup_lab.py"), "--keep", "--parallel=4", str(path)]]
 
 
 @pytest.fixture

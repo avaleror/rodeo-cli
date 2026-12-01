@@ -88,6 +88,10 @@ def deploy_cmd(
         )
         validate_config(cfg, check=preflight_only)
         profile = get_profile(cfg.get("type", "suse-virt"))
+        if not preflight_only:
+            from ..secret_prompt import resolve_for_deploy
+
+            cfg = resolve_for_deploy(cfg, interactive=sys.stdin.isatty())
     except ValueError as exc:
         console.print(f"[red]✗  {exc}[/red]")
         raise SystemExit(1)

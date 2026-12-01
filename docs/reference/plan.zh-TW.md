@@ -44,7 +44,8 @@ resources:
 # 帳密。以 ?? 開頭的值會在部署時解析：絕不在這裡寫死。
 #
 # ?? 的解析來源（依優先順序）：
-#   ??key            → ~/.rodeo/secrets.yaml 中名為 "key" 的 key
+#   ??key            → lab 的 .rodeo-secrets.yaml 中名為 "key" 的 key，沒有的話
+#                      ~/.rodeo/secrets.yaml，再沒有的話 /etc/rodeo/secrets.yaml（只有 root 可讀）
 #   ??env:VAR_NAME   → 環境變數 VAR_NAME
 #   ??file:/path     → 檔案內容
 #   ??cmd:command    → shell 指令的 stdout（去除前後空白）

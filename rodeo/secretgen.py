@@ -186,6 +186,23 @@ def append_secret(path: Path, key: str, value: str) -> None:
 _KEY_RE = re.compile(r"^[A-Za-z0-9_]+$")
 
 
+def append_lab_secret(lab: Path, key: str, value: str) -> Path:
+    """Add one key to the lab's own .rodeo-secrets.yaml (0600) through labfs; return its path."""
+    import json
+
+    from .config import LAB_SECRETS_FILE, ConfigError, checked_lab_secrets
+    from .labfs import read_lab_file, write_lab_file
+    from .redact import register_secret
+
+    if not _KEY_RE.fullmatch(key):
+        raise ConfigError(f"secret names may only use letters, digits and _: {key!r}")
+    register_secret(value)
+    checked_lab_secrets(lab)  # no symlink or hard link: refuse before any write
+    text = read_lab_file(lab, LAB_SECRETS_FILE) or ""
+    sep = "" if not text or text.endswith("\n") else "\n"
+    return write_lab_file(lab, LAB_SECRETS_FILE, f"{text}{sep}{key}: {json.dumps(value)}\n", 0o600)
+
+
 def ensure_plan_secrets(
     plan: dict, path: Path | None = None, lab_path: Path | None = None,
 ) -> tuple[list[str], list[str]]:

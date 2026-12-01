@@ -143,3 +143,25 @@ def test_no_player_key_leaves_the_definitions_alone(monkeypatch):
 
     monkeypatch.setattr(content, "student_vm_pubkey", lambda key=None: "")
     assert "STUDENTKEY=''" in _captured_gitea_script()
+
+
+def test_gitea_admin_never_gets_a_fixed_password():
+    """2026-12-01 audit: without gitea_admin_password in the plan, the admin used
+    the fixed "gitea-lab", and the Gitea UI is a player tab. Now it is the lab's
+    generated Rancher password, like suse-telco."""
+    cfg = _cfg()
+    cfg["credentials"]["rancher_admin_password"] = "Generated-Rancher-Pw-9"  # gitleaks:allow (fake fixture)
+    phase = RancherPhase(cfg)
+    assert phase.gitea_password == cfg["credentials"]["rancher_admin_password"]
+    cfg["credentials"]["gitea_admin_password"] = "Own-Gitea-Pw-7"  # gitleaks:allow (fake fixture)
+    assert RancherPhase(cfg).gitea_password == cfg["credentials"]["gitea_admin_password"]
+
+
+def test_existing_gitea_admin_gets_this_labs_password():
+    """An admin kept in gitea-data from an older deploy still has its old
+    password: the script sets the current one before asking for a token."""
+    script = _captured_gitea_script()
+    change = script.index("gitea admin user change-password")
+    assert "--must-change-password=false" in script[change:script.index("\n", change + 200)]
+    assert change < script.index("/tokens")
+    assert "gitea-lab" not in script

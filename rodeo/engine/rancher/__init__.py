@@ -244,7 +244,9 @@ class RancherPhase(
         self.gitea_port     = int(gitea_cfg.get("port", 3000))
         self.gitea_user     = gitea_cfg.get("admin_user", "gitea")
         self.gitea_version  = cfg.get("versions", {}).get("gitea", "1.22")
-        self.gitea_password = cred.get("gitea_admin_password", "gitea-lab")
+        # Gitea admin: the plan's own password, else the generated Rancher one.
+        # Never a fixed fallback: the Gitea UI is reachable from the lab player.
+        self.gitea_password = cred.get("gitea_admin_password") or self.rancher_password
         _ag = cfg.get("alien_geeko", {})
         self.alien_geeko_fleet_repo = _ag.get(
             "fleet_repo", "https://github.com/SUSE-Technical-Marketing/Alien-Geeko.git"

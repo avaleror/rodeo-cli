@@ -193,21 +193,21 @@ def _maybe_skip_complete(
     """Return a skipped result when remote cacheable phases are all completed.
 
     Ignores ``no_cache`` phases such as ``apply`` (never marked completed).
+    Never skips a host whose last fleet ``rodeo up`` failed: its phases can look
+    complete while a later step (custom scripts) did not finish (#282).
     """
-    lab = shlex.quote(inventory.lab_dir)
+    from .status import failed_up_exit, parse_status, status_command
+
     result = run_remote(
         inventory,
         host,
-        ["bash", "-lc", f"cd {lab} && rodeo status --output json"],
+        ["bash", "-lc", status_command(inventory.lab_dir)],
         timeout=timeout,
     )
     if not result.ok:
         return None
-    try:
-        report = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(report, dict):
+    report = parse_status(result.stdout)
+    if report is None or failed_up_exit(report) is not None:
         return None
     if report.get("phases_complete") is True or cacheable_phases_complete(
         report.get("phases")

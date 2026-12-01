@@ -573,3 +573,26 @@ def test_fleet_deploy_cmd_trust_source_flag_records_approval(tmp_path, monkeypat
     assert not _real_is_source_trusted(inv.lab_source, inv.lab_branch)
     _approve_source(inv, True)
     assert config.load_trusted_labs()[config.source_key(inv.lab_source, inv.lab_branch)] == "approved"
+
+
+def test_fleet_deploy_reruns_a_host_whose_rodeo_up_failed(monkeypatch, tmp_path):
+    """#282: cacheable phases complete, but the last fleet rodeo up exited 1.
+    A redeploy must run again, not skip the host as done."""
+    path = _workshop(tmp_path)
+    inv = load_inventory(path)
+    started: list[str] = []
+
+    def fake_run(inventory, host, argv, *, timeout=120.0, **kw):
+        remote = argv[-1] if argv else ""
+        if "status --output json" in remote:
+            assert "fleet-up.exit" in remote  # the status call reads the exit code
+            body = {"name": "lab", "phases": {"kvm_host": {"completed": True},
+                                              "vms": {"completed": True}}}
+            return RemoteResult(host.id, 0, json.dumps(body) + "\nRODEO_FLEET_UP:1:0\n", "")
+        started.append(remote)
+        return RemoteResult(host.id, 0, "", "")
+
+    monkeypatch.setattr("rodeo.fleet.deploy.run_remote", fake_run)
+    results, _, _ = fleet_deploy(inv, [inv.hosts[0]], inventory_path=path, concurrency=1, force=False)
+    assert results[0].state != "skipped"
+    assert started, "the deploy should start again"

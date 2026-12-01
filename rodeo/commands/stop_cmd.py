@@ -71,7 +71,7 @@ def _stop_host_services(components: list[dict]) -> None:
                 console.print(f"    [yellow]⚠ could not stop {svc}: {exc}[/yellow]")
 
 
-def _stop_vms(driver: LibvirtDriver, vm_names: list[str], timeout: int = 60) -> None:
+def _stop_vms(driver: LibvirtDriver, vm_names: list[str], timeout: int = 60) -> list[str]:
     """Graceful shutdown of VMs using ACPI, in caller-provided order (typically reverse start_order from definition).
 
     Inputs:
@@ -96,12 +96,18 @@ def _stop_vms(driver: LibvirtDriver, vm_names: list[str], timeout: int = 60) -> 
     Fit in project:
     - Logical reason: Pre-clean clean stop was missing (old clean did only hard destroy in clean.py, risking inconsistent state for restart; no "gentle" path using definition for order/infra). Outcomes: "Stop process that stops all in timely and clean manner" (ACPI + wait; definition-driven via start_order/components/infra_type) so "can be restored and start again" (VMs off but defined; guest clusters in restorable state, e.g. Harvester etcd paused gracefully). "Runs before cleaning the host" (integrated in clean unless --hard; see clean.py pre-destroy logic and --hard flag). "stop process needs to analyze the definition file" ( _load_topology for start_order, node_templates infra_type, components; see inventory.py). Fits general picture as symmetric to deploy (runner starts in order) and start_cmd (reverse); enables full reset/repurpose lifecycle (generate -> ... -> stop -> clean --all -> start or fresh) without package removal, as requested. Part of infra-aware commands (stop_cmd + start_cmd + clean enhancements + infra_type addition).
     """
+    failed: list[str] = []
     for name in vm_names:
         if not driver.is_running(name):
             console.print(f"  [dim]skip (not running)[/dim] {name}")
             continue
         console.print(f"  [dim]shutdown (graceful ACPI)[/dim] {name}")
-        driver.shutdown(name)
+        try:
+            driver.shutdown(name)
+        except Exception as exc:
+            console.print(f"    [red]✗  {name}: {exc}[/red]")
+            failed.append(name)
+            continue
         # Wait for it to stop.
         start = time.time()
         while driver.is_running(name) and (time.time() - start) < timeout:
@@ -110,6 +116,7 @@ def _stop_vms(driver: LibvirtDriver, vm_names: list[str], timeout: int = 60) -> 
             console.print(f"    [yellow]⚠ still running after {timeout}s, will be force-killed on clean[/yellow]")
         else:
             console.print(f"    [dim]stopped[/dim] {name}")
+    return failed
 
 
 @click.command("stop")
@@ -201,7 +208,10 @@ def stop_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...], 
 
     if not all and is_cloud_lab(cfg):
         ok = power(cfg, "stop", vm_names, console)
-        console.print("\n[bold green]✓  Stop complete.[/bold green]\n" if ok else "")
+        if not ok:
+            console.print("\n[red]✗  Stop failed: the cloud power call did not succeed.[/red]\n")
+            sys.exit(1)
+        console.print("\n[bold green]✓  Stop complete.[/bold green]\n")
         return
 
     # 1. Stop host services from components (reverse for dependents).
@@ -210,18 +220,28 @@ def stop_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...], 
 
     # 2. Stop VMs gracefully (in reverse start_order if available).
     uri = (cfg or {"libvirt": {"uri": "qemu:///system"}})["libvirt"]["uri"]
+    failed: list[str] = []
     try:
         with LibvirtDriver(uri) as lv:
             # If we have stop_order, use intersection with vm_names in that order.
             ordered = [v for v in stop_order if v in vm_names] or vm_names
-            _stop_vms(lv, [domain_name(cfg, v) for v in ordered])
+            failed = _stop_vms(lv, [domain_name(cfg, v) for v in ordered])
     except RuntimeError as exc:
         console.print(f"[yellow]⚠  {exc} — falling back to virsh shutdown[/yellow]")
         for name in ( [v for v in stop_order if v in vm_names] or vm_names ):
             try:
-                subprocess.run(["virsh", "-c", uri, "shutdown", domain_name(cfg, name)], check=False, capture_output=True)
+                r = subprocess.run(["virsh", "-c", uri, "shutdown", domain_name(cfg, name)], check=False, capture_output=True, text=True)
+                ok = r.returncode == 0
+                err = (r.stderr or "").strip()
+            except Exception as e:
+                ok, err = False, str(e)
+            if ok:
                 console.print(f"  [dim]virsh shutdown[/dim] {name}")
-            except Exception:
-                pass
+            else:
+                console.print(f"  [red]✗  {name}: virsh shutdown failed: {err}[/red]")
+                failed.append(name)
+    if failed:
+        console.print(f"\n[red]✗  Stop failed for: {', '.join(failed)}[/red]\n")
+        sys.exit(1)
 
     console.print("\n[bold green]✓  Stop complete.[/bold green] VMs are off (graceful). Use 'rodeo start' or 'rodeo deploy' to restart.\n")

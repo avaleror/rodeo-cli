@@ -36,7 +36,7 @@ def aws_hourly(region: str, instance_type: str, platform: str, *, client: Any = 
         fields = {"instanceType": instance_type, "regionCode": region, "operatingSystem": os_name,
                   "tenancy": "Shared", "preInstalledSw": "NA", "capacitystatus": "Used"}
         resp = client.get_products(ServiceCode="AmazonEC2", MaxResults=10, Filters=[
-            {"Type": "TERMS_MATCH", "Field": k, "Value": v} for k, v in fields.items()])
+            {"Type": "TERM_MATCH", "Field": k, "Value": v} for k, v in fields.items()])
         for item in resp.get("PriceList") or []:
             terms = json.loads(item)["terms"]["OnDemand"]
             for term in terms.values():

@@ -41,6 +41,8 @@ def test_hourly_price_comes_from_the_pricing_api(tmp_path):
     assert usd == 1.7028
     f = _filters(client.calls[0])
     assert client.calls[0]["ServiceCode"] == "AmazonEC2"
+    # The API only knows TERM_MATCH; anything else is an InvalidParameterException (seen live).
+    assert {x["Type"] for x in client.calls[0]["Filters"]} == {"TERM_MATCH"}
     assert f["instanceType"] == "i7i.4xlarge" and f["regionCode"] == "eu-north-1"
     assert f["operatingSystem"] == "SUSE"  # the PAYG SLES licence is part of the price
     assert f["tenancy"] == "Shared" and f["preInstalledSw"] == "NA" and f["capacitystatus"] == "Used"
@@ -141,6 +143,22 @@ def test_cloud_ls_shows_the_estimate(monkeypatch):
     assert "so far" in out.output
     assert "estimate" in out.output.lower() and "EBS" in out.output, "the footer says what is left out"
     assert asked and asked[0] == ("eu-north-1", "i7i.4xlarge", "SUSE Linux")
+
+
+def test_one_failing_price_is_asked_once_per_listing(monkeypatch):
+    """No access to the Pricing API must not cost one failed call per deployment."""
+    from rodeo.cli import cli
+
+    ec2 = FakeEc2([])
+    prov = AwsHostProvider(ec2_client=ec2, sleep=lambda s: None, caller_ip_fn=lambda: "203.0.113.9")
+    owner = prov.owner({"region": "eu-north-1"})
+    ec2.instances = [_inst(f"i-{n}", "running", 1, owner=owner, dep=f"dep{n}") for n in range(5)]
+    asked = []
+    monkeypatch.setattr("rodeo.commands.cloud_cmd.AwsHostProvider", lambda: prov)
+    monkeypatch.setattr(pricing, "aws_hourly", lambda *a, **k: asked.append(a) or None)
+    out = CliRunner().invoke(cli, ["cloud", "ls", "--region", "eu-north-1"])
+    assert out.exit_code == 0, out.output
+    assert len(asked) == 1, f"asked {len(asked)} times for the same price"
 
 
 def test_no_cost_skips_pricing(monkeypatch):

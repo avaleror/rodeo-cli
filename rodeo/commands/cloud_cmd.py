@@ -13,6 +13,7 @@ commands read them from the cloud, so they work after the local lab key is gone.
 """
 from __future__ import annotations
 
+import functools
 import os
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -84,11 +85,11 @@ def _age(launched: Any) -> str:
 
 
 def _cost_cells(row: dict[str, Any], provider: str, cfg: dict[str, Any],
-                now: datetime) -> tuple[str, str]:
+                now: datetime, hourly: Any = None) -> tuple[str, str]:
     """("$/h", "so far") of a deployment; "-" where there is no price (GCP, no access)."""
     if provider != "aws":
         return "-", "-"
-    per_hour, so_far = pricing.estimate(row.get("machines", []), cfg["region"], now=now)
+    per_hour, so_far = pricing.estimate(row.get("machines", []), cfg["region"], now=now, hourly=hourly)
     if per_hour is None or so_far is None:
         return "-", "-"
     return f"{per_hour:.2f}", f"{so_far:.2f}"
@@ -215,6 +216,8 @@ def cloud_ls(mine: bool, region: str | None, config_dir: str | None, no_cost: bo
     for col in (*head, *extra):
         table.add_column(col, overflow="fold", no_wrap=col == "deployment")  # the id must stay whole
     now = datetime.now(timezone.utc)
+    # one price lookup per region/type/platform per listing, even when it fails
+    hourly = functools.cache(lambda *a: pricing.aws_hourly(*a))
     for r in rows:
         states = ",".join(sorted(set(r["states"])))
         lead = [r["deployment"] or "legacy", r["workshop"]]
@@ -227,7 +230,7 @@ def cloud_ls(mine: bool, region: str | None, config_dir: str | None, no_cost: bo
             states,
             _age(r["launched"]),
             r["expires"] or "-",
-            *(_cost_cells(r, provider, cfg, now) if show_cost else ()),
+            *(_cost_cells(r, provider, cfg, now, hourly) if show_cost else ()),
         )
     console.print(table)
     if show_cost and provider == "aws":

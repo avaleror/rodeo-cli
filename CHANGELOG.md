@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.41.1](https://github.com/avaleror/rodeo-cli/compare/v0.41.0...v0.41.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **cloud:** ledger launch rows carry the AMI platform so cloud cost can price them ([#175](https://github.com/avaleror/rodeo-cli/issues/175)) ([#314](https://github.com/avaleror/rodeo-cli/issues/314)) ([d139d35](https://github.com/avaleror/rodeo-cli/commit/d139d35b76ad65f4f614adbcc77981fce6c5e362))
+* **fleet:** deprovision gets the lab profile like provision ([#316](https://github.com/avaleror/rodeo-cli/issues/316)) ([#317](https://github.com/avaleror/rodeo-cli/issues/317)) ([9aec9d1](https://github.com/avaleror/rodeo-cli/commit/9aec9d176a28ede9d6ffd955dc9f66f6b650a59e))
+
 ## [0.41.0](https://github.com/avaleror/rodeo-cli/compare/v0.40.1...v0.41.0) (2026-12-02)
 
 

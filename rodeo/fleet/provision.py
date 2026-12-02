@@ -200,7 +200,7 @@ def fleet_deprovision(
         # (workshop.yaml hosts[].labels.provider_id); FleetHost has no field for it.
         store=_InventoryStore(inventory), forget_on_release=False,
     )
-    return lifecycle.release(dep, get_provider_fn=lambda t: get_provider(t))
+    return lifecycle.release(dep, get_provider_fn=get_provider)
 
 
 def provision_payload(

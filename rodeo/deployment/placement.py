@@ -35,6 +35,11 @@ def placement_for(name: str) -> Placement | None:
     return _REGISTRY.get(key)
 
 
+def local_placements() -> list[str]:
+    """Names of the placements that deploy on the machine rodeo runs on (fleet's lab.target)."""
+    return sorted(n for n, p in _REGISTRY.items() if p.acquire == "local")
+
+
 def remote_placement(
     target: str, *, resume: bool, on_cloud_host: Callable[[str], bool] | None = None
 ) -> Placement | None:

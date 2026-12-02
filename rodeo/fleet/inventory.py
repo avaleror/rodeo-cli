@@ -9,7 +9,7 @@ from typing import Any
 import yaml
 
 from ..config import ConfigError
-from ..deployment.placement import _REGISTRY, placement_for
+from ..deployment.placement import local_placements, placement_for
 from ..install_source import DEFAULT_INSTALL_URL, resolve_install_source
 from ..tracking import parse as parse_tracking
 
@@ -377,8 +377,7 @@ def load_inventory(path: str | Path) -> FleetInventory:
     lab_target = str(lab.get("target") or "baremetal").strip().lower()
     placed = placement_for(lab_target)
     if placed is None or placed.acquire != "local":
-        local = sorted(n for n, p in _REGISTRY.items() if p.acquire == "local")
-        raise ConfigError(f"lab.target must be one of {local}, got: {lab_target}")
+        raise ConfigError(f"lab.target must be one of {local_placements()}, got: {lab_target}")
 
     concurrency = int(lab.get("concurrency") or 4)
     if concurrency < 1 or concurrency > 64:

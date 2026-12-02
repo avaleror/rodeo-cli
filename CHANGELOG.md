@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.42.0](https://github.com/avaleror/rodeo-cli/compare/v0.41.1...v0.42.0) (2026-12-02)
+
+
+### Features
+
+* **mcp:** --allow-destroy for clean and destroy, self-update off the MCP surface ([#319](https://github.com/avaleror/rodeo-cli/issues/319)) ([#320](https://github.com/avaleror/rodeo-cli/issues/320)) ([dfd350a](https://github.com/avaleror/rodeo-cli/commit/dfd350a42926a99a02f922c3eb5098194ed8110b))
+* **mcp:** rodeo_up detaches remote and gcp as well as aws ([#324](https://github.com/avaleror/rodeo-cli/issues/324)) ([#325](https://github.com/avaleror/rodeo-cli/issues/325)) ([fd0e51d](https://github.com/avaleror/rodeo-cli/commit/fd0e51de226394b786049cc72dd78eb0cfb5d249))
+
 ## [0.41.1](https://github.com/avaleror/rodeo-cli/compare/v0.41.0...v0.41.1) (2026-12-02)
 
 

@@ -303,7 +303,9 @@ DESTROY_TOOLS: tuple[Tool, ...] = (
          (Arg("hard", "flag", "Skip the graceful stop.", "--hard"),),
          fixed=("--yes",), mutating=True, lab_scoped=True),
     Tool("rodeo_destroy",
-         "Destroy the lab's cloud resources, including the cloud instance. DESTRUCTIVE.",
+         "Destroy the lab's cloud resources, including the cloud instance. DESTRUCTIVE. "
+         "Only a cloud plan (aws or gcp) is destroyed; a remote plan is refused, "
+         "because that KVM host belongs to the operator.",
          ("destroy",), fixed=("--cloud", "--yes"), mutating=True, lab_scoped=True),
 )
 

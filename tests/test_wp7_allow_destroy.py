@@ -76,5 +76,19 @@ def test_list_tools_matches_tools_list():
                           (["--allow-destroy"], RodeoMCPServer(allow_destroy=True)),
                           ([], RodeoMCPServer())):
         out = CliRunner().invoke(mcp_cmd, ["--list-tools", *flags]).output
-        printed = {w for line in out.splitlines() for w in line.split() if w.startswith("rodeo_")}
+        printed = {w for line in out.splitlines() for w in line.split()[1:2]}
         assert printed == _listed(server), flags
+
+
+def test_list_tools_includes_plugin_tools_like_tools_list(monkeypatch):
+    monkeypatch.setattr(mcp_tools, "_PLUGIN_TOOLS", dict(mcp_tools._PLUGIN_TOOLS))
+    mcp_tools.register_mcp_tool(mcp_tools.Tool("acme_report", "A plugin tool.", ("version",)),
+                                mutating=False, lab_scoped=False)
+    out = CliRunner().invoke(mcp_cmd, ["--list-tools"]).output
+    assert "acme_report" in out
+    assert "acme_report" in _listed(RodeoMCPServer())
+
+
+def test_destroy_tells_the_agent_which_plans_it_accepts():
+    text = mcp_tools.tool_map(allow_destroy=True)["rodeo_destroy"].description.lower()
+    assert "remote" in text and ("aws" in text or "cloud" in text)

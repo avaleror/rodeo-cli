@@ -7,7 +7,7 @@ import click
 
 from ..config import find_lab_dir
 from ..mcp.server import serve
-from ..mcp.tools import DESTROY_TOOLS, READ_TOOLS, WRITE_TOOLS
+from ..mcp.tools import DESTROY_TOOLS, tool_map
 
 
 @click.command("mcp", short_help="Serve rodeo as an MCP server on stdio.")
@@ -35,13 +35,9 @@ def mcp_cmd(allow_write: bool, allow_destroy: bool, lab_dir: str | None, list_to
       rodeo mcp --allow-write --lab-dir ~/labs/harvester
     """
     if list_tools:
-        for tool in list(READ_TOOLS) + list(WRITE_TOOLS) + list(DESTROY_TOOLS):
-            if tool in DESTROY_TOOLS and not allow_destroy:
-                continue
-            if tool.mutating and not (allow_write or allow_destroy):
-                continue
+        for tool in tool_map(allow_write=allow_write, allow_destroy=allow_destroy).values():
             kind = "destroy" if tool in DESTROY_TOOLS else "write" if tool.mutating else "read"
-            click.echo(f"{kind:5}  {tool.name}")
+            click.echo(f"{kind:7}  {tool.name}")
         return
 
     target = Path(lab_dir) if lab_dir else find_lab_dir()

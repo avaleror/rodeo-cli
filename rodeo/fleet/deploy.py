@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import re
 import shlex
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import ConfigError
+from ..deployment import hostjob
 from .bootstrap import bootstrap_script
 from .fanout import fanout
 from ..service.status import cacheable_phases_complete, phase_is_no_cache
@@ -23,11 +23,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def tmux_session_name(workshop: str, host_id: str) -> str:
-    """Safe tmux session name (alphanumeric + hyphen)."""
-    raw = f"rodeo-fleet-{workshop}-{host_id}"
-    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "-", raw).strip("-")
-    return cleaned[:80] or "rodeo-fleet"
+tmux_session_name = hostjob.tmux_session_name
 
 
 def student_key_script(inventory: FleetInventory) -> str:
@@ -58,7 +54,6 @@ def start_up_script(inventory: FleetInventory, session: str) -> str:
     """Detached tmux running ``rodeo up --yes --no-tmux`` in lab.dir."""
     lab = shlex.quote(inventory.lab_dir)
     target = shlex.quote(inventory.lab_target)
-    sess = shlex.quote(session)
     # Profile only when seeding via profile; git labs already have a plan.
     profile_bits = ""
     if inventory.lab_profile and not inventory.lab_source:
@@ -68,28 +63,10 @@ def start_up_script(inventory: FleetInventory, session: str) -> str:
     trust_bits = ""
     if inventory.lab_source:
         trust_bits = f"{{ rodeo trust --yes --config-dir {lab} >/dev/null 2>&1 || true; }} && "
-    # pipefail: without it $? is tee's status (always 0) and a failed rodeo up
-    # (e.g. a custom script) looked like success. The exit code also goes to
-    # fleet-up.exit, which `fleet status` reads: custom_scripts runs after
-    # finalise, so the phases alone say "done" before the lab really is.
-    exit_file = '"$HOME/.rodeo/logs/fleet-up.exit"'
-    inner = (
-        f"set -o pipefail; rm -f {exit_file}; "
-        f"cd {lab} && {student_key_script(inventory)}{trust_bits}rodeo up --yes --no-tmux {profile_bits}"
-        f"--dir {lab} --target {target} "
-        f"2>&1 | tee -a \"$HOME/.rodeo/logs/fleet-up.log\"; "
-        f"rc=$?; echo $rc > {exit_file}; echo FLEET_UP_EXIT:$rc"
-    )
-    # Single-quoted for tmux; escape any single quotes in inner (none expected after quote)
-    return (
-        f"command -v tmux >/dev/null || {{ echo 'tmux not installed' >&2; exit 1; }}; "
-        f"mkdir -p \"$HOME/.rodeo/logs\"; "
-        f"if tmux has-session -t {sess} 2>/dev/null; then "
-        f"echo {shlex.quote('ALREADY_RUNNING:' + session)}; "
-        f"else "
-        f"tmux new-session -d -s {sess} {shlex.quote(inner)}; "
-        f"echo {shlex.quote('STARTED:' + session)}; "
-        f"fi"
+    steps_q = f"{student_key_script(inventory)}{trust_bits}"
+    return hostjob.tmux_job(
+        lab, steps_q,
+        f"{profile_bits}--dir {lab} --target {target} ", session,
     )
 
 
@@ -173,7 +150,7 @@ def _deploy_one(
             detail=None,
         )
     detail = out.splitlines()[-1] if out else "started"
-    already = "ALREADY_RUNNING:" in out
+    already = hostjob.fleet_already_running(out)
     return HostDeployResult(
         id=host.id,
         ok=True,

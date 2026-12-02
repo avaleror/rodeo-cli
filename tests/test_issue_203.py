@@ -34,6 +34,10 @@ def test_a_bare_host_has_no_cloud_targets_and_answers_fast(bare_host):
 
 
 def test_local_credential_files_make_targets_ready(bare_host, tmp_path, monkeypatch):
+    # The SDKs are the optional extras (rodeo-cli[aws], rodeo-cli[gcp]); without them a
+    # target cannot deploy, so it is not ready either.
+    pytest.importorskip("botocore")
+    pytest.importorskip("google.auth")
     aws = bare_host / ".aws"
     aws.mkdir()
     (aws / "credentials").write_text("[default]\naws_access_key_id = AKIDEXAMPLE\n"
@@ -51,6 +55,7 @@ def test_local_credential_files_make_targets_ready(bare_host, tmp_path, monkeypa
 
 
 def test_google_application_credentials_counts_when_the_file_exists(bare_host, tmp_path, monkeypatch):
+    pytest.importorskip("google.auth")
     key = tmp_path / "sa.json"
     monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(key))
     assert discovery.target_ready()["gcp"] is False

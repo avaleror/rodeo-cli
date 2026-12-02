@@ -10,6 +10,7 @@ import yaml
 
 from ..config import ConfigError
 from ..install_source import DEFAULT_INSTALL_URL, resolve_install_source
+from ..tracking import parse as parse_tracking
 
 _VALID_TARGETS = frozenset({"baremetal", "instruqt"})
 # Who may reach the lab UI ports on a rodeo-managed AWS security group.
@@ -318,6 +319,8 @@ class FleetInventory:
     player: PlayerConfig | None = None
     # ``player: false`` in workshop.yaml: no student UI on this fleet.
     player_disabled: bool = False
+    # tracking: {kind, event, cost_center} -> rodeo-kind/-event/-cost-center tags
+    tracking: dict[str, str] = field(default_factory=dict)
 
     @property
     def ssh_user(self) -> str:
@@ -520,6 +523,7 @@ def load_inventory(path: str | Path) -> FleetInventory:
         portal=_parse_portal(raw.get("portal"), p.parent, provider),
         player=None if raw.get("player") is False else _parse_player(raw.get("player")),
         player_disabled=raw.get("player") is False,
+        tracking=parse_tracking(raw.get("tracking"), default_kind="workshop"),
     )
 
 
@@ -653,11 +657,12 @@ def require_provider(inventory: FleetInventory) -> dict[str, Any]:
             "fleet provision requires provider: in workshop.yaml (e.g. type: aws)"
         )
     regions = host_regions(inventory)
+    config = {**inventory.provider, "tracking": inventory.tracking}
     if regions:
         # Hosts placed in other regions (provider.placement): every provider
         # call must look there too, whatever the local key remembers.
-        return {**inventory.provider, "known_regions": regions}
-    return inventory.provider
+        config["known_regions"] = regions
+    return config
 
 
 def host_regions(inventory: FleetInventory) -> list[str]:

@@ -197,7 +197,7 @@ plugins can't replace a built-in tool. A mutating plugin tool is offered only
 with `--allow-write`, and every plugin tool goes through the lab list above
 (`lab_dir` when lab-scoped, plus each `Arg` declared with `path="path"`).
 
-### `rodeo_up` on aws, gcp and remote returns a pid
+### `rodeo_up` on aws, gcp and remote returns a pid { #rodeo_up-on-aws-returns-a-pid }
 
 A cloud deploy takes one to two hours. When the target is `aws`, `gcp` or
 `remote` (the `target` parameter, else the plan's `deployment_target`),

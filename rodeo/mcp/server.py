@@ -49,10 +49,12 @@ def _text(content: str, *, is_error: bool = False) -> dict:
 class RodeoMCPServer:
     """Dispatches MCP methods onto the rodeo tool surface."""
 
-    def __init__(self, *, allow_write: bool = False, lab_dir: Path | None = None) -> None:
-        self.allow_write = allow_write
+    def __init__(self, *, allow_write: bool = False, allow_destroy: bool = False,
+                 lab_dir: Path | None = None) -> None:
+        self.allow_destroy = allow_destroy
+        self.allow_write = allow_write or allow_destroy
         self.lab_dir = lab_dir
-        self.tools = tool_map(allow_write=allow_write)
+        self.tools = tool_map(allow_write=self.allow_write, allow_destroy=allow_destroy)
         self._inflight: dict = {}
         self._lock = threading.Lock()
 
@@ -116,7 +118,8 @@ class RodeoMCPServer:
     def _initialize(self, params: dict) -> dict:
         asked = params.get("protocolVersion")
         version = asked if asked in SUPPORTED_PROTOCOLS else SUPPORTED_PROTOCOLS[-1]
-        mode = "read-write" if self.allow_write else "read-only"
+        mode = ("read-write-destroy" if self.allow_destroy
+                else "read-write" if self.allow_write else "read-only")
         return {
             "protocolVersion": version,
             "capabilities": {"tools": {"listChanged": False}},
@@ -127,7 +130,9 @@ class RodeoMCPServer:
                 "Call rodeo_engines for the lab types available, rodeo_help for any "
                 "subcommand without a tool of its own."
                 + ("" if self.allow_write else " Lifecycle tools are disabled: "
-                   "start the server with --allow-write to deploy or destroy labs.")
+                   "start the server with --allow-write to deploy labs.")
+                + ("" if self.allow_destroy else " rodeo_clean and rodeo_destroy are "
+                   "disabled: start the server with --allow-destroy to delete labs.")
             ),
         }
 
@@ -168,6 +173,7 @@ EOF_JOIN_TIMEOUT = 30.0
 def serve(
     *,
     allow_write: bool = False,
+    allow_destroy: bool = False,
     lab_dir: Path | None = None,
     stdin: IO[str] | None = None,
     stdout: IO[str] | None = None,
@@ -181,7 +187,7 @@ def serve(
     reader = stdin or sys.stdin
     writer = stdout or sys.stdout
     warn_if_no_allowlist()
-    server = RodeoMCPServer(allow_write=allow_write, lab_dir=lab_dir)
+    server = RodeoMCPServer(allow_write=allow_write, allow_destroy=allow_destroy, lab_dir=lab_dir)
     write_lock = threading.Lock()
     workers: list[threading.Thread] = []
 

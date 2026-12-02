@@ -29,6 +29,7 @@ from ..ssh_key import (
     planted_key,
 )
 from ..ssh_key import _safe_lab as safe_lab
+from .. import ledger
 from . import deadman
 from .base import (
     OWNER_ENV,
@@ -438,6 +439,33 @@ class AwsHostProvider:
 
                 self._cw_by_region[region] = boto3.client("cloudwatch", region_name=region)
             return self._cw_by_region[region]
+
+    def _ledger(self, event: str, region: str, inst: dict[str, Any], tags: dict[str, str],
+                itype: str = "") -> None:
+        """Append one line to the local cost ledger; never raises."""
+        try:
+            ledger.record({
+                "event": event, "provider": "aws", "region": region,
+                "instance": str(inst["InstanceId"]),
+                "type": itype or str(inst.get("InstanceType") or ""),
+                "platform": str(inst.get("PlatformDetails") or ""),
+                "workshop": tags.get(TAG_WORKSHOP, ""), "deployment": tags.get(TAG_DEPLOYMENT, ""),
+                "owner": tags.get(TAG_OWNER, ""),
+                "kind": tags.get("rodeo-kind", ""), "event_name": tags.get("rodeo-event", ""),
+                "cost_center": tags.get("rodeo-cost-center", ""),
+                "expires_at": tags.get(deadman.TAG_EXPIRES_AT, ""),
+            })
+        except Exception:  # noqa: BLE001 - the ledger never fails a deploy or a destroy
+            pass
+
+    def _ledger_launch(self, config: dict[str, Any], inst: dict[str, Any],
+                       run_kwargs: dict[str, Any]) -> None:
+        tags = {t["Key"]: t["Value"] for t in run_kwargs["TagSpecifications"][0]["Tags"]}
+        self._ledger("launch", str(config["region"]), inst, tags, str(run_kwargs["InstanceType"]))
+
+    def _ledger_terminate(self, config: dict[str, Any], insts: list[dict[str, Any]]) -> None:
+        for inst in insts:
+            self._ledger("terminate", str(config["region"]), inst, _tags(inst))
 
     def _arm_ttl_alarm(self, config: dict[str, Any], inst: dict[str, Any],
                        run_kwargs: dict[str, Any]) -> None:
@@ -1580,6 +1608,7 @@ class AwsHostProvider:
                 try:
                     rec2.terminate_instances(InstanceIds=ids)
                     terminated_ids.update(ids)
+                    self._ledger_terminate(rcfg, [i for i in lab if i["InstanceId"] in ids])
                     self._drop_ttl_alarms(rcfg, ids)
                     results += [
                         DeprovisionResult(id=hid, ok=True, provider_id=iid, detail="terminating")
@@ -1897,6 +1926,7 @@ class AwsHostProvider:
             lab_host=True,
         )
         inst = ec2.run_instances(**kwargs)["Instances"][0]
+        self._ledger_launch(config, inst, kwargs)
         self._arm_ttl_alarm(config, inst, kwargs)
         return inst
 
@@ -2175,6 +2205,7 @@ class AwsHostProvider:
                 identity=tags_identity,
             )
             inst = ec2.run_instances(**kwargs)["Instances"][0]
+            self._ledger_launch(cfg, inst, kwargs)
             self._arm_ttl_alarm(cfg, inst, kwargs)
             action = "create"
         elif inst["State"]["Name"] in ("stopped", "stopping"):
@@ -2296,6 +2327,7 @@ class AwsHostProvider:
                 identity=tags_identity,
             )
             inst = ec2.run_instances(**kwargs)["Instances"][0]
+            self._ledger_launch(cfg, inst, kwargs)
             self._arm_ttl_alarm(cfg, inst, kwargs)
             action = "create"
         elif inst["State"]["Name"] in ("stopped", "stopping"):
@@ -2333,6 +2365,7 @@ class AwsHostProvider:
         results: list[DeprovisionResult] = []
         if inst is not None:
             ec2.terminate_instances(InstanceIds=[inst["InstanceId"]])
+            self._ledger_terminate(config, [inst])
             self._drop_ttl_alarms(config, [inst["InstanceId"]])
             results.append(DeprovisionResult(id=ROLE_OPERATOR, ok=True,
                                              provider_id=inst["InstanceId"], detail="terminating"))
@@ -2387,6 +2420,7 @@ class AwsHostProvider:
         inst = self._portal_of(lab)
         if inst is not None:
             ec2.terminate_instances(InstanceIds=[inst["InstanceId"]])
+            self._ledger_terminate(config, [inst])
             self._drop_ttl_alarms(config, [inst["InstanceId"]])
             results.append(DeprovisionResult(id=ROLE_PORTAL, ok=True,
                                              provider_id=inst["InstanceId"], detail="terminating"))
@@ -2524,6 +2558,7 @@ class AwsHostProvider:
         results: list[DeprovisionResult] = []
         if insts:
             ec2.terminate_instances(InstanceIds=[i["InstanceId"] for i in insts])
+            self._ledger_terminate(config, insts)
             self._drop_ttl_alarms(config, [i["InstanceId"] for i in insts])
             results += [
                 DeprovisionResult(id=_tag(i, TAG_HOST_ID) or i["InstanceId"], ok=True,
@@ -2643,6 +2678,13 @@ class AwsHostProvider:
             return []
         if not dry_run:
             self._client(config).terminate_instances(InstanceIds=[r["instance"] for r in rows])
+            self._ledger_terminate(config, [
+                {"InstanceId": r["instance"],
+                 "Tags": [{"Key": TAG_WORKSHOP, "Value": r["workshop"]},
+                          {"Key": TAG_DEPLOYMENT, "Value": r["deployment"]},
+                          {"Key": TAG_OWNER, "Value": self.owner(config)},
+                          {"Key": deadman.TAG_EXPIRES_AT, "Value": r["expires_at"]}]}
+                for r in rows])
             self._drop_ttl_alarms(config, [r["instance"] for r in rows])
         verb = "would terminate" if dry_run else "terminated"
         return [DeprovisionResult(id="instance", ok=True, provider_id=r["instance"],

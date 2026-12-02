@@ -577,6 +577,10 @@ def _aws_control_plane_deploy(
         # Hint catalog profile for AwsHostProvider.apply_instance_selection
         if isinstance(cfg.get("provider"), dict):
             cfg["provider"] = {**cfg["provider"], "lab_profile": lab_profile}
+            if target == "aws":
+                from ..tracking import for_plan
+
+                cfg["provider"]["tracking"] = for_plan(cfg)
         if detach_out is not None:
             _, record = execute_aws_up_detached(
                 cfg, profile=profile or lab_profile, ref=ref, plan_dir=lab,

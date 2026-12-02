@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from ..config import ConfigError
+from ..tracking import tags as tracking_tags
 from ..fleet.inventory import PLAYER_PORT, STUDENT_SSH_PORT, FleetHost, FleetInventory
 from ..fleet.ssh_exec import forget_host_key, run_remote
 from ..ssh_key import (
@@ -382,7 +383,10 @@ class AwsHostProvider:
                 f"lab key {key.key_name!r} has no deployment id; remove "
                 f"{key.private.parent} and deploy again"
             )
-        return deployment_tags(self.owner(config), key.deployment, _rodeo_version())
+        tags = deployment_tags(self.owner(config), key.deployment, _rodeo_version())
+        if config.get("tracking"):
+            tags.update(tracking_tags(config["tracking"]))
+        return tags
 
     def _client(self, config: dict[str, Any]) -> Any:
         if self._ec2 is not None:

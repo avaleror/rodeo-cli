@@ -604,6 +604,13 @@ workshop, `rodeo-owner` per person, and `ManagedBy` sums everything rodeo runs.
   the workshop. Whether the public IPv4 charge follows the network interface tag in
   Cost Explorer is not confirmed yet: check a real bill before relying on it.
 
+Add a `tracking:` block to `workshop.yaml` (or the plan) to tag by purpose:
+`tracking: {kind: workshop, event: kubecon-eu-2027, cost_center: tmm}` puts
+`rodeo-kind`, `rodeo-event` and `rodeo-cost-center` on what rodeo launches on AWS. Only
+the keys you set are tagged. `kind` is `workshop`, `demo`, `test` or `dev` (fleets
+default to `workshop`, `rodeo up` to `demo`); `event` and `cost_center` are optional
+lowercase slugs (`a-z`, `0-9`, `-`, up to 63 chars). GCP labels follow later.
+
 Tags explain a bill, they don't cap it. The cap is still the dead-man switch: 6 h by
 default, 168 h at most (`provider.ttl_hours`).
 

@@ -35,7 +35,7 @@ cannot run anywhere but locally because the control-plane branch is hard-coded.
 
 ## 2. Decisions (Andrés, 2026-12-02)
 
-1. Align with architecture v2 (#102): this is the **instance registry + placement** part of
+1. Build on architecture v2 (#102): this is the **instance registry + placement** part of
    its control plane. Same dependency direction: `lib ← deployment ← commands / fleet`.
 2. **Zero visible change**: every `rodeo up` and `rodeo fleet *` command, flag, exit code,
    JSON marker, file name, log name, tmux session name and tag stays as it is.
@@ -140,7 +140,7 @@ ids) moves here once, so `tracking.for_plan` and `require_provider` stop doing i
   registry, but it shares no code with either path today. Later.
 - Fleet-only add-ons (portal, player, DNS, cert, open-access, placement planning) stay in
   `rodeo/fleet/` and run after `acquire` exactly as today.
-- Per-instance secrets: `up` ships one lab's values, fleet generates per host. Both stay.
+- Per-instance secrets: `up` ships one lab's values, fleet generates per host, and both modes keep working.
 
 ## 4. Risks and how each is held
 

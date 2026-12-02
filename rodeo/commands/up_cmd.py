@@ -60,9 +60,9 @@ from ..privilege import (
     sudo_prefix,
     tmux_available,
 )
+from ..deployment.placement import placement_for, remote_placement
 from ..paths import fix_invoking_ownership, invoking_home
 from ..providers.remote_up import (
-    CLOUD_TARGETS,
     AlreadyRunning,
     execute_aws_up,
     execute_aws_up_detached,
@@ -250,13 +250,13 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
     # On the EC2 guest itself (IMDS), fall through to a normal local deploy
     # with baremetal phase behaviour.
     # Same for gcp: provision a GCE VM, then remote-run up there.
-    aws_control_plane = (
-        deployment_target in CLOUD_TARGETS and not resume
-        and not on_cloud_host(str(deployment_target))
-    )
+    own = placement_for(str(deployment_target))
+    is_cloud = own is not None and own.acquire == "provider"
+    placed = remote_placement(str(deployment_target), resume=resume, on_cloud_host=on_cloud_host)
+    aws_control_plane = placed is not None and placed.acquire == "provider"
     # remote = a KVM host the operator already owns: this machine only ships the lab and
     # runs `rodeo up` on the host over SSH, exactly like the AWS path minus the provisioning.
-    remote_control_plane = deployment_target == "remote" and not resume
+    remote_control_plane = placed is not None and placed.acquire == "static"
     # Both control planes skip every local host check: nothing is deployed here.
     control_plane = aws_control_plane or remote_control_plane
 
@@ -335,7 +335,7 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
             seed_lab(chosen, lab, force=False, deployment_target=deployment_target)
     else:
         console.print(f"\nUsing existing lab at [cyan]{lab}[/cyan].")
-        if profile and deployment_target in CLOUD_TARGETS and not aws_control_plane:
+        if profile and is_cloud and not aws_control_plane:
             # On the AWS host: the laptop shipped only the plan files, so add
             # the bundled profile's custom/scripts, checks/, manifests/...
             with keep_trust(lab):
@@ -398,7 +398,7 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
         return
 
     # On EC2 with deployment_target aws: run local phases as baremetal.
-    cloud = deployment_target in CLOUD_TARGETS
+    cloud = is_cloud
     local_target = "baremetal" if cloud else deployment_target
     if cloud and lab is not None:
         _plan_path = lab / "rodeo-plan.yaml"

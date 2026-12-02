@@ -25,6 +25,7 @@ from rich.console import Console
 from rich.prompt import Confirm
 from rich.table import Table
 
+from .. import pricing
 from ..config import ConfigError
 from ..providers.aws import AwsHostProvider, REGION_ENV
 from ..ssh_key import delete_lab_ssh_key, list_lab_ssh_keys
@@ -80,6 +81,17 @@ def _age(launched: Any) -> str:
     delta = datetime.now(timezone.utc) - launched.astimezone(timezone.utc)
     hours, rem = divmod(int(delta.total_seconds()) // 60, 60)
     return f"{hours}h{rem:02d}"
+
+
+def _cost_cells(row: dict[str, Any], provider: str, cfg: dict[str, Any],
+                now: datetime) -> tuple[str, str]:
+    """("$/h", "so far") of a deployment; "-" where there is no price (GCP, no access)."""
+    if provider != "aws":
+        return "-", "-"
+    per_hour, so_far = pricing.estimate(row.get("machines", []), cfg["region"], now=now)
+    if per_hour is None or so_far is None:
+        return "-", "-"
+    return f"{per_hour:.2f}", f"{so_far:.2f}"
 
 
 def _local_keys() -> dict[str, Any]:
@@ -141,12 +153,14 @@ def _merge_regions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if gid not in out:
             out[gid] = {**r, "regions": [r["region"]] if r.get("region") else [],
                         "hosts": list(r["hosts"]), "instances": list(r["instances"]),
-                        "states": list(r["states"])}
+                        "states": list(r["states"]),
+                        "machines": [{**x, "region": r.get("region", "")} for x in r.get("machines", [])]}
             continue
         m = out[gid]
         m["regions"].append(r["region"])
         for k in ("hosts", "instances", "states"):
             m[k] += r[k]
+        m["machines"] += [{**x, "region": r.get("region", "")} for x in r.get("machines", [])]
         if r["launched"] and (not m["launched"] or r["launched"] < m["launched"]):
             m["launched"] = r["launched"]
         if r["expires"] and (not m["expires"] or r["expires"] > m["expires"]):
@@ -165,11 +179,12 @@ def cloud_cmd() -> None:
 @click.option("--region", default=None, help="AWS region (default: plan, then env).")
 @click.option("--config-dir", "config_dir", default=None, metavar="DIR",
               help="Lab directory to read provider.region from.")
+@click.option("--no-cost", "no_cost", is_flag=True, help="Skip the price estimate (AWS).")
 @_ALL_REGIONS_OPT
 @_PROVIDER_OPT
 @_PROJECT_OPT
-def cloud_ls(mine: bool, region: str | None, config_dir: str | None, all_regions: bool,
-             provider: str, project: str | None) -> None:
+def cloud_ls(mine: bool, region: str | None, config_dir: str | None, no_cost: bool,
+             all_regions: bool, provider: str, project: str | None) -> None:
     """List live rodeo deployments (one AWS region, or a whole GCP project)."""
     prov, cfg, where = _target(provider, region, project, config_dir)
     owner = prov.owner(cfg)
@@ -194,8 +209,12 @@ def cloud_ls(mine: bool, region: str | None, config_dir: str | None, all_regions
     table = Table(title=f"rodeo deployments in {where}")
     show_region = provider == "aws" and all_regions
     cols = ("deployment", "lab", "owner", "hosts", "state", "age", "expires")
-    for col in (*cols[:2], "regions", *cols[2:]) if show_region else cols:
-        table.add_column(col, overflow="fold")
+    show_cost = not no_cost
+    extra = ("$/h", "so far") if show_cost else ()
+    head = (*cols[:2], "regions", *cols[2:]) if show_region else cols
+    for col in (*head, *extra):
+        table.add_column(col, overflow="fold", no_wrap=col == "deployment")  # the id must stay whole
+    now = datetime.now(timezone.utc)
     for r in rows:
         states = ",".join(sorted(set(r["states"])))
         lead = [r["deployment"] or "legacy", r["workshop"]]
@@ -208,8 +227,12 @@ def cloud_ls(mine: bool, region: str | None, config_dir: str | None, all_regions
             states,
             _age(r["launched"]),
             r["expires"] or "-",
+            *(_cost_cells(r, provider, cfg, now) if show_cost else ()),
         )
     console.print(table)
+    if show_cost and provider == "aws":
+        console.print("[dim]Cost is an on-demand compute estimate, SUSE licence included. "
+                      "EBS volumes, data transfer and capacity reservations are not included.[/dim]")
 
 
 @cloud_cmd.command("destroy")

@@ -581,6 +581,14 @@ console.
 
 ### Track workshop cost
 
+`rodeo cloud ls` on AWS shows the on-demand price per hour (`$/h`) of each
+deployment's running instances and what they have cost so far. Prices come from the
+AWS Pricing API (SUSE licence included) and are cached for a week in
+`~/.rodeo/cache/aws-prices.json`. It is an estimate of compute only: EBS volumes, data
+transfer and capacity reservations are not included. Without the `pricing:GetProducts`
+permission, or for a price it cannot find, the cell shows `-`. `--no-cost` skips it.
+GCP rows show `-` for now.
+
 The tags above are also cost allocation tags. `rodeo-workshop` splits the bill per
 workshop, `rodeo-owner` per person, and `ManagedBy` sums everything rodeo runs.
 

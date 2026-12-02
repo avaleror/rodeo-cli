@@ -2450,6 +2450,7 @@ class AwsHostProvider:
                 "hosts": [],
                 "instances": [],
                 "states": [],
+                "machines": [],
                 "launched": "",
                 "expires": "",
             })
@@ -2457,6 +2458,12 @@ class AwsHostProvider:
             row["instances"].append(inst["InstanceId"])
             row["states"].append(str((inst.get("State") or {}).get("Name") or ""))
             launched = inst.get("LaunchTime") or ""
+            row["machines"].append({
+                "type": str(inst.get("InstanceType") or ""),
+                "platform": str(inst.get("PlatformDetails") or ""),
+                "state": row["states"][-1],
+                "launched": launched,
+            })
             if launched and (not row["launched"] or launched < row["launched"]):
                 row["launched"] = launched
             expires = tags.get(deadman.TAG_EXPIRES_AT, "")

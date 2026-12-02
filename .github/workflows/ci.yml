@@ -55,7 +55,7 @@ jobs:
       # The container runs as root; GitHub's Ubuntu runner does not. File-permission tests
       # (0600 secrets, unreadable files) only mean something as an unprivileged user.
       - name: Unprivileged user
-        run: useradd --create-home ci && chown -R ci:ci "$GITHUB_WORKSPACE"
+        run: useradd --create-home --user-group ci && chown -R ci:ci "$GITHUB_WORKSPACE"
       - name: Install
         run: su ci -c 'python3 -m venv ~/venv && ~/venv/bin/pip install -q -e ".[dev]"'
       - name: Test

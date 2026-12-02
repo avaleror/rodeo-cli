@@ -13,7 +13,7 @@ from typing import Any, Callable
 import yaml
 
 from ..config import ConfigError
-from ..deployment import hostjob
+from ..deployment import hostjob, lifecycle, stores
 from ..fleet.inventory import FleetHost, FleetInventory
 from ..fleet.ssh_exec import run_remote
 from ..install_source import (
@@ -25,7 +25,7 @@ from ..install_source import (
 from ..paths import rodeo_secrets_path, rodeo_state_dir
 from ..ssh_key import resolve_ssh_identity
 from . import deadman
-from .base import SINGLE_HOST_ID, ProvisionSpec, ProvisionedHost
+from .base import SINGLE_HOST_ID, ProvisionedHost
 from .registry import get_provider
 
 # install_url / ref resolution is shared with fleet deploy — see install_source.
@@ -213,22 +213,12 @@ def provision_primary(
     provider_cfg = dict(provider_cfg)
     provider_cfg["identity_file"] = identity
     ssh_user = str(provider_cfg.get("ssh_user") or default_ssh_user(provider_cfg["type"]))
-    spec = ProvisionSpec(
-        workshop=plan_name,
-        host_ids=[SINGLE_HOST_ID],
-        ssh_user=ssh_user,
-        identity_file=identity,
-        wait_ssh=True,
+    dep = lifecycle.Deployment(
+        name=plan_name, host_ids=[SINGLE_HOST_ID], ssh_user=ssh_user, identity_file=identity,
+        provider_cfg=provider_cfg, store=stores.SingleHostStore(plan_name),
         extra_labels={"scope": "single-host"},
     )
-    getter = get_provider_fn or get_provider
-    provider = getter(str(provider_cfg["type"]))
-    hosts = provider.provision(spec, provider_cfg)
-    if not hosts:
-        raise ConfigError(f"{provider_cfg['type']} provision returned no hosts")
-    host = hosts[0]
-    save_aws_host_state(plan_name, host)
-    return host
+    return lifecycle.acquire(dep, get_provider_fn=get_provider_fn or get_provider)[0]
 
 
 def _fleet_inventory_for(
@@ -609,20 +599,11 @@ def destroy_primary(
     plan_name = str(cfg.get("name") or "rodeo")
     identity = resolve_ssh_identity(workshop=plan_name)
     ssh_user = str(provider_cfg.get("ssh_user") or default_ssh_user(provider_cfg["type"]))
-    saved = load_aws_host_state(plan_name) or {}
-    spec = ProvisionSpec(
-        workshop=plan_name,
-        host_ids=[SINGLE_HOST_ID],
-        ssh_user=ssh_user,
-        identity_file=identity,
-        wait_ssh=False,
-        known_instance_ids=[str(saved["provider_id"])] if saved.get("provider_id") else [],
+    dep = lifecycle.Deployment(
+        name=plan_name, host_ids=[SINGLE_HOST_ID], ssh_user=ssh_user, identity_file=identity,
+        provider_cfg=provider_cfg, store=stores.SingleHostStore(plan_name),
     )
-    getter = get_provider_fn or get_provider
-    provider = getter(str(provider_cfg["type"]))
-    results = provider.deprovision(spec, provider_cfg)
-    clear_aws_host_state(plan_name)
-    return results
+    return lifecycle.release(dep, get_provider_fn=get_provider_fn or get_provider)
 
 
 def execute_aws_up(

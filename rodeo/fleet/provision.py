@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..config import ConfigError
-from ..providers import DeprovisionResult, ProvisionSpec, ProvisionedHost, get_provider
+from ..deployment import lifecycle, stores
+from ..providers import DeprovisionResult, ProvisionedHost, get_provider
 from ..ssh_key import resolve_ssh_identity
 from .inventory import (
     FleetInventory,
@@ -13,6 +14,31 @@ from .inventory import (
     merge_provisioned_hosts,
     require_provider,
 )
+
+
+class _NoStore:
+    """write_inventory=False: provision without recording."""
+
+    def load(self) -> list[ProvisionedHost]:
+        return []
+
+    def save(self, hosts: list[ProvisionedHost]) -> None:
+        pass
+
+    def forget(self, ids: list[str]) -> None:
+        pass
+
+
+class _InventoryStore(_NoStore):
+    """The hosts of an already loaded inventory (deprovision has no workshop.yaml path)."""
+
+    def __init__(self, inventory: FleetInventory):
+        self.inventory = inventory
+
+    def load(self) -> list[ProvisionedHost]:
+        return [ProvisionedHost(id=h.id, ssh=h.ssh, public_ip=h.public_ip, labels=dict(h.labels),
+                                provider_id=h.labels.get("provider_id"))
+                for h in self.inventory.hosts]
 
 
 def fleet_provision(
@@ -31,20 +57,18 @@ def fleet_provision(
     extra = provider_cfg.get("labels") or {}
     if extra and not isinstance(extra, dict):
         raise ConfigError("provider.labels must be a mapping")
-    spec = ProvisionSpec(
-        workshop=inventory.name,
-        host_ids=ids,
-        ssh_user=inventory.ssh_user,
-        identity_file=identity,
-        extra_labels={str(k): str(v) for k, v in dict(extra).items()},
-        wait_ssh=wait_ssh,
-    )
     if inventory.lab_profile and not provider_cfg.get("lab_profile"):
         # instance_tier resolves through the lab profile's catalog entry; without
         # it the AWS provider falls back to harvester sizing (m8id.8xlarge for a
         # rancher lab that needs m8id.4xlarge).
         provider_cfg = {**provider_cfg, "lab_profile": inventory.lab_profile}
     provider = get_provider(str(provider_cfg["type"]))
+    dep = lifecycle.Deployment(
+        name=inventory.name, host_ids=ids, ssh_user=inventory.ssh_user, identity_file=identity,
+        provider_cfg=provider_cfg, store=stores.WorkshopStore(inventory_path) if write_inventory else _NoStore(),
+        extra_labels={str(k): str(v) for k, v in dict(extra).items()}, wait_ssh=wait_ssh,
+        forget_on_release=False, require_hosts=False,
+    )
     reservations: list[Any] = []
     if str(provider_cfg.get("placement") or "") == "auto":
         try:
@@ -58,7 +82,9 @@ def fleet_provision(
             raise ConfigError(f"placement failed ({code or exc.__class__.__name__}): {msg}") from exc
     try:
         try:
-            hosts = provider.provision(spec, provider_cfg)
+            # placement may have rewritten provider_cfg after the deployment was described
+            dep.provider_cfg = provider_cfg
+            hosts = lifecycle.acquire(dep, get_provider_fn=lambda _t: provider)
         except Exception as exc:
             # Some regions came up, another failed: record what runs before
             # failing, so the next run reuses it instead of launching it again.
@@ -73,8 +99,6 @@ def fleet_provision(
             from .placement import cancel_slots
 
             cancel_slots(provider, provider_cfg, reservations)
-    if write_inventory:
-        merge_provisioned_hosts(inventory_path, hosts)
     return hosts
 
 
@@ -169,19 +193,14 @@ def fleet_deprovision(
     """Terminate ownership-tagged cloud instances for this workshop."""
     provider_cfg = require_provider(inventory)
     ids = host_ids if host_ids is not None else desired_host_ids(inventory)
-    spec = ProvisionSpec(
-        workshop=inventory.name,
-        host_ids=ids,
-        ssh_user=inventory.ssh_user,
-        identity_file=inventory.identity_file,
-        wait_ssh=False,
+    dep = lifecycle.Deployment(
+        name=inventory.name, host_ids=ids, ssh_user=inventory.ssh_user,
+        identity_file=inventory.identity_file, provider_cfg=provider_cfg,
         # provision writes the instance id into each host's labels
         # (workshop.yaml hosts[].labels.provider_id); FleetHost has no field for it.
-        known_instance_ids=[str(h.labels["provider_id"]) for h in inventory.hosts
-                            if h.labels.get("provider_id")],
+        store=_InventoryStore(inventory), forget_on_release=False,
     )
-    provider = get_provider(str(provider_cfg["type"]))
-    return provider.deprovision(spec, provider_cfg)
+    return lifecycle.release(dep, get_provider_fn=lambda t: get_provider(t))
 
 
 def provision_payload(

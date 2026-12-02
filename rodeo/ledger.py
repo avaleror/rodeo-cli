@@ -40,3 +40,38 @@ def read() -> list[dict[str, Any]]:
         if isinstance(row, dict):
             rows.append(row)
     return rows
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _when(value: Any) -> datetime | None:
+    try:
+        t = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def usage(rows: list[dict[str, Any]], *, now: datetime,
+          since: datetime | None = None) -> list[dict[str, Any]]:
+    """One dict per launched instance with its "hours": launch to its terminate record;
+    without one, to expires_at when that is past (the dead-man switch), else to now.
+    `since` clips the start and drops instances that ended before it."""
+    ended = {r.get("instance"): _when(r.get("at")) for r in rows if r.get("event") == "terminate"}
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        start = _when(r.get("at")) if r.get("event") == "launch" else None
+        if start is None:
+            continue
+        end = ended.get(r.get("instance"))
+        if end is None:
+            exp = _when(r.get("expires_at"))
+            end = exp if exp is not None and exp < now else now
+        if since is not None:
+            if end <= since:
+                continue
+            start = max(start, since)
+        out.append({**r, "hours": max((end - start).total_seconds() / 3600, 0.0)})
+    return out

@@ -238,6 +238,67 @@ def cloud_ls(mine: bool, region: str | None, config_dir: str | None, no_cost: bo
                       "EBS volumes, data transfer and capacity reservations are not included.[/dim]")
 
 
+@cloud_cmd.command("cost")
+@click.option("--mine", "mine", is_flag=True, default=True,
+              help="Count what this laptop launched (from the local ledger). The default, and for now the only mode.")
+@click.option("--since", default="30d", show_default=True, metavar="Nd",
+              help="Window, in days back from now.")
+@click.option("--by", "by", type=click.Choice(["lab", "event", "kind", "deployment"]),
+              default="lab", show_default=True, help="Group by.")
+@click.option("--csv", "as_csv", is_flag=True, help="Print CSV instead of a table.")
+def cloud_cost(mine: bool, since: str, by: str, as_csv: bool) -> None:
+    """Estimated compute cost of this laptop's AWS labs, from the local ledger."""
+    from datetime import timedelta
+
+    from .. import ledger
+    days = since[:-1] if since.endswith("d") else since
+    if not days.isdigit() or int(days) < 1:
+        raise click.BadParameter("use a number of days, like 30d", param_hint="--since")
+    now = ledger._now()
+    rows = [u for u in ledger.usage(ledger.read(), now=now, since=now - timedelta(days=int(days)))
+            if u.get("provider", "aws") == "aws"]
+    if not rows:
+        click.echo(f"Nothing in the ledger for the last {days} days.")
+        return
+    key = {"lab": lambda u: u.get("workshop") or "-", "event": lambda u: u.get("event_name") or "-",
+           "kind": lambda u: u.get("kind") or "-", "deployment": lambda u: u.get("deployment") or "-"}[by]
+    hourly = functools.cache(lambda *a: pricing.aws_hourly(*a))
+    groups: dict[str, dict[str, Any]] = {}
+    for u in rows:
+        g = groups.setdefault(key(u), {"n": 0, "hours": 0.0, "usd": None, "unpriced": 0})
+        g["n"] += 1
+        g["hours"] += u["hours"]
+        price = hourly(u.get("region"), u.get("type"), u.get("platform"))
+        if price is None:
+            g["unpriced"] += 1
+        else:
+            g["usd"] = (g["usd"] or 0.0) + price * u["hours"]
+    total_usd = sum(g["usd"] or 0.0 for g in groups.values())
+    unpriced = sum(g["unpriced"] for g in groups.values())
+    cells = [(name, str(g["n"]), f"{g['hours']:.1f}", "-" if g["usd"] is None else f"{g['usd']:.2f}")
+             for name, g in sorted(groups.items())]
+    total = ("total", str(len(rows)), f"{sum(g['hours'] for g in groups.values()):.1f}",
+             f"{total_usd:.2f}")
+    if as_csv:
+        import csv
+        import sys
+        w = csv.writer(sys.stdout, lineterminator="\n")
+        w.writerow([by, "instances", "hours", "usd"])
+        w.writerows([*cells, total])
+        return
+    table = Table(title=f"rodeo cost by {by}, last {days} days")
+    for col in (by, "instances", "hours", "USD"):
+        table.add_column(col, overflow="fold")
+    for c in cells:
+        table.add_row(*c)
+    table.add_row(*total)
+    console.print(table)
+    if unpriced:
+        console.print(f"{unpriced} instance(s) have no price (no price, shown as -, not counted).")
+    console.print("[dim]Cost is an on-demand compute estimate, SUSE licence included. "
+                  "EBS volumes, data transfer and capacity reservations are not included.[/dim]")
+
+
 @cloud_cmd.command("destroy")
 @click.argument("deployment")
 @click.option("--not-mine", "not_mine", is_flag=True,

@@ -589,6 +589,13 @@ transfer and capacity reservations are not included. Without the `pricing:GetPro
 permission, or for a price it cannot find, the cell shows `-`. `--no-cost` skips it.
 GCP rows show `-` for now.
 
+`rodeo cloud cost --mine [--since 30d] [--by lab|event|kind|deployment] [--csv]` adds up
+what this laptop's AWS labs cost, from the local ledger (`~/.rodeo/ledger.jsonl`) and the
+cached prices. Each instance counts from launch to its terminate record, or to `expires_at`
+when the dead-man switch ended it, or to now. It shows instances, hours and USD per group
+and a total. It is an on-demand compute estimate; an instance without a price shows `-`
+and is counted in a "no price" note, never guessed.
+
 The tags above are also cost allocation tags. `rodeo-workshop` splits the bill per
 workshop, `rodeo-owner` per person, and `ManagedBy` sums everything rodeo runs.
 

@@ -441,14 +441,25 @@ class AwsHostProvider:
             return self._cw_by_region[region]
 
     def _ledger(self, event: str, region: str, inst: dict[str, Any], tags: dict[str, str],
-                itype: str = "") -> None:
-        """Append one line to the local cost ledger; never raises."""
+                itype: str = "", ami: str = "", config: dict[str, Any] | None = None) -> None:
+        """Append one line to the local cost ledger; never raises. RunInstances does not
+        answer PlatformDetails, so a launch row takes it from its AMI (once per region+AMI)."""
         try:
+            platform = str(inst.get("PlatformDetails") or "")
+            if not platform and ami and config is not None:
+                memo = self.__dict__.setdefault("_ami_platforms", {})
+                key = (region, ami)
+                if key not in memo:
+                    try:
+                        memo[key] = self.image_platform(config, ami)
+                    except Exception:  # noqa: BLE001 - a failed lookup records ""
+                        memo[key] = ""
+                platform = memo[key]
             ledger.record({
                 "event": event, "provider": "aws", "region": region,
                 "instance": str(inst["InstanceId"]),
                 "type": itype or str(inst.get("InstanceType") or ""),
-                "platform": str(inst.get("PlatformDetails") or ""),
+                "platform": platform,
                 "workshop": tags.get(TAG_WORKSHOP, ""), "deployment": tags.get(TAG_DEPLOYMENT, ""),
                 "owner": tags.get(TAG_OWNER, ""),
                 "kind": tags.get("rodeo-kind", ""), "event_name": tags.get("rodeo-event", ""),
@@ -461,7 +472,8 @@ class AwsHostProvider:
     def _ledger_launch(self, config: dict[str, Any], inst: dict[str, Any],
                        run_kwargs: dict[str, Any]) -> None:
         tags = {t["Key"]: t["Value"] for t in run_kwargs["TagSpecifications"][0]["Tags"]}
-        self._ledger("launch", str(config["region"]), inst, tags, str(run_kwargs["InstanceType"]))
+        self._ledger("launch", str(config["region"]), inst, tags, str(run_kwargs["InstanceType"]),
+                     ami=str(run_kwargs.get("ImageId") or ""), config=config)
 
     def _ledger_terminate(self, config: dict[str, Any], insts: list[dict[str, Any]]) -> None:
         for inst in insts:

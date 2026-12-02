@@ -128,7 +128,9 @@ class RodeoMCPServer:
                 f"rodeo lab automation ({mode}). Tools wrap the rodeo CLI, so they cover "
                 "native phase pipelines and external engines (lab-in-a-box) alike. "
                 "Call rodeo_engines for the lab types available, rodeo_help for any "
-                "subcommand without a tool of its own."
+                "subcommand without a tool of its own. rodeo_up for aws, gcp or remote "
+                "returns at once with a pid; follow it with rodeo_status cloud=true. "
+                "baremetal and instruqt block until the deploy ends."
                 + ("" if self.allow_write else " Lifecycle tools are disabled: "
                    "start the server with --allow-write to deploy labs.")
                 + ("" if self.allow_destroy else " rodeo_clean and rodeo_destroy are "

@@ -139,7 +139,7 @@ Lifecycle (only with `--allow-write`):
 
 | Tool | rodeo command |
 |---|---|
-| `rodeo_up` | `rodeo up --yes --no-tmux`; for target `aws` it adds `--detach` (see below). `gcp` and `remote` do not, yet. |
+| `rodeo_up` | `rodeo up --yes --no-tmux`; for targets `aws`, `gcp` and `remote` it adds `--detach` (see below). |
 | `rodeo_deploy` | `rodeo deploy --no-tui` (`from_phase` resumes a phase) |
 | `rodeo_init` | `rodeo init` |
 | `rodeo_new` | `rodeo new` |
@@ -197,28 +197,23 @@ plugins can't replace a built-in tool. A mutating plugin tool is offered only
 with `--allow-write`, and every plugin tool goes through the lab list above
 (`lab_dir` when lab-scoped, plus each `Arg` declared with `path="path"`).
 
-### `rodeo_up` on AWS returns a pid
+### `rodeo_up` on aws, gcp and remote returns a pid
 
-An AWS deploy takes one to two hours. When the target is `aws` (the `target`
-parameter, else the plan's `deployment_target`), `rodeo_up` passes `--detach`:
-rodeo provisions the EC2 host, starts `rodeo up` there and returns one JSON
-object, `{"state": "started", "pid", "start", "log", "host"}`. The deploy keeps
-running on the host. Follow it with `rodeo_status` and `cloud: true`, which
-reports `running`, `exited` with the exit code, `gone` (killed or the host
-rebooted) or `none`, plus the tail of the log. A deploy that is already running
-there comes back as a tool error carrying
+A cloud deploy takes one to two hours. When the target is `aws`, `gcp` or
+`remote` (the `target` parameter, else the plan's `deployment_target`),
+`rodeo_up` passes `--detach`: rodeo provisions the host (for `remote`, uses the
+KVM host you already own), starts `rodeo up` there and returns one JSON object,
+`{"state": "started", "pid", "start", "log", "host"}`. The deploy keeps running
+on the host. `aws` and `gcp` do not detach when the server itself runs on that
+cloud's host, and `remote` always detaches, even on an empty lab directory.
+Follow the run with `rodeo_status` and `cloud: true`, which reports `running`,
+`exited` with the exit code, `gone` (killed or the host rebooted) or `none`,
+plus the tail of the log. The log files are `aws-up.log`, `gcp-up.log` or
+`remote-up.log`, each with a `.pid` and a `.exit` beside it. A deploy that is
+already running there comes back as a tool error carrying
 `{"state": "already_running", "pid", "log", "host"}` (rodeo exit 75).
 
-On the CLI, `--detach` also works for `gcp` and for `remote` (a KVM host you
-already own, since v0.33.0). `rodeo status --cloud` reads that run. The log
-files are `aws-up.log`, `gcp-up.log`, or `remote-up.log`, each with a `.pid`
-and a `.exit` beside it. The MCP tool does not pass `--detach` for `gcp` or
-`remote`, and its `target` enum is `baremetal`, `instruqt`, or `aws`. A gcp or
-remote plan still deploys. The call blocks until the host finishes.
-`rodeo_status` with `cloud: true` does follow the CLI, so a detached gcp or
-remote run can be read from here once it exists.
-
-A local `baremetal` deploy has no detach. `rodeo_up` blocks until it ends,
+`baremetal`, `instruqt` and an unknown target have no detach. `rodeo_up` blocks until it ends,
 within the server's timeout.
 
 ## Adding a tool

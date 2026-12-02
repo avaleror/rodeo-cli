@@ -15,6 +15,17 @@ from .inventory import (
 )
 
 
+def _provider_cfg(inventory: FleetInventory) -> dict[str, Any]:
+    """Provider config shared by provision and deprovision."""
+    cfg = require_provider(inventory)
+    if inventory.lab_profile and not cfg.get("lab_profile"):
+        # instance_tier resolves through the lab profile's catalog entry; without
+        # it the AWS provider falls back to harvester sizing (m8id.8xlarge for a
+        # rancher lab that needs m8id.4xlarge).
+        cfg = {**cfg, "lab_profile": inventory.lab_profile}
+    return cfg
+
+
 def fleet_provision(
     inventory: FleetInventory,
     inventory_path: Path,
@@ -25,7 +36,7 @@ def fleet_provision(
     echo: Callable[[str], None] = lambda _m: None,
 ) -> list[ProvisionedHost]:
     """Ensure cloud hosts exist; optionally merge into workshop.yaml."""
-    provider_cfg = require_provider(inventory)
+    provider_cfg = _provider_cfg(inventory)
     identity = resolve_ssh_identity(workshop=inventory.name)
     ids = desired_host_ids(inventory, host_ids=host_ids)
     extra = provider_cfg.get("labels") or {}
@@ -39,11 +50,6 @@ def fleet_provision(
         extra_labels={str(k): str(v) for k, v in dict(extra).items()},
         wait_ssh=wait_ssh,
     )
-    if inventory.lab_profile and not provider_cfg.get("lab_profile"):
-        # instance_tier resolves through the lab profile's catalog entry; without
-        # it the AWS provider falls back to harvester sizing (m8id.8xlarge for a
-        # rancher lab that needs m8id.4xlarge).
-        provider_cfg = {**provider_cfg, "lab_profile": inventory.lab_profile}
     provider = get_provider(str(provider_cfg["type"]))
     reservations: list[Any] = []
     if str(provider_cfg.get("placement") or "") == "auto":
@@ -167,7 +173,7 @@ def fleet_deprovision(
     host_ids: list[str] | None = None,
 ) -> list[DeprovisionResult]:
     """Terminate ownership-tagged cloud instances for this workshop."""
-    provider_cfg = require_provider(inventory)
+    provider_cfg = _provider_cfg(inventory)
     ids = host_ids if host_ids is not None else desired_host_ids(inventory)
     spec = ProvisionSpec(
         workshop=inventory.name,

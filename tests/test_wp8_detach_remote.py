@@ -57,9 +57,16 @@ def test_on_the_cloud_host_itself_aws_deploys_locally(up, monkeypatch, tmp_path)
     assert "--detach" in up.argv({"target": "remote"}, cwd=tmp_path)
 
 
-def test_target_enum_and_text_name_remote(up):
+def test_target_schema_names_remote_and_keeps_plugin_targets_open(up, monkeypatch):
+    from rodeo import host_context
+    monkeypatch.setattr(host_context, "_TARGETS", dict(host_context._TARGETS))
+    host_context.register_host_context("acme-cloud", lambda cfg, facts: [])
+    up = mcp_tools.tool_map(allow_write=True)["rodeo_up"]
     schema = up.input_schema()["properties"]["target"]
-    assert "remote" in schema.get("enum", [])
+    assert "remote" in schema.get("description", "") or "remote" in schema.get("enum", [])
+    # A closed enum would hide targets that plugins register (register_host_context).
+    enum = schema.get("enum")
+    assert enum is None or set(host_context.known_targets()) <= set(enum)
     assert "remote" in up.description and "baremetal" in up.description
 
 

@@ -245,9 +245,9 @@ WRITE_TOOLS: tuple[Tool, ...] = (
          (Arg("profile", "option", "Profile to deploy.", "--profile"),
           Arg("name", "option", "Lab name.", "--name"),
           Arg("dir", "option", "Lab directory to create or use.", "--dir", path="path"),
-          Arg("target", "option", "Where the lab runs: baremetal, instruqt, aws, gcp or remote.",
-              "--target",
-              enum=("baremetal", "instruqt", "aws", "gcp", "remote")),
+          Arg("target", "option", "Where the lab runs: baremetal, instruqt, aws, gcp, remote, "
+              "or a plugin's target.",
+              "--target"),
           Arg("no_deploy", "flag", "Seed the lab and stop before deploying.", "--no-deploy")),
          fixed=("--yes", "--no-tmux"), mutating=True, lab_scoped=True,
          argv_extra=_detach),

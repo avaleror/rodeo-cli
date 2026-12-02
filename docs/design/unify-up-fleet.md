@@ -93,8 +93,10 @@ acquiring machines stays in `register_provider`.
 ### 3.3 Host job (one builder, two styles)
 
 `rodeo/deployment/hostjob.py` builds the shell that starts `rodeo up` on a host and the one
-that reads its state. The parts that are the same (sudo, bootstrap, `--no-tmux`, the log
-and exit file, the already-running guard) are written once; the style decides only:
+that reads its state, and parses what comes back. It is the only owner of the markers and
+both run styles. Because every string must stay byte for byte what each path sends today,
+the two styles share little shell text; the gain is one owner and one parser, not fewer
+lines. The styles differ in:
 
 | | `pidfile` (today's `rodeo up`) | `tmux` (today's fleet) |
 |---|---|---|

@@ -137,12 +137,12 @@ def _engines(_params: dict) -> str:
     return json.dumps(rows, indent=2)
 
 
-def _aws_detach(params: dict, cwd: Path | None) -> list[str]:
-    """``--detach`` when rodeo up will deploy to AWS from this machine.
+def _detach(params: dict, cwd: Path | None) -> list[str]:
+    """``--detach`` when rodeo up only drives the deploy from this machine.
 
-    The target is the ``target`` parameter, else the plan's
-    deployment_target (read as plain YAML, nothing resolved), as rodeo up
-    itself decides. On an EC2 host rodeo up deploys locally: no detach.
+    The target is the ``target`` parameter, else the plan's deployment_target
+    (read as plain YAML, nothing resolved), as rodeo up itself decides. aws and
+    gcp detach unless this is that cloud's own host; remote always detaches.
     """
     target = params.get("target")
     if not target:
@@ -154,11 +154,14 @@ def _aws_detach(params: dict, cwd: Path | None) -> list[str]:
             target = plan.get("deployment_target") if isinstance(plan, dict) else None
         except (OSError, ValueError):
             target = None
-    if str(target or "").strip().lower() != "aws":
+    target = str(target or "").strip().lower()
+    if target == "remote":
+        return ["--detach"]
+    if target not in ("aws", "gcp"):
         return []
-    from ..providers.remote_up import on_ec2
+    from ..providers import remote_up
 
-    return [] if on_ec2() else ["--detach"]
+    return [] if remote_up.on_cloud_host(target) else ["--detach"]
 
 
 # --- Parameters reused by several tools ------------------------------------
@@ -192,11 +195,11 @@ READ_TOOLS: tuple[Tool, ...] = (
          ("plan",), (_OUTPUT, _PARAM), lab_scoped=True),
     Tool("rodeo_status",
          "VM states and cluster reachability for the lab. With cloud=true: the state "
-         "of the last AWS rodeo up on the lab's EC2 host (running, exited and its "
-         "code, gone, none) and the tail of its log.",
+         "of the last detached rodeo up (aws, gcp or remote) on the lab's host "
+         "(running, exited and its code, gone, none) and the tail of its log.",
          ("status",),
          (_OUTPUT, _PARAM,
-          Arg("cloud", "flag", "Report the AWS host's rodeo up instead.", "--cloud", type="boolean"),
+          Arg("cloud", "flag", "Report the detached rodeo up on the cloud or remote host instead.", "--cloud", type="boolean"),
           Arg("lines", "option", "With cloud: log lines (at most 500).", "--lines", type="integer")),
          lab_scoped=True),
     Tool("rodeo_list", "List rodeo VMs known to libvirt on this host.", ("list",),
@@ -231,22 +234,23 @@ READ_TOOLS: tuple[Tool, ...] = (
 WRITE_TOOLS: tuple[Tool, ...] = (
     Tool("rodeo_up",
          "Front door: set up the lab directory, secrets and deploy it. Works for "
-         "native and external (lab-in-a-box) engines. Target aws (the target "
-         "parameter or the plan's deployment_target): provisions the EC2 host, starts "
-         "rodeo up there and returns JSON {state, pid, start, log, host} without "
-         "waiting; follow it with rodeo_status cloud=true. An error with "
-         "state already_running means a deploy is running there. Any other target "
-         "deploys on this machine and blocks until it ends (no detach for local "
-         "deploys yet).",
+         "native and external (lab-in-a-box) engines. Targets aws, gcp and "
+         "remote (the target parameter or the plan's deployment_target) start the "
+         "deploy on the cloud or KVM host and return JSON {state, pid, start, log, "
+         "host} without waiting; follow it with rodeo_status cloud=true. An error "
+         "with state already_running means a deploy is running there. Targets "
+         "baremetal and instruqt, or none known, deploy on this machine and block "
+         "until it ends.",
          ("up",),
          (Arg("profile", "option", "Profile to deploy.", "--profile"),
           Arg("name", "option", "Lab name.", "--name"),
           Arg("dir", "option", "Lab directory to create or use.", "--dir", path="path"),
-          Arg("target", "option", "Where the lab runs: baremetal, instruqt or aws.",
+          Arg("target", "option", "Where the lab runs: baremetal, instruqt, aws, gcp, remote, "
+              "or a plugin's target.",
               "--target"),
           Arg("no_deploy", "flag", "Seed the lab and stop before deploying.", "--no-deploy")),
          fixed=("--yes", "--no-tmux"), mutating=True, lab_scoped=True,
-         argv_extra=_aws_detach),
+         argv_extra=_detach),
     Tool("rodeo_deploy",
          "Run the phase pipeline for the lab in place (no TUI).",
          ("deploy",),

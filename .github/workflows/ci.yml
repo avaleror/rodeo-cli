@@ -50,7 +50,7 @@ jobs:
         python-version: ["3.10", "3.12"]
     steps:
       - name: Tools the checkout and the tests use
-        run: zypper --non-interactive install --no-recommends git-core openssh-clients tar gzip shadow util-linux
+        run: zypper --non-interactive install --no-recommends git-core openssh-clients tar gzip shadow util-linux gawk
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The container runs as root; GitHub's Ubuntu runner does not. File-permission tests
       # (0600 secrets, unreadable files) only mean something as an unprivileged user.

@@ -239,8 +239,8 @@ def cloud_ls(mine: bool, region: str | None, config_dir: str | None, no_cost: bo
 
 
 @cloud_cmd.command("cost")
-@click.option("--mine", "mine", is_flag=True, required=True,
-              help="Count what this laptop launched (from the local ledger).")
+@click.option("--mine", "mine", is_flag=True, default=True,
+              help="Count what this laptop launched (from the local ledger). The default, and for now the only mode.")
 @click.option("--since", default="30d", show_default=True, metavar="Nd",
               help="Window, in days back from now.")
 @click.option("--by", "by", type=click.Choice(["lab", "event", "kind", "deployment"]),

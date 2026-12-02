@@ -173,6 +173,23 @@ ids) moves here once, so `tracking.for_plan` and `require_provider` stop doing i
 | 1. Placement registry (`rodeo/deployment/placement.py`) | done; full suite 3030 passed |
 | 2. Host job (`rodeo/deployment/hostjob.py`) | done; 34 golden host scripts byte for byte identical |
 | 3. Stores + lifecycle (`stores.py`, `lifecycle.py`) | done; full suite 3072 passed |
-| 4. Live gate on AWS | pending Andrés's go |
+| 4. Live gate on AWS | passed 2026-12-02, laptop and host both on this branch (see below) |
 
 Deferred, as planned: tracking injection in one place, lab delivery, GCP / `remote` / Instruqt internals, `rodeo instances`.
+
+### Live gate, 2026-12-02 (eu-north-1, rancher-test, laptop and host on this branch)
+
+| Path | Result |
+|---|---|
+| `rodeo up --target aws`, followed | exit 0, "Remote deploy finished", exit code read from the `AWS_UP_EXIT:` marker by `hostjob` |
+| `rodeo up --target aws --detach` | exit 0, one JSON object (`host`, `log`, `pid`, `start`, `state: started`) |
+| `rodeo status --cloud` | `running (pid ...)`, then `finished, exit 0`, parsed by `hostjob.parse_status` |
+| `rodeo destroy --cloud` (both) | instance, security group and key pair deleted through `lifecycle.release` + `SingleHostStore` |
+| `fleet provision` / `deploy` (1 host) | `student-01` written to `hosts[]` by `WorkshopStore`; tmux session started by `hostjob` |
+| `fleet status` | `phases_complete`, `fleet_up_exit 0` from the `RODEO_FLEET_UP:` marker |
+| `fleet deprovision` | instance, security group, key pair and local state removed |
+| Cleanup | `cloud ls --all-regions` empty, no rodeo alarms or volumes |
+
+Found on the way, not caused by this branch (same on main): `fleet deprovision` fails when the instance size comes
+from `lab.profile`. Fixed on main separately (#316).
+

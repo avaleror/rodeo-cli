@@ -286,28 +286,27 @@ WRITE_TOOLS: tuple[Tool, ...] = (
     Tool("rodeo_restart", "Restart one VM.", ("restart",),
          (_VM, Arg("hard", "flag", "Force-kill instead of ACPI shutdown.", "--hard")),
          mutating=True, lab_scoped=True),
-    Tool("rodeo_clean",
-         "Destroy the lab's VMs and artifacts. DESTRUCTIVE — 'all' resets the host.",
-         ("clean",),
-         (Arg("all", "flag", "Host reset: every rodeo VM, network and artifact.", "--all"),
-          Arg("secrets", "flag", "Also remove ~/.rodeo/secrets.yaml.", "--secrets"),
-          Arg("hard", "flag", "Skip the graceful stop.", "--hard")),
-         fixed=("--yes",), mutating=True, lab_scoped=True),
-    Tool("rodeo_destroy",
-         "Destroy the lab's cloud resources. DESTRUCTIVE.",
-         ("destroy",),
-         (Arg("cloud", "flag", "Destroy the cloud instance too.", "--cloud"),),
-         fixed=("--yes",), mutating=True, lab_scoped=True),
     Tool("rodeo_set_password", "Set the lab's UI passwords.", ("set-password",),
          (Arg("target", "option", "Which UI.", "--target",
               enum=("both", "harvester", "rancher")),),
          fixed=("--yes",), mutating=True, lab_scoped=True),
     Tool("rodeo_install_extensions", "Install the Rancher UI extensions the plan pins.",
          ("install-extensions",), fixed=("--yes",), mutating=True, lab_scoped=True),
-    Tool("rodeo_self_update", "Update rodeo-cli from upstream.", ("self-update",),
-         (Arg("branch", "option", "Branch to update from.", "--branch"),
-          Arg("force", "flag", "Discard local changes.", "--force")),
-         mutating=True),
+)
+
+#: Offered only with ``--allow-destroy`` (which implies ``--allow-write``).
+#: ``rodeo self-update`` is deliberately not an MCP tool at all.
+DESTROY_TOOLS: tuple[Tool, ...] = (
+    Tool("rodeo_clean",
+         "Destroy the lab's VMs and artifacts. DESTRUCTIVE.",
+         ("clean",),
+         (Arg("hard", "flag", "Skip the graceful stop.", "--hard"),),
+         fixed=("--yes",), mutating=True, lab_scoped=True),
+    Tool("rodeo_destroy",
+         "Destroy the lab's cloud resources, including the cloud instance. DESTRUCTIVE. "
+         "Only a cloud plan (aws or gcp) is destroyed; a remote plan is refused, "
+         "because that KVM host belongs to the operator.",
+         ("destroy",), fixed=("--cloud", "--yes"), mutating=True, lab_scoped=True),
 )
 
 
@@ -317,7 +316,7 @@ _PLUGIN_TOOLS: dict[str, Tool] = {}
 
 
 def builtin_names() -> frozenset[str]:
-    return frozenset(t.name for t in READ_TOOLS + WRITE_TOOLS)
+    return frozenset(t.name for t in READ_TOOLS + WRITE_TOOLS + DESTROY_TOOLS)
 
 
 def register_mcp_tool(tool: Tool, *, mutating: bool, lab_scoped: bool) -> None:
@@ -344,13 +343,16 @@ def register_mcp_tool(tool: Tool, *, mutating: bool, lab_scoped: bool) -> None:
     _PLUGIN_TOOLS[tool.name] = replace(tool, mutating=mutating, lab_scoped=lab_scoped)
 
 
-def tool_map(*, allow_write: bool) -> dict[str, Tool]:
-    """Offered tools by name: read-only always, lifecycle only with writes enabled.
+def tool_map(*, allow_write: bool = False, allow_destroy: bool = False) -> dict[str, Tool]:
+    """Offered tools by name: read-only always, lifecycle with writes enabled,
+    clean and destroy only with ``allow_destroy`` (which implies writes).
     Plugin tools follow the same rule and never replace a built-in."""
     from ..plugins import load_plugins
 
     load_plugins()
-    tools = list(READ_TOOLS) + (list(WRITE_TOOLS) if allow_write else [])
+    allow_write = allow_write or allow_destroy
+    tools = (list(READ_TOOLS) + (list(WRITE_TOOLS) if allow_write else [])
+             + (list(DESTROY_TOOLS) if allow_destroy else []))
     out = {t.name: t for t in tools}
     builtins = builtin_names()
     for name, tool in _PLUGIN_TOOLS.items():

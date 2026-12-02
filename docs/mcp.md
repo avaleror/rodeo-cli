@@ -15,11 +15,13 @@ operator types.
 rodeo mcp --list-tools                      # what would be offered
 rodeo mcp                                   # read-only server
 rodeo mcp --allow-write --lab-dir ~/rodeo-labs/harvester
+rodeo mcp --allow-destroy --lab-dir ~/rodeo-labs/harvester   # also clean and destroy
 ```
 
 | Option | What it does |
 |---|---|
-| `--allow-write` | Also offer the lifecycle tools. Off by default, so the server cannot deploy, clean or destroy anything. |
+| `--allow-write` | Also offer the lifecycle tools (deploy, start, stop, ...). Off by default, so the server cannot deploy anything. It does not offer `rodeo_clean` or `rodeo_destroy`. |
+| `--allow-destroy` | Also offer `rodeo_clean` and `rodeo_destroy`. Implies `--allow-write`. |
 | `--lab-dir DIR` | Default lab directory for lab-scoped tools. Without it, the detected lab dir is used, else the working directory. |
 | `--list-tools` | Print the offered tools and exit. |
 
@@ -68,7 +70,7 @@ Claude Code (`~/.claude.json` or project `.mcp.json`):
 }
 ```
 
-Drop `--allow-write` for an agent that should only observe a lab.
+Drop `--allow-write` for an agent that should only observe a lab. Use `--allow-destroy` only for an agent you trust to delete labs.
 
 ## Keep the agent on the MCP tools: `rodeo agent-setup`
 
@@ -142,11 +144,17 @@ Lifecycle (only with `--allow-write`):
 | `rodeo_init` | `rodeo init` |
 | `rodeo_new` | `rodeo new` |
 | `rodeo_start`, `rodeo_stop`, `rodeo_start_if_needed`, `rodeo_restart` | VM power |
-| `rodeo_clean` | `rodeo clean --yes` — destructive |
-| `rodeo_destroy` | `rodeo destroy --yes` — destructive |
 | `rodeo_set_password` | `rodeo set-password` |
 | `rodeo_install_extensions` | `rodeo install-extensions` |
-| `rodeo_self_update` | `rodeo self-update` |
+
+Destructive (only with `--allow-destroy`, which implies `--allow-write`):
+
+| Tool | rodeo command |
+|---|---|
+| `rodeo_clean` | `rodeo clean --yes`; `hard` skips the graceful stop. No `all` and no `secrets`: a host reset stays a terminal command. |
+| `rodeo_destroy` | `rodeo destroy --cloud --yes` |
+
+`rodeo self-update` is never an MCP tool.
 
 Every tool is non-interactive: no TUI, no tmux wrap, no prompts, no colour. A
 failing command comes back as a tool error carrying rodeo's exit code and the

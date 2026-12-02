@@ -165,3 +165,14 @@ ids) moves here once, so `tracking.for_plan` and `require_provider` stop doing i
 4. **Live gate** on AWS: `rodeo up --target aws` (follow and `--detach`), `status --cloud`,
    `destroy --cloud`; a 1-host fleet up/status/deprovision. Then GCP and `remote` move onto
    the same calls.
+
+## 6. Status (2026-12-02)
+
+| Stage | State |
+|---|---|
+| 1. Placement registry (`rodeo/deployment/placement.py`) | done; full suite 3030 passed |
+| 2. Host job (`rodeo/deployment/hostjob.py`) | done; 34 golden host scripts byte for byte identical |
+| 3. Stores + lifecycle (`stores.py`, `lifecycle.py`) | done; full suite 3072 passed |
+| 4. Live gate on AWS | pending Andrés's go |
+
+Deferred, as planned: tracking injection in one place, lab delivery, GCP / `remote` / Instruqt internals, `rodeo instances`.

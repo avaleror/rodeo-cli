@@ -16,6 +16,17 @@ from .inventory import (
 )
 
 
+def _provider_cfg(inventory: FleetInventory) -> dict[str, Any]:
+    """Provider config shared by provision and deprovision."""
+    cfg = require_provider(inventory)
+    if inventory.lab_profile and not cfg.get("lab_profile"):
+        # instance_tier resolves through the lab profile's catalog entry; without
+        # it the AWS provider falls back to harvester sizing (m8id.8xlarge for a
+        # rancher lab that needs m8id.4xlarge).
+        cfg = {**cfg, "lab_profile": inventory.lab_profile}
+    return cfg
+
+
 class _NoStore:
     """write_inventory=False: provision without recording."""
 
@@ -51,17 +62,12 @@ def fleet_provision(
     echo: Callable[[str], None] = lambda _m: None,
 ) -> list[ProvisionedHost]:
     """Ensure cloud hosts exist; optionally merge into workshop.yaml."""
-    provider_cfg = require_provider(inventory)
+    provider_cfg = _provider_cfg(inventory)
     identity = resolve_ssh_identity(workshop=inventory.name)
     ids = desired_host_ids(inventory, host_ids=host_ids)
     extra = provider_cfg.get("labels") or {}
     if extra and not isinstance(extra, dict):
         raise ConfigError("provider.labels must be a mapping")
-    if inventory.lab_profile and not provider_cfg.get("lab_profile"):
-        # instance_tier resolves through the lab profile's catalog entry; without
-        # it the AWS provider falls back to harvester sizing (m8id.8xlarge for a
-        # rancher lab that needs m8id.4xlarge).
-        provider_cfg = {**provider_cfg, "lab_profile": inventory.lab_profile}
     provider = get_provider(str(provider_cfg["type"]))
     dep = lifecycle.Deployment(
         name=inventory.name, host_ids=ids, ssh_user=inventory.ssh_user, identity_file=identity,
@@ -191,7 +197,7 @@ def fleet_deprovision(
     host_ids: list[str] | None = None,
 ) -> list[DeprovisionResult]:
     """Terminate ownership-tagged cloud instances for this workshop."""
-    provider_cfg = require_provider(inventory)
+    provider_cfg = _provider_cfg(inventory)
     ids = host_ids if host_ids is not None else desired_host_ids(inventory)
     dep = lifecycle.Deployment(
         name=inventory.name, host_ids=ids, ssh_user=inventory.ssh_user,

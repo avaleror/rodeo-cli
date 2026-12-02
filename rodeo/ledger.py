@@ -60,6 +60,8 @@ def usage(rows: list[dict[str, Any]], *, now: datetime,
     without one, to expires_at when that is past (the dead-man switch), else to now.
     `since` clips the start and drops instances that ended before it."""
     ended = {r.get("instance"): _when(r.get("at")) for r in rows if r.get("event") == "terminate"}
+    platform = {r.get("instance"): r.get("platform") for r in rows
+                if r.get("event") == "terminate" and r.get("platform")}
     out: list[dict[str, Any]] = []
     for r in rows:
         start = _when(r.get("at")) if r.get("event") == "launch" else None
@@ -73,5 +75,7 @@ def usage(rows: list[dict[str, Any]], *, now: datetime,
             if end <= since:
                 continue
             start = max(start, since)
+        if not r.get("platform"):
+            r = {**r, "platform": platform.get(r.get("instance"), "")}
         out.append({**r, "hours": max((end - start).total_seconds() / 3600, 0.0)})
     return out

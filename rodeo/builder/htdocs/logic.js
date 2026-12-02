@@ -1672,11 +1672,23 @@ const RB = (() => {
       .filter((i) => i.type === "kvm-host" && (!i.engine || i.engine === "rodeo")));
   }
 
-  // The deployment targets to offer. `remote` ships the lab to a KVM host over SSH, so it is
-  // offered only once a kvm-host credential exists — except on a rodeo already set to it,
-  // which must stay visible and editable.
-  function targetChoices(targets, current, vault) {
-    return (targets || []).filter((v) => v !== "remote" || current === "remote" || kvmHostItems(vault).length);
+  // Whether `target` is held back: `remote` until a kvm-host credential exists, a target the server
+  // reports not ready (`ready[target] === false`) otherwise. The rodeo's own target is never held back.
+  function heldBack(target, current, vault, ready) {
+    if (target === current) return false;
+    return target === "remote" ? !kvmHostItems(vault).length : !!ready && ready[target] === false;
+  }
+
+  // The deployment targets to offer: those this host can use. `remote` ships the lab to a KVM host
+  // over SSH, so it needs a kvm-host credential. A target the server says nothing about (baremetal,
+  // plugins) stays, and so does the rodeo's current one, which must stay visible and editable.
+  function targetChoices(targets, current, vault, ready) {
+    return (targets || []).filter((v) => !heldBack(v, current, vault, ready));
+  }
+
+  // The targets targetChoices held back, for the "Add credentials" link.
+  function targetsNeedingCredentials(targets, current, vault, ready) {
+    return (targets || []).filter((v) => heldBack(v, current, vault, ready));
   }
 
   // Deploy log history kept in the page: at most DEPLOY_LOG_LINES lines, oldest dropped.
@@ -1695,7 +1707,7 @@ const RB = (() => {
   }
 
   return {
-    DEPLOY_LOG_LINES, deployLog, kvmHostItems, targetChoices,
+    DEPLOY_LOG_LINES, deployLog, kvmHostItems, targetChoices, targetsNeedingCredentials,
     MISSING_ADDON, SOURCE_LANGUAGE, LANGUAGE_TAG, availableLanguages, newLanguageError, slugify, uniqueId, parseSpans, parseAttrs, kind, needsId, openTag, inner,
     withKind, wrapTarget, nextId, wrap, retag, unwrap, idsIn, validate, warningsByChapter, engineNeeds, variantsIn, storyCounts, mainStory, renameStories, storyIndex,
     setTopKey, setStoredLab, dropTopBlock, storyBlock, planFromBase, planLabinabox, chapterFile, chaptersYaml,

@@ -105,6 +105,25 @@ def _bases(engine: str, default: str) -> list[dict[str, Any]]:
     return sorted(out, key=lambda b: b["profile"] != default)
 
 
+def target_ready() -> dict[str, bool]:
+    """Which cloud deployment targets this host holds credentials for. Local lookups only:
+    no STS call, no token refresh, since the page asks on every load."""
+    try:
+        import boto3
+
+        aws = boto3.Session().get_credentials() is not None
+    except Exception:
+        aws = False
+    try:
+        import google.auth
+
+        google.auth.default()
+        gcp = True
+    except Exception:
+        gcp = False
+    return {"aws": aws, "gcp": gcp, "instruqt": shutil.which("instruqt") is not None}
+
+
 def engines() -> dict[str, Any]:
     """Every rodeo type the builder offers (:attr:`.RodeoProfile.builder`), with its base
     plan text (what a new rodeo starts from) and ``bases``, every bundled profile of that
@@ -132,7 +151,7 @@ def engines() -> dict[str, Any]:
         out.append(entry)
     capabilities = sorted({c for e in out for c in e["provides"]})
     return {"engines": out, "capabilities": capabilities, "targets": known_targets(),
-            "content_formats": list(FORMATS)}
+            "target_ready": target_ready(), "content_formats": list(FORMATS)}
 
 
 def _front_matter_title(front: str) -> str:

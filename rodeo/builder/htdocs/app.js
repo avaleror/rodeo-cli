@@ -50,7 +50,7 @@ function fill(node, ...children) {
 }
 
 const state = {
-  engines: [], capabilities: [], targets: [], contentFormats: [], workshops: [], server: null,
+  engines: [], capabilities: [], targets: [], targetReady: null, contentFormats: [], workshops: [], server: null,
   liab: { builder_url: "", error: "", addons: [], infrastructure: [], kclusters: [], imports: [], examples: [] },
   engine: "rancher", base: null, planEdited: null, mode: "create", importProfile: "", labAddons: [], labJson: null, labJsonFrom: "", labsAll: false, labSecrets: [], labWarnings: [],
   chapters: [], custom: [], name: "my-rodeo", title: "My rodeo", lang: "en", target: "baremetal",
@@ -360,7 +360,7 @@ const TARGET_LABELS = { baremetal: "This host (localhost)", instruqt: "Instruqt"
   gcp: "GCP (Compute Engine)", remote: "A KVM host of mine (SSH)" };
 
 function offeredTargets() {
-  return window.RB_STATIC ? state.targets : RB.targetChoices(state.targets, state.target, state.vault);
+  return window.RB_STATIC ? state.targets : RB.targetChoices(state.targets, state.target, state.vault, state.targetReady);
 }
 
 // The Deployment target and Instructions format choices: what the server lists (the registered
@@ -370,6 +370,9 @@ function fillChoices() {
     .map((v) => el("option", { value: v, text: label(v) }));
   $("#target").replaceChildren(...opts(offeredTargets(), state.target, (v) => TARGET_LABELS[v] || v));
   $("#target").value = state.target;
+  const held = window.RB_STATIC ? [] : RB.targetsNeedingCredentials(state.targets, state.target, state.vault, state.targetReady);
+  $("#targetCreds").hidden = !held.length;
+  $("#targetCreds").title = held.length ? "Not offered until credentials are added: " + held.map((v) => TARGET_LABELS[v] || v).join(", ") : "";
   $("#contentFormat").replaceChildren(...opts(state.contentFormats, state.contentFormat, (v) => FORMAT_LABELS[v] || v));
   $("#contentFormat").value = state.contentFormat;
 }
@@ -3131,6 +3134,7 @@ async function init() {
     state.engines = engines.engines;
     state.capabilities = engines.capabilities;
     state.targets = engines.targets;
+    state.targetReady = engines.target_ready || null;
     state.contentFormats = engines.content_formats;
     state.workshops = workshops.workshops;
     state.liab = { ...state.liab, ...liab };

@@ -106,19 +106,25 @@ def _bases(engine: str, default: str) -> list[dict[str, Any]]:
 
 
 def target_ready() -> dict[str, bool]:
-    """Which cloud deployment targets this host holds credentials for. Local lookups only:
-    no STS call, no token refresh, since the page asks on every load."""
+    """Which cloud deployment targets this host holds credentials for. Local files and
+    environment only: no STS call, no token refresh, no metadata-service probe, since the
+    page asks on every load."""
+    # shortcut: a builder relying only on a VM instance role is not offered AWS or GCP.
     try:
-        import boto3
+        from botocore.credentials import create_credential_resolver
+        from botocore.session import Session
 
-        aws = boto3.Session().get_credentials() is not None
+        resolver = create_credential_resolver(Session())
+        resolver.remove("iam-role")
+        resolver.remove("container-role")
+        aws = resolver.load_credentials() is not None
     except Exception:
         aws = False
     try:
-        import google.auth
+        from google.auth._cloud_sdk import get_application_default_credentials_path
 
-        google.auth.default()
-        gcp = True
+        key = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+        gcp = os.path.isfile(key) if key else os.path.isfile(get_application_default_credentials_path())
     except Exception:
         gcp = False
     return {"aws": aws, "gcp": gcp, "instruqt": shutil.which("instruqt") is not None}

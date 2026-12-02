@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.41.0](https://github.com/avaleror/rodeo-cli/compare/v0.40.1...v0.41.0) (2026-12-02)
+
+
+### Features
+
+* **cloud:** estimate cost per deployment in rodeo cloud ls ([#175](https://github.com/avaleror/rodeo-cli/issues/175)) ([#308](https://github.com/avaleror/rodeo-cli/issues/308)) ([0a463d0](https://github.com/avaleror/rodeo-cli/commit/0a463d01ff017d2c7ed2c5da5aa4bc5091df4ee8))
+* **cloud:** local cost ledger of launched and terminated instances ([#175](https://github.com/avaleror/rodeo-cli/issues/175)) ([#311](https://github.com/avaleror/rodeo-cli/issues/311)) ([fb8619d](https://github.com/avaleror/rodeo-cli/commit/fb8619da28fd774d3070e49a01a7dacb30797cd6))
+* **cloud:** rodeo cloud cost --mine from the local ledger ([#175](https://github.com/avaleror/rodeo-cli/issues/175)) ([#312](https://github.com/avaleror/rodeo-cli/issues/312)) ([35aaf50](https://github.com/avaleror/rodeo-cli/commit/35aaf5039f771be6f906e413959a9d6c82b589d3))
+* **cloud:** tracking block for kind, event and cost center tags ([#175](https://github.com/avaleror/rodeo-cli/issues/175)) ([#310](https://github.com/avaleror/rodeo-cli/issues/310)) ([064771b](https://github.com/avaleror/rodeo-cli/commit/064771bc64da6f7d25853de492b87123ba6c248d))
+
 ## [0.40.1](https://github.com/avaleror/rodeo-cli/compare/v0.40.0...v0.40.1) (2026-12-01)
 
 

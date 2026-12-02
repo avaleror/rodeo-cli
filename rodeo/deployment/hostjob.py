@@ -1,7 +1,8 @@
 """The shell ``rodeo up`` and ``rodeo fleet`` send to a host to start ``rodeo up`` in the
 background, and the shell that reads its state (design: docs/design/unify-up-fleet.md 3.3).
 
-Two run styles share the log directory and the exit file, and differ only here:
+Two run styles. Both write under ~/.rodeo/logs; the strings differ because each must stay
+byte for byte what that path sends today:
 
 * ``pidfile`` (``rodeo up``): background job plus ``<base>-up.pid``; already running is exit 75
   with ``AWS_UP_RUNNING``; state is read through ``AWS_UP_*`` markers.
@@ -17,9 +18,6 @@ import shlex
 from typing import Any
 
 # --- shared -----------------------------------------------------------------------------
-
-LOG_DIR = '"$HOME/.rodeo/logs"'
-
 
 def log_base(name: str) -> str:
     """The file-name stem for a run's log, pid and exit files: ``<stem>-up.log`` and friends.

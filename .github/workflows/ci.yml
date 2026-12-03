@@ -37,6 +37,30 @@ jobs:
       - name: Test
         run: pytest tests/ -v
 
+  test-sles:
+    # The same suite on SUSE Linux Enterprise: SLE BCI Python images on GitHub's runners.
+    # Additive: the Ubuntu job above stays the reference. Real deploys (KVM, nested VMs)
+    # are tested before each release by scripts/smoke-aws.sh, not here.
+    name: test (SLE BCI ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    container: registry.suse.com/bci/python:${{ matrix.python-version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - name: Tools the checkout and the tests use
+        run: zypper --non-interactive install --no-recommends git-core openssh-clients tar gzip shadow util-linux gawk
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The container runs as root; GitHub's Ubuntu runner does not. File-permission tests
+      # (0600 secrets, unreadable files) only mean something as an unprivileged user.
+      - name: Unprivileged user
+        run: useradd --create-home --user-group ci && chown -R ci:ci "$GITHUB_WORKSPACE"
+      - name: Install
+        run: su ci -c 'python3 -m venv ~/venv && ~/venv/bin/pip install -q -e ".[dev]"'
+      - name: Test
+        run: su ci -c '~/venv/bin/pytest tests/ -q --ignore=tests/test_builder_e2e.py --ignore=tests/test_builder_settings_e2e.py'
+
   builder-e2e:
     runs-on: ubuntu-latest
     steps:

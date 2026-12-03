@@ -82,7 +82,8 @@ def test_read_only_server_hides_lifecycle_tools():
 def test_allow_write_offers_lifecycle_tools():
     names = {t["name"] for t in RodeoMCPServer(allow_write=True)
              .handle(_req("tools/list"))["result"]["tools"]}
-    assert {"rodeo_up", "rodeo_deploy", "rodeo_clean", "rodeo_destroy"} <= names
+    assert {"rodeo_up", "rodeo_deploy"} <= names
+    assert not names & {"rodeo_clean", "rodeo_destroy", "rodeo_self_update"}
 
 
 def test_calling_a_hidden_tool_is_a_tool_error_not_a_crash():
@@ -100,7 +101,8 @@ def test_every_tool_descriptor_has_an_object_schema():
 
 
 def test_tool_names_are_unique():
-    names = [t.name for t in mcp_tools.READ_TOOLS + mcp_tools.WRITE_TOOLS]
+    names = [t.name for t in mcp_tools.READ_TOOLS + mcp_tools.WRITE_TOOLS
+             + mcp_tools.DESTROY_TOOLS]
     assert len(names) == len(set(names))
 
 
@@ -119,7 +121,7 @@ def test_missing_required_argument_is_reported():
      ["logs", "eib", "--lines", "20", "--no-follow"]),
     ("rodeo_deploy", {"from_phase": "labinabox", "force": True},
      ["deploy", "--from", "labinabox", "--force", "--no-tui"]),
-    ("rodeo_clean", {"all": True}, ["clean", "--all", "--yes"]),
+    ("rodeo_clean", {"hard": True}, ["clean", "--hard", "--yes"]),
     ("rodeo_up", {"profile": "harvester"},
      ["up", "--profile", "harvester", "--yes", "--no-tmux"]),
     ("rodeo_plan", {"param": ["a=1", "b=2"]},
@@ -130,7 +132,7 @@ def test_missing_required_argument_is_reported():
     ("rodeo_help", {"command": "deploy"}, ["deploy", "--help"]),
 ])
 def test_argv_building(name, params, expected):
-    assert mcp_tools.tool_map(allow_write=True)[name].argv(params) == expected
+    assert mcp_tools.tool_map(allow_destroy=True)[name].argv(params) == expected
 
 
 def test_lab_dir_is_not_passed_to_the_command_line():

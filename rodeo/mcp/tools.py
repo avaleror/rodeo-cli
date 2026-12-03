@@ -137,12 +137,12 @@ def _engines(_params: dict) -> str:
     return json.dumps(rows, indent=2)
 
 
-def _aws_detach(params: dict, cwd: Path | None) -> list[str]:
-    """``--detach`` when rodeo up will deploy to AWS from this machine.
+def _detach(params: dict, cwd: Path | None) -> list[str]:
+    """``--detach`` when rodeo up only drives the deploy from this machine.
 
-    The target is the ``target`` parameter, else the plan's
-    deployment_target (read as plain YAML, nothing resolved), as rodeo up
-    itself decides. On an EC2 host rodeo up deploys locally: no detach.
+    The target is the ``target`` parameter, else the plan's deployment_target
+    (read as plain YAML, nothing resolved), as rodeo up itself decides. aws and
+    gcp detach unless this is that cloud's own host; remote always detaches.
     """
     target = params.get("target")
     if not target:
@@ -154,11 +154,14 @@ def _aws_detach(params: dict, cwd: Path | None) -> list[str]:
             target = plan.get("deployment_target") if isinstance(plan, dict) else None
         except (OSError, ValueError):
             target = None
-    if str(target or "").strip().lower() != "aws":
+    target = str(target or "").strip().lower()
+    if target == "remote":
+        return ["--detach"]
+    if target not in ("aws", "gcp"):
         return []
-    from ..providers.remote_up import on_ec2
+    from ..providers import remote_up
 
-    return [] if on_ec2() else ["--detach"]
+    return [] if remote_up.on_cloud_host(target) else ["--detach"]
 
 
 # --- Parameters reused by several tools ------------------------------------
@@ -192,11 +195,11 @@ READ_TOOLS: tuple[Tool, ...] = (
          ("plan",), (_OUTPUT, _PARAM), lab_scoped=True),
     Tool("rodeo_status",
          "VM states and cluster reachability for the lab. With cloud=true: the state "
-         "of the last AWS rodeo up on the lab's EC2 host (running, exited and its "
-         "code, gone, none) and the tail of its log.",
+         "of the last detached rodeo up (aws, gcp or remote) on the lab's host "
+         "(running, exited and its code, gone, none) and the tail of its log.",
          ("status",),
          (_OUTPUT, _PARAM,
-          Arg("cloud", "flag", "Report the AWS host's rodeo up instead.", "--cloud", type="boolean"),
+          Arg("cloud", "flag", "Report the detached rodeo up on the cloud or remote host instead.", "--cloud", type="boolean"),
           Arg("lines", "option", "With cloud: log lines (at most 500).", "--lines", type="integer")),
          lab_scoped=True),
     Tool("rodeo_list", "List rodeo VMs known to libvirt on this host.", ("list",),
@@ -231,22 +234,23 @@ READ_TOOLS: tuple[Tool, ...] = (
 WRITE_TOOLS: tuple[Tool, ...] = (
     Tool("rodeo_up",
          "Front door: set up the lab directory, secrets and deploy it. Works for "
-         "native and external (lab-in-a-box) engines. Target aws (the target "
-         "parameter or the plan's deployment_target): provisions the EC2 host, starts "
-         "rodeo up there and returns JSON {state, pid, start, log, host} without "
-         "waiting; follow it with rodeo_status cloud=true. An error with "
-         "state already_running means a deploy is running there. Any other target "
-         "deploys on this machine and blocks until it ends (no detach for local "
-         "deploys yet).",
+         "native and external (lab-in-a-box) engines. Targets aws, gcp and "
+         "remote (the target parameter or the plan's deployment_target) start the "
+         "deploy on the cloud or KVM host and return JSON {state, pid, start, log, "
+         "host} without waiting; follow it with rodeo_status cloud=true. An error "
+         "with state already_running means a deploy is running there. Targets "
+         "baremetal and instruqt, or none known, deploy on this machine and block "
+         "until it ends.",
          ("up",),
          (Arg("profile", "option", "Profile to deploy.", "--profile"),
           Arg("name", "option", "Lab name.", "--name"),
           Arg("dir", "option", "Lab directory to create or use.", "--dir", path="path"),
-          Arg("target", "option", "Where the lab runs: baremetal, instruqt or aws.",
+          Arg("target", "option", "Where the lab runs: baremetal, instruqt, aws, gcp, remote, "
+              "or a plugin's target.",
               "--target"),
           Arg("no_deploy", "flag", "Seed the lab and stop before deploying.", "--no-deploy")),
          fixed=("--yes", "--no-tmux"), mutating=True, lab_scoped=True,
-         argv_extra=_aws_detach),
+         argv_extra=_detach),
     Tool("rodeo_deploy",
          "Run the phase pipeline for the lab in place (no TUI).",
          ("deploy",),
@@ -286,28 +290,27 @@ WRITE_TOOLS: tuple[Tool, ...] = (
     Tool("rodeo_restart", "Restart one VM.", ("restart",),
          (_VM, Arg("hard", "flag", "Force-kill instead of ACPI shutdown.", "--hard")),
          mutating=True, lab_scoped=True),
-    Tool("rodeo_clean",
-         "Destroy the lab's VMs and artifacts. DESTRUCTIVE — 'all' resets the host.",
-         ("clean",),
-         (Arg("all", "flag", "Host reset: every rodeo VM, network and artifact.", "--all"),
-          Arg("secrets", "flag", "Also remove ~/.rodeo/secrets.yaml.", "--secrets"),
-          Arg("hard", "flag", "Skip the graceful stop.", "--hard")),
-         fixed=("--yes",), mutating=True, lab_scoped=True),
-    Tool("rodeo_destroy",
-         "Destroy the lab's cloud resources. DESTRUCTIVE.",
-         ("destroy",),
-         (Arg("cloud", "flag", "Destroy the cloud instance too.", "--cloud"),),
-         fixed=("--yes",), mutating=True, lab_scoped=True),
     Tool("rodeo_set_password", "Set the lab's UI passwords.", ("set-password",),
          (Arg("target", "option", "Which UI.", "--target",
               enum=("both", "harvester", "rancher")),),
          fixed=("--yes",), mutating=True, lab_scoped=True),
     Tool("rodeo_install_extensions", "Install the Rancher UI extensions the plan pins.",
          ("install-extensions",), fixed=("--yes",), mutating=True, lab_scoped=True),
-    Tool("rodeo_self_update", "Update rodeo-cli from upstream.", ("self-update",),
-         (Arg("branch", "option", "Branch to update from.", "--branch"),
-          Arg("force", "flag", "Discard local changes.", "--force")),
-         mutating=True),
+)
+
+#: Offered only with ``--allow-destroy`` (which implies ``--allow-write``).
+#: ``rodeo self-update`` is deliberately not an MCP tool at all.
+DESTROY_TOOLS: tuple[Tool, ...] = (
+    Tool("rodeo_clean",
+         "Destroy the lab's VMs and artifacts. DESTRUCTIVE.",
+         ("clean",),
+         (Arg("hard", "flag", "Skip the graceful stop.", "--hard"),),
+         fixed=("--yes",), mutating=True, lab_scoped=True),
+    Tool("rodeo_destroy",
+         "Destroy the lab's cloud resources, including the cloud instance. DESTRUCTIVE. "
+         "Only a cloud plan (aws or gcp) is destroyed; a remote plan is refused, "
+         "because that KVM host belongs to the operator.",
+         ("destroy",), fixed=("--cloud", "--yes"), mutating=True, lab_scoped=True),
 )
 
 
@@ -317,7 +320,7 @@ _PLUGIN_TOOLS: dict[str, Tool] = {}
 
 
 def builtin_names() -> frozenset[str]:
-    return frozenset(t.name for t in READ_TOOLS + WRITE_TOOLS)
+    return frozenset(t.name for t in READ_TOOLS + WRITE_TOOLS + DESTROY_TOOLS)
 
 
 def register_mcp_tool(tool: Tool, *, mutating: bool, lab_scoped: bool) -> None:
@@ -344,13 +347,16 @@ def register_mcp_tool(tool: Tool, *, mutating: bool, lab_scoped: bool) -> None:
     _PLUGIN_TOOLS[tool.name] = replace(tool, mutating=mutating, lab_scoped=lab_scoped)
 
 
-def tool_map(*, allow_write: bool) -> dict[str, Tool]:
-    """Offered tools by name: read-only always, lifecycle only with writes enabled.
+def tool_map(*, allow_write: bool = False, allow_destroy: bool = False) -> dict[str, Tool]:
+    """Offered tools by name: read-only always, lifecycle with writes enabled,
+    clean and destroy only with ``allow_destroy`` (which implies writes).
     Plugin tools follow the same rule and never replace a built-in."""
     from ..plugins import load_plugins
 
     load_plugins()
-    tools = list(READ_TOOLS) + (list(WRITE_TOOLS) if allow_write else [])
+    allow_write = allow_write or allow_destroy
+    tools = (list(READ_TOOLS) + (list(WRITE_TOOLS) if allow_write else [])
+             + (list(DESTROY_TOOLS) if allow_destroy else []))
     out = {t.name: t for t in tools}
     builtins = builtin_names()
     for name, tool in _PLUGIN_TOOLS.items():

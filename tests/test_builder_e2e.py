@@ -1699,8 +1699,34 @@ def test_exposed_live_server_does_not_deploy(page):
     assert page.locator("#deployBtn").get_attribute("aria-disabled") == "true"
 
 
+@pytest.fixture()
+def targets_ready(monkeypatch):
+    """Every cloud target counts as ready, whatever credentials the test host has (#203)."""
+    from rodeo.builder import discovery
+
+    monkeypatch.setattr(discovery, "target_ready", lambda: {"aws": True, "gcp": True, "instruqt": True})
+
+
+@pytest.fixture()
+def targets_not_ready(monkeypatch):
+    from rodeo.builder import discovery
+
+    monkeypatch.setattr(discovery, "target_ready", lambda: {"aws": False, "gcp": False, "instruqt": False})
+
+
+@pytest.mark.parametrize("page", ["live"], indirect=True)
+def test_targets_without_credentials_are_held_back_with_a_link(targets_not_ready, page):
+    """#203: a live builder offers only the targets it can use and links to Settings for the rest."""
+    values = page.locator("#target").evaluate("el => [...el.options].map(o => o.value)")
+    assert values == ["baremetal"]
+    hint = page.locator("#targetCreds")
+    sync_api.expect(hint).to_be_visible()
+    assert hint.locator("a").get_attribute("href") == "/rodeo-builder/settings/"
+    assert "AWS (EC2)" in (hint.get_attribute("title") or "")
+
+
 @pytest.mark.parametrize("page", ["site", "live"], indirect=True)
-def test_targets_and_formats_are_the_registered_ones(page):
+def test_targets_and_formats_are_the_registered_ones(targets_ready, page):
     """The values are the registered targets; the page labels them for what they are.
 
     `remote` deploys to a KVM host from a stored credential, so a live builder offers it

@@ -105,6 +105,31 @@ def _bases(engine: str, default: str) -> list[dict[str, Any]]:
     return sorted(out, key=lambda b: b["profile"] != default)
 
 
+def target_ready() -> dict[str, bool]:
+    """Which cloud deployment targets this host holds credentials for. Local files and
+    environment only: no STS call, no token refresh, no metadata-service probe, since the
+    page asks on every load."""
+    # shortcut: a builder relying only on a VM instance role is not offered AWS or GCP.
+    try:
+        from botocore.credentials import create_credential_resolver
+        from botocore.session import Session
+
+        resolver = create_credential_resolver(Session())
+        resolver.remove("iam-role")
+        resolver.remove("container-role")
+        aws = resolver.load_credentials() is not None
+    except Exception:
+        aws = False
+    try:
+        from google.auth._cloud_sdk import get_application_default_credentials_path
+
+        key = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+        gcp = os.path.isfile(key) if key else os.path.isfile(get_application_default_credentials_path())
+    except Exception:
+        gcp = False
+    return {"aws": aws, "gcp": gcp, "instruqt": shutil.which("instruqt") is not None}
+
+
 def engines() -> dict[str, Any]:
     """Every rodeo type the builder offers (:attr:`.RodeoProfile.builder`), with its base
     plan text (what a new rodeo starts from) and ``bases``, every bundled profile of that
@@ -132,7 +157,7 @@ def engines() -> dict[str, Any]:
         out.append(entry)
     capabilities = sorted({c for e in out for c in e["provides"]})
     return {"engines": out, "capabilities": capabilities, "targets": known_targets(),
-            "content_formats": list(FORMATS)}
+            "target_ready": target_ready(), "content_formats": list(FORMATS)}
 
 
 def _front_matter_title(front: str) -> str:

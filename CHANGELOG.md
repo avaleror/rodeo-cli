@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.1](https://github.com/avaleror/rodeo-cli/compare/v0.42.0...v0.42.1) (2026-12-03)
+
+
+### Refactoring
+
+* **deployment:** one deployment path for rodeo up and rodeo fleet ([#205](https://github.com/avaleror/rodeo-cli/issues/205)) ([#318](https://github.com/avaleror/rodeo-cli/issues/318)) ([7228126](https://github.com/avaleror/rodeo-cli/commit/7228126ce6538d033e1cf18cd758f47f7fdbb80c))
+
 ## [0.42.0](https://github.com/avaleror/rodeo-cli/compare/v0.41.1...v0.42.0) (2026-12-02)
 
 

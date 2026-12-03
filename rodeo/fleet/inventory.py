@@ -9,10 +9,10 @@ from typing import Any
 import yaml
 
 from ..config import ConfigError
+from ..deployment.placement import local_placements, placement_for
 from ..install_source import DEFAULT_INSTALL_URL, resolve_install_source
 from ..tracking import parse as parse_tracking
 
-_VALID_TARGETS = frozenset({"baremetal", "instruqt"})
 # Who may reach the lab UI ports on a rodeo-managed AWS security group.
 # operator: this machine's /32 only (default). open: also 0.0.0.0/0, applied
 # only by `rodeo fleet open-access` after every lab is up with strong passwords.
@@ -375,10 +375,9 @@ def load_inventory(path: str | Path) -> FleetInventory:
 
         lab_profile_s = canonical_profile(lab_profile_s)
     lab_target = str(lab.get("target") or "baremetal").strip().lower()
-    if lab_target not in _VALID_TARGETS:
-        raise ConfigError(
-            f"lab.target must be one of {sorted(_VALID_TARGETS)}, got: {lab_target}"
-        )
+    placed = placement_for(lab_target)
+    if placed is None or placed.acquire != "local":
+        raise ConfigError(f"lab.target must be one of {local_placements()}, got: {lab_target}")
 
     concurrency = int(lab.get("concurrency") or 4)
     if concurrency < 1 or concurrency > 64:

@@ -6,6 +6,7 @@ import shlex
 from dataclasses import dataclass
 from typing import Any
 
+from ..deployment import hostjob
 from .fanout import fanout
 from .inventory import FleetHost, FleetInventory
 from .ssh_exec import run_remote
@@ -24,11 +25,10 @@ def status_command(lab_dir: str) -> str:
     The JSON report, then one marker line with the fleet deploy's exit code
     (empty while it runs or for deploys from before the exit file existed)
     and whether its tmux session is still alive. Parse with ``parse_status``."""
+    marker_q = hostjob.fleet_status_marker()
     return (
         f"cd {shlex.quote(lab_dir)} && rodeo status --output json && "
-        f"printf '\\n{_MARK}%s:%s\\n' "
-        f"\"$(cat \"$HOME/.rodeo/logs/fleet-up.exit\" 2>/dev/null)\" "
-        f"\"$(tmux ls 2>/dev/null | grep -c '^rodeo-fleet-')\""
+        f"{marker_q}"
     )
 
 
@@ -85,7 +85,7 @@ def _status_one(inventory: FleetInventory, host: FleetHost, timeout: float) -> H
     return HostStatusResult(id=host.id, ok=True, error=None, report=report)
 
 
-_MARK = "RODEO_FLEET_UP:"
+_MARK = hostjob.FLEET_MARK
 
 
 def failed_up_exit(report: dict[str, Any] | None) -> int | None:
@@ -98,15 +98,7 @@ def failed_up_exit(report: dict[str, Any] | None) -> int | None:
     return code if isinstance(code, int) and code != 0 else None
 
 
-def _split_marker(stdout: str) -> tuple[str, int | None, bool | None]:
-    """JSON body, deploy exit code (None if unknown), deploy session alive."""
-    head, sep, tail = stdout.rpartition(_MARK)
-    if not sep:
-        return stdout, None, None
-    code, _, sessions = tail.strip().partition(":")
-    up_exit = int(code) if code.strip().isdigit() else None
-    running = int(sessions) > 0 if sessions.strip().isdigit() else None
-    return head, up_exit, running
+_split_marker = hostjob.split_marker
 
 
 def fleet_status(

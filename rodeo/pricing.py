@@ -16,10 +16,17 @@ _TTL = timedelta(days=7)
 _WHOLE_HOURS = frozenset({"SUSE Linux"})
 
 
-def billed_hours(seconds: float, platform: str | None) -> float:
-    """Hours AWS charges for *seconds* of running: every started hour for SUSE Linux."""
-    hours = max(seconds, 0.0) / 3600
-    return float(math.ceil(hours)) if platform in _WHOLE_HOURS else hours
+def billed_hours(seconds: float, platform: str | None, *, before: float = 0.0) -> float:
+    """Hours AWS charges for *seconds* of running, *before* seconds after launch.
+
+    SUSE Linux: every hour that starts in those seconds, the first one even at 0 s
+    (an hour started before them was counted in an earlier window). Others: per second.
+    """
+    seconds, before = max(seconds, 0.0), max(before, 0.0)
+    if platform not in _WHOLE_HOURS:
+        return seconds / 3600
+    started = max(math.ceil((before + seconds) / 3600), 1)
+    return float(started - math.ceil(before / 3600))
 
 
 def aws_hourly(region: str, instance_type: str, platform: str, *, client: Any = None,

@@ -172,3 +172,17 @@ def test_estimate_charges_suse_linux_for_the_started_hour():
                 {"type": "a", "platform": "Linux/UNIX", "state": "running", "launched": NOW - timedelta(minutes=30)}]
     _, so_far = pricing.estimate(machines, "eu-north-1", now=NOW, hourly=lambda r, t, p: 2.0)
     assert so_far == 2.0 + 1.0
+
+
+def test_billed_hours_rounding():
+    assert pricing.billed_hours(0, "SUSE Linux") == 1.0
+    assert pricing.billed_hours(3600, "SUSE Linux") == 1.0
+    assert pricing.billed_hours(3601, "SUSE Linux") == 2.0
+    assert pricing.billed_hours(1800, "SUSE Linux", before=1800) == 0.0   # that hour started earlier
+    assert pricing.billed_hours(1800, "Linux/UNIX") == 0.5
+    assert pricing.billed_hours(0, "Linux/UNIX") == 0.0
+
+
+def test_estimate_charges_a_just_launched_suse_instance_one_hour():
+    machines = [{"type": "a", "platform": "SUSE Linux", "state": "running", "launched": NOW}]
+    assert pricing.estimate(machines, "eu-north-1", now=NOW, hourly=lambda r, t, p: 2.0) == (2.0, 2.0)

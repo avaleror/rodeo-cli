@@ -23,6 +23,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from .. import catalog, labimport
 from ..labseed import PROFILE_EXAMPLE, canonical_profile, scaffold_profile
@@ -69,7 +70,7 @@ def new_cmd(name: str, from_base: str | None, from_zip: Path | None, from_lab: P
 
             trust_lab(dest)  # a bundled base, written by rodeo itself
     except (FileExistsError, FileNotFoundError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     origin = f"from '{from_zip.name}'" + (f" on '{from_base}'" if from_base else "") if from_zip else f"from '{from_base}'"
@@ -92,7 +93,7 @@ def _new_from_lab(name: str, path: Path, from_base: str | None, from_zip: Path |
         files, imported = labimport.profile_files(name, labimport.read_lab(path))
         dest = install_profile(name, files, force=force)
     except (FileExistsError, ValueError, OSError) as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     console.print(f"\n[bold green]Created profile '{name}'[/bold green] (lab-in-a-box lab from '{path.name}') at:")

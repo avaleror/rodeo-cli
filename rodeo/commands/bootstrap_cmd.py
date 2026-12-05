@@ -34,6 +34,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 console = Console()
 
@@ -109,7 +110,7 @@ def bootstrap_cmd(lab_dir: str, force: bool) -> None:
     try:
         subprocess.check_call(init_args)
     except subprocess.CalledProcessError as e:
-        console.print(f"[red]Init failed: {e}[/red]")
+        console.print(f"[red]Init failed: {escape(str(e))}[/red]")
         raise SystemExit(1)
 
     # The init step always emits rodeo-secrets.env next to the plan.

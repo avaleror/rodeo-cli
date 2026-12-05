@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from ..engine.libvirt import LibvirtDriver
 
@@ -23,7 +24,7 @@ def list_cmd(uri: str) -> None:
         with LibvirtDriver(uri) as lv:
             owned = lv.ownership_map()
     except RuntimeError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     if not owned:
         console.print("No plan-owned VMs on this host.")

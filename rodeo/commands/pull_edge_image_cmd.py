@@ -23,6 +23,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from ..config import load_config
 from ..privilege import ensure_root, is_root
@@ -163,7 +164,7 @@ def _local_iso(
         try:
             _redefine_with_iso(name, str(local_path), blank, disk_gb, uri)
         except subprocess.CalledProcessError as exc:
-            console.print(f"[red]✗  Failed to redefine {name}: {exc}[/red]")
+            console.print(f"[red]✗  Failed to redefine {name}: {escape(str(exc))}[/red]")
             raise SystemExit(1)
         console.print(f"  [dim]{name} redefined with ISO as CDROM (boot-order-1)[/dim]")
 
@@ -306,7 +307,7 @@ def pull_edge_image_cmd(
                 check=True,
             )
         except subprocess.CalledProcessError as exc:
-            console.print(f"[red]✗  scp failed: {exc}[/red]")
+            console.print(f"[red]✗  scp failed: {escape(str(exc))}[/red]")
             raise SystemExit(1)
         _local_iso(local_iso_path, image_dir, edge_names, cfg, yes)
         return
@@ -328,7 +329,7 @@ def pull_edge_image_cmd(
             check=True,
         )
     except subprocess.CalledProcessError as exc:
-        console.print(f"[red]✗  scp failed: {exc}[/red]")
+        console.print(f"[red]✗  scp failed: {escape(str(exc))}[/red]")
         tmp_raw.unlink(missing_ok=True)
         raise SystemExit(1)
 
@@ -340,7 +341,7 @@ def pull_edge_image_cmd(
             check=True,
         )
     except subprocess.CalledProcessError as exc:
-        console.print(f"[red]✗  qemu-img convert failed: {exc}[/red]")
+        console.print(f"[red]✗  qemu-img convert failed: {escape(str(exc))}[/red]")
         raise SystemExit(1)
     finally:
         tmp_raw.unlink(missing_ok=True)

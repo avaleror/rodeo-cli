@@ -14,6 +14,7 @@ import time
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from ..config import load_config
 from ..inventory import _load_topology
@@ -105,7 +106,7 @@ def _stop_vms(driver: LibvirtDriver, vm_names: list[str], timeout: int = 60) -> 
         try:
             driver.shutdown(name)
         except Exception as exc:
-            console.print(f"    [red]✗  {name}: {exc}[/red]")
+            console.print(f"    [red]✗  {name}: {escape(str(exc))}[/red]")
             failed.append(name)
             continue
         # Wait for it to stop.
@@ -238,7 +239,7 @@ def stop_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...], 
             if ok:
                 console.print(f"  [dim]virsh shutdown[/dim] {name}")
             else:
-                console.print(f"  [red]✗  {name}: virsh shutdown failed: {err}[/red]")
+                console.print(f"  [red]✗  {name}: virsh shutdown failed: {escape(str(err))}[/red]")
                 failed.append(name)
     if failed:
         console.print(f"\n[red]✗  Stop failed for: {', '.join(failed)}[/red]\n")

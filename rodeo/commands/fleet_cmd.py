@@ -9,6 +9,7 @@ from typing import Any
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from ..config import ConfigError
@@ -126,7 +127,7 @@ def _with_ref(inventory: FleetInventory, ref: str | None) -> FleetInventory:
     try:
         install_url, resolved_ref = resolve_install_source(override)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     return replace(inventory, install_url=install_url, ref=resolved_ref)
 
@@ -160,7 +161,7 @@ def fleet_doctor_cmd(
     try:
         inventory, hosts = _load_selection(inventory_path, labels, host_ids)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     results = fleet_doctor(inventory, hosts, concurrency=concurrency)
@@ -216,7 +217,7 @@ def fleet_status_cmd(
     try:
         inventory, hosts = _load_selection(inventory_path, labels, host_ids)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     results = fleet_status(inventory, hosts, concurrency=concurrency)
@@ -355,7 +356,7 @@ def fleet_deploy_cmd(
         inventory, hosts = _load_selection(inventory_path, labels, host_ids)
         require_deploy_config(inventory)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     inventory = _with_ref(inventory, ref)
@@ -448,7 +449,7 @@ def fleet_retry_cmd(
         )
         job = load_job(job_file)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     inventory = _with_ref(inventory, ref)
@@ -510,7 +511,7 @@ def fleet_access_cmd(
     try:
         inventory, hosts = _load_selection(inventory_path, labels, host_ids)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     rows = fleet_access(inventory, hosts)
@@ -597,7 +598,7 @@ def fleet_diagnose_cmd(
             timeout=120.0,
         )
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     if not hosts:
@@ -729,7 +730,7 @@ def fleet_provision_cmd(
             echo=(lambda _m: None) if output_fmt == "json" else console.print,
         )
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     # Claim portal VM (F5.2) after the labs: a portal failure never undoes them,
@@ -916,7 +917,7 @@ def fleet_deprovision_cmd(
                     "left closed: run `rodeo fleet portal up` to update the portal and re-run this."
                 )
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     finally:
         if reopen:
@@ -1023,7 +1024,7 @@ def fleet_open_access_cmd(
         inventory = load_inventory(inventory_path)
         result = fleet_open_access(inventory, close=close, concurrency=concurrency)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     if output_fmt == "json":
@@ -1106,7 +1107,7 @@ def fleet_player_setup_cmd(inventory_path: Path, track_ref: str | None, check_ti
         rows = fleet_player_setup(inventory, track_ref=track_ref, concurrency=concurrency,
                                   check_timeout=check_timeout)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     if output_fmt == "json":
         click.echo(json.dumps([r.__dict__ for r in rows], indent=2))
@@ -1216,7 +1217,7 @@ def fleet_dns_cmd(inventory_path: Path, do_delete: bool, host_ids: tuple[str, ..
         if not host_ids and portal and portal.enabled and portal.portal_id and portal.public_ip:
             rows.append(dns.publish_portal(inventory))
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     if output_fmt == "json":
         click.echo(json.dumps([r.__dict__ for r in rows], indent=2))
@@ -1247,7 +1248,7 @@ def fleet_preflight_cmd(inventory_path: Path, count: int | None) -> None:
     try:
         checks = preflight(load_inventory(inventory_path), count=count)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     mark = {"ok": "[green]✓[/green]", "warn": "[yellow]![/yellow]", "fail": "[red]✗[/red]"}
     for c in checks:
@@ -1276,7 +1277,7 @@ def fleet_cert_cmd(inventory_path: Path) -> None:
         zone_id = dns.find_zone(dns.route53_client(), inventory.player.domain)
         files = cert.issue(inventory, zone_id=zone_id)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     staging = " (STAGING: browsers will not trust it)" if inventory.player.staging else ""
     console.print(f"[green]✓[/green]  *.{inventory.player.domain}, {files.days_left:.0f} days left{staging}")
@@ -1304,7 +1305,7 @@ def fleet_lab_images_upload_cmd(bucket: str, create_in: str | None, prefix: str,
         upload_images(bucket, folder, prefix=prefix, create_in=create_in, profile=profile,
                       echo=console.print)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     console.print(f"  [green]✓[/green]  images in s3://{bucket}/{prefix}")
 
@@ -1336,7 +1337,7 @@ def fleet_lab_images_cmd(inventory_path: Path, bucket: str, prefix: str, seconds
         rows = fleet_lab_images(load_inventory(inventory_path), bucket=bucket, prefix=prefix,
                                 seconds=seconds, run=run, concurrency=concurrency)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     for r in rows:
         console.print(f"{'[green]✓[/green]' if r.ok else '[red]✗[/red]'}  {r.id:<16} {r.detail}")

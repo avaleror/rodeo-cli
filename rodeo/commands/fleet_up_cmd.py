@@ -25,6 +25,7 @@ from typing import Any
 
 import click
 import yaml
+from rich.markup import escape
 
 from ..config import ConfigError
 from ..fleet.inventory import FleetInventory, load_inventory
@@ -281,7 +282,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                                    player_domain=player_domain, player=not no_player,
                                    placement=placement, geo=geo, allow_other_geo=allow_other_geo)
         except ConfigError as exc:
-            console.print(f"[red]✗  {exc}[/red]")
+            console.print(f"[red]✗  {escape(str(exc))}[/red]")
             raise SystemExit(1)
         inventory_path.parent.mkdir(parents=True, exist_ok=True)
         inventory_path.write_text(yaml.safe_dump(data, sort_keys=False))
@@ -294,7 +295,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
     try:
         inventory = load_inventory(inventory_path)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     # Before provisioning: an unapproved git lab.source would only be refused at deploy.
     from ..fleet.deploy import require_trusted_source
@@ -303,7 +304,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
     try:
         require_trusted_source(inventory)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     with_portal = bool(inventory.portal and inventory.portal.enabled)
     with_player = uses_player(inventory)
@@ -316,7 +317,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
             track_ref = require_track_ref(inventory, track_ref)
             require_safe_student_access(inventory)
         except ConfigError as exc:
-            console.print(f"[red]✗  {exc}[/red]")
+            console.print(f"[red]✗  {escape(str(exc))}[/red]")
             raise SystemExit(1)
         if inventory.player is None:
             console.print("[yellow]⚠  no player.domain: the student UI runs in test mode (sslip.io names, "

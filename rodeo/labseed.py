@@ -188,18 +188,19 @@ def seed_lab(
     # Auto-trust only when rodeo writes every file trust covers in this call
     # (an empty target) from a bundled profile or a custom one already trusted.
     # A clone or a hand-made dir passed as the target needs `rodeo trust`.
-    # A lab that was trusted stays trusted: rodeo only adds files from that
-    # same trusted source and normalizes the plan (re-running rodeo up --profile).
+    # Re-running rodeo up --profile on a trusted lab made from this same profile
+    # only adds the items the profile gained since: the lab stays trusted.
     from .config import ConfigError, has_hashed_files, is_lab_trusted, trust_lab
 
     fresh = not has_hashed_files(dest)
     source_trusted = profile_kind(profile) == "bundled" or is_lab_trusted(src)
-    was_trusted = False
+    keep = False
     if source_trusted and not fresh:
         try:
-            was_trusted = is_lab_trusted(dest)
+            keep = is_lab_trusted(dest) and _seeded_from(src, dest)
         except ConfigError:
             pass
+    plan_existed = (dest / "rodeo-plan.yaml").exists()
 
     from .labfs import write_lab_file
 
@@ -225,10 +226,48 @@ def seed_lab(
 
     _verify_seed_copy(src, dest, copied)
 
-    normalize_plan(dest / "rodeo-plan.yaml", name=dest.name, deployment_target=deployment_target)
-    if source_trusted and (fresh or was_trusted):
+    # An existing plan is the operator's (storage.device, name...): leave it;
+    # rodeo up writes deployment_target to it on its own.
+    if force or not plan_existed:
+        normalize_plan(dest / "rodeo-plan.yaml", name=dest.name, deployment_target=deployment_target)
+    if source_trusted and (fresh or keep):
         trust_lab(dest)
     return dest
+
+
+def _plan_type(plan: Path) -> object:
+    try:
+        return (yaml.safe_load(plan.read_text()) or {}).get("type")
+    except (OSError, yaml.YAMLError, AttributeError):
+        return object()
+
+
+def _files(root: Path) -> dict[str, bytes | str]:
+    """Relative path -> content (regular files) or link target (symlinks) under *root*."""
+    if root.is_symlink() or root.is_file():
+        return {"": str(root.readlink()) if root.is_symlink() else root.read_bytes()}
+    out: dict[str, bytes | str] = {}
+    for p in sorted(root.rglob("*")):
+        rel = str(p.relative_to(root))
+        if p.is_symlink():
+            out[rel] = str(p.readlink())
+        elif p.is_file():
+            out[rel] = p.read_bytes()
+    return out
+
+
+def _seeded_from(src: Path, dest: Path) -> bool:
+    """True when *dest* looks like an unchanged copy of profile *src*: same plan
+    type, and every item both have (the plan aside) is identical."""
+    if _plan_type(src / "rodeo-plan.yaml") != _plan_type(dest / "rodeo-plan.yaml"):
+        return False
+    for item in src.iterdir():
+        target = dest / item.name
+        if item.name == "rodeo-plan.yaml" or not (target.exists() or target.is_symlink()):
+            continue
+        if _files(item) != _files(target):
+            return False
+    return True
 
 
 def fill_missing_from_profile(profile: str, dest: Path) -> list[str]:

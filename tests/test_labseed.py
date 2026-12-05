@@ -331,3 +331,29 @@ def test_reseeding_does_not_trust_an_edited_lab(tmp_path):
     assert not is_lab_trusted(lab)
     seed_lab("rancher", lab, force=False)
     assert not is_lab_trusted(lab)
+
+
+def test_reseeding_from_another_profile_does_not_keep_trust(tmp_path):
+    """Trust covers what the operator approved: files from a different profile
+    landing in the lab need a new review."""
+    from rodeo.config import is_lab_trusted
+
+    lab = seed_lab("rancher", tmp_path / "labs" / "r")
+    assert is_lab_trusted(lab)
+    seed_lab("harvester", lab, force=False)
+    assert (lab / "harvester1").exists()
+    assert not is_lab_trusted(lab)
+
+
+def test_reseeding_leaves_an_existing_plan_alone(tmp_path):
+    from rodeo.config import is_lab_trusted, trust_lab
+
+    lab = seed_lab("rancher", tmp_path / "labs" / "r")
+    plan = lab / "rodeo-plan.yaml"
+    data = yaml.safe_load(plan.read_text())
+    data["storage"] = {**(data.get("storage") or {}), "device": "/dev/nvme1n1"}
+    plan.write_text(yaml.safe_dump(data))
+    trust_lab(lab)
+    seed_lab("rancher", lab, force=False)
+    assert yaml.safe_load(plan.read_text())["storage"]["device"] == "/dev/nvme1n1"
+    assert is_lab_trusted(lab)

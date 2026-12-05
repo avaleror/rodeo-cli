@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from ..config import load_config
 from ..privilege import ensure_root, is_root
@@ -133,7 +134,7 @@ def eject_iso_cmd(
         try:
             _eject_iso(name, uri)
         except subprocess.CalledProcessError as exc:
-            console.print(f"[red]✗  {name}: {exc}[/red]")
+            console.print(f"[red]✗  {name}: {escape(str(exc))}[/red]")
             raise SystemExit(1)
 
     console.print(

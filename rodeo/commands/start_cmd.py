@@ -17,6 +17,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from ..config import load_config
 from ..inventory import _load_topology
@@ -218,7 +219,7 @@ def start_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...],
                     try:
                         lv.start(domain_name(cfg, name))
                     except Exception as exc:
-                        console.print(f"    [red]✗  {name}: {exc}[/red]")
+                        console.print(f"    [red]✗  {name}: {escape(str(exc))}[/red]")
                         failed.append(name)
                         continue
                     start_t = time.time()
@@ -247,7 +248,7 @@ def start_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...],
             if ok:
                 console.print(f"  [dim]virsh start[/dim] {name}")
             else:
-                console.print(f"  [red]✗  {name}: virsh start failed: {err}[/red]")
+                console.print(f"  [red]✗  {name}: virsh start failed: {escape(str(err))}[/red]")
                 failed.append(name)
 
     if failed:

@@ -6,6 +6,7 @@ import json
 import click
 from rich import box
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 
@@ -138,7 +139,7 @@ def _cloud_status(cfg: dict, lines: int, output_fmt: str) -> None:
         if output_fmt == "json":
             click.echo(json.dumps({"state": "unknown", "error": str(exc)}, sort_keys=True))
         else:
-            console.print(f"[red]✗  {exc}[/red]")
+            console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     if output_fmt == "json":
         click.echo(json.dumps(report, indent=2, sort_keys=True))

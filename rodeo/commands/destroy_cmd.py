@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.prompt import Confirm
 
 from ..config import ConfigError, load_config, validate_aws_provider, validate_gcp_provider
@@ -63,7 +64,7 @@ def destroy_cmd(cloud: bool, assume_yes: bool, config_dir: str | None) -> None:
             validate_aws_provider(cfg)
         results = destroy_primary(cfg)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     for r in results:

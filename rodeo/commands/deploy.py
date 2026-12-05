@@ -7,6 +7,7 @@ from typing import Any
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from ..config import find_ansible_root, load_config, validate_config
 from ..privilege import ensure_root, is_root
@@ -93,7 +94,7 @@ def deploy_cmd(
 
             cfg = resolve_for_deploy(cfg, interactive=sys.stdin.isatty())
     except ValueError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     # lab-in-a-box is an external plugin with its own hosts and targets.

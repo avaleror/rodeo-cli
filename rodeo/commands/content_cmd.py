@@ -7,6 +7,7 @@ from typing import Collection
 import click
 import yaml
 from rich.console import Console
+from rich.markup import escape
 
 from .. import content
 from ..config import ConfigError, find_lab_dir, load_config
@@ -68,7 +69,7 @@ def _load(config_path: str, config_dir: str | None, params: tuple[str, ...], par
         return load_config(config_path, params=params, paramfile=paramfile, config_dir=config_dir,
                            secrets=secrets)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
 
@@ -93,7 +94,7 @@ def content_apply_cmd(config_path: str, config_dir: str | None, params: tuple[st
     try:
         result = content.apply(cfg, lab)
     except (ConfigError, RuntimeError, OSError) as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     if report_apply(cfg, lab, result):
         raise SystemExit(1)
@@ -107,7 +108,7 @@ def content_show_cmd(config_path: str, config_dir: str | None, params: tuple[str
     try:
         spec = content.content_spec(cfg)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     if spec is None:
         console.print("This plan has no content: block: its instructions are the lab's story/ or workshop: block.")

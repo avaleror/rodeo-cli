@@ -188,12 +188,19 @@ def seed_lab(
     # Auto-trust only when rodeo writes every file trust covers in this call
     # (an empty target) from a bundled profile or a custom one already trusted.
     # A clone or a hand-made dir passed as the target needs `rodeo trust`.
-    from .config import has_hashed_files, is_lab_trusted, trust_lab
+    # A lab that was trusted stays trusted: rodeo only adds files from that
+    # same trusted source and normalizes the plan (re-running rodeo up --profile).
+    from .config import ConfigError, has_hashed_files, is_lab_trusted, trust_lab
 
     fresh = not has_hashed_files(dest)
     source_trusted = profile_kind(profile) == "bundled" or is_lab_trusted(src)
+    was_trusted = False
+    if source_trusted and not fresh:
+        try:
+            was_trusted = is_lab_trusted(dest)
+        except ConfigError:
+            pass
 
-    from .config import ConfigError
     from .labfs import write_lab_file
 
     copied: list[Path] = []
@@ -219,7 +226,7 @@ def seed_lab(
     _verify_seed_copy(src, dest, copied)
 
     normalize_plan(dest / "rodeo-plan.yaml", name=dest.name, deployment_target=deployment_target)
-    if fresh and source_trusted:
+    if source_trusted and (fresh or was_trusted):
         trust_lab(dest)
     return dest
 

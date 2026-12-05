@@ -307,3 +307,27 @@ def test_seed_lab_accepts_remote_target(tmp_path):
     lab = seed_lab("rancher-test", tmp_path / "remote-lab", deployment_target="remote")
     plan = yaml.safe_load((lab / "rodeo-plan.yaml").read_text())
     assert plan["deployment_target"] == "remote"
+
+
+def test_reseeding_a_trusted_lab_keeps_it_trusted(tmp_path):
+    """rodeo up --profile on an existing lab adds the files a newer rodeo ships
+    (player.yaml here) and normalizes the plan: the lab must stay trusted."""
+    from rodeo.config import is_lab_trusted, trust_lab
+
+    lab = seed_lab("rancher", tmp_path / "labs" / "r")
+    (lab / "player.yaml").unlink()
+    trust_lab(lab)
+    seed_lab("rancher", lab, force=False)
+    assert (lab / "player.yaml").is_file()
+    assert is_lab_trusted(lab)
+
+
+def test_reseeding_does_not_trust_an_edited_lab(tmp_path):
+    from rodeo.config import is_lab_trusted
+
+    lab = seed_lab("rancher", tmp_path / "labs" / "r")
+    assert is_lab_trusted(lab)
+    (lab / "definition.yaml").write_text("definition:\n  name: edited\n")
+    assert not is_lab_trusted(lab)
+    seed_lab("rancher", lab, force=False)
+    assert not is_lab_trusted(lab)

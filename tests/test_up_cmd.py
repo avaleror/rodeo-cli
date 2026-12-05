@@ -308,3 +308,22 @@ def test_aws_host_adds_profile_extras_to_a_shipped_plan(tmp_path, monkeypatch):
     assert (lab / "custom" / "scripts" / "70-webserver-prod.sh").is_file()
     assert (lab / "checks" / "check-exercise-1.sh").is_file()
     assert is_lab_trusted(lab)
+
+
+def test_up_profile_again_keeps_an_existing_lab_trusted(tmp_path, monkeypatch):
+    """Re-running rodeo up --profile <name> on a trusted lab must not cost it
+    its trust when rodeo itself adds a file the profile gained since."""
+    from rodeo.config import is_lab_trusted, trust_lab
+
+    monkeypatch.setattr(up_mod, "detect_host", _ready_host)
+    monkeypatch.setattr(up_mod, "_default_labs_root", lambda: tmp_path / "rodeo-labs")
+    args = ["--no-deploy", "--yes", "--profile", "rancher", "--name", "again"]
+    assert CliRunner().invoke(up_mod.up_cmd, args).exit_code == 0
+    lab = tmp_path / "rodeo-labs" / "again"
+    (lab / "player.yaml").unlink()
+    trust_lab(lab)
+
+    result = CliRunner().invoke(up_mod.up_cmd, args)
+    assert result.exit_code == 0, result.output
+    assert (lab / "player.yaml").is_file()
+    assert is_lab_trusted(lab)

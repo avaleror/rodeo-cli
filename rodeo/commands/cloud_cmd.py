@@ -234,7 +234,8 @@ def cloud_ls(mine: bool, region: str | None, config_dir: str | None, no_cost: bo
         )
     console.print(table)
     if show_cost and provider == "aws":
-        console.print("[dim]Cost is an on-demand compute estimate, SUSE licence included. "
+        console.print("[dim]Cost is an on-demand compute estimate, SUSE licence included, "
+                      "SUSE Linux charged for every started hour. "
                       "EBS volumes, data transfer and capacity reservations are not included.[/dim]")
 
 
@@ -272,7 +273,7 @@ def cloud_cost(mine: bool, since: str, by: str, as_csv: bool) -> None:
         if price is None:
             g["unpriced"] += 1
         else:
-            g["usd"] = (g["usd"] or 0.0) + price * u["hours"]
+            g["usd"] = (g["usd"] or 0.0) + price * u["billed_hours"]
     total_usd = sum(g["usd"] or 0.0 for g in groups.values())
     unpriced = sum(g["unpriced"] for g in groups.values())
     cells = [(name, str(g["n"]), f"{g['hours']:.1f}", "-" if g["usd"] is None else f"{g['usd']:.2f}")
@@ -297,6 +298,7 @@ def cloud_cost(mine: bool, since: str, by: str, as_csv: bool) -> None:
         console.print(f"{unpriced} instance(s) have no price (no price, shown as -, not counted).")
     console.print("[dim]Cost is an on-demand compute estimate, SUSE licence included. "
                   "EBS volumes, data transfer and capacity reservations are not included.[/dim]")
+    console.print("[dim]SUSE Linux instances are charged for every started hour; hours shows the time they ran.[/dim]")
 
 
 @cloud_cmd.command("destroy")

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .paths import rodeo_dir
+from .pricing import billed_hours
 
 
 def path() -> Path:
@@ -58,7 +59,9 @@ def usage(rows: list[dict[str, Any]], *, now: datetime,
           since: datetime | None = None) -> list[dict[str, Any]]:
     """One dict per launched instance with its "hours": launch to its terminate record;
     without one, to expires_at when that is past (the dead-man switch), else to now.
-    `since` clips the start and drops instances that ended before it."""
+    `since` clips the start and drops instances that ended before it. "billed_hours" is
+    what AWS charges for those hours: for SUSE Linux, each hour that starts in the
+    window (at least the first hour of a launch inside it)."""
     ended = {r.get("instance"): _when(r.get("at")) for r in rows if r.get("event") == "terminate"}
     platform = {r.get("instance"): r.get("platform") for r in rows
                 if r.get("event") == "terminate" and r.get("platform")}
@@ -71,11 +74,15 @@ def usage(rows: list[dict[str, Any]], *, now: datetime,
         if end is None:
             exp = _when(r.get("expires_at"))
             end = exp if exp is not None and exp < now else now
+        launched = start
         if since is not None:
             if end <= since:
                 continue
             start = max(start, since)
         if not r.get("platform"):
             r = {**r, "platform": platform.get(r.get("instance"), "")}
-        out.append({**r, "hours": max((end - start).total_seconds() / 3600, 0.0)})
+        seconds = (end - start).total_seconds()
+        out.append({**r, "hours": max(seconds / 3600, 0.0),
+                    "billed_hours": billed_hours(seconds, r["platform"],
+                                                 before=(start - launched).total_seconds())})
     return out

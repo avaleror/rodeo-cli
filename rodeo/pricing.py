@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -11,6 +12,21 @@ from .paths import rodeo_dir
 
 _OS = {"SUSE Linux": "SUSE", "Linux/UNIX": "Linux"}
 _TTL = timedelta(days=7)
+# SLES pay-as-you-go instances showed up on AWS bills as whole hours, not per second.
+_WHOLE_HOURS = frozenset({"SUSE Linux"})
+
+
+def billed_hours(seconds: float, platform: str | None, *, before: float = 0.0) -> float:
+    """Hours AWS charges for *seconds* of running, *before* seconds after launch.
+
+    SUSE Linux: every hour that starts in those seconds, the first one even at 0 s
+    (an hour started before them was counted in an earlier window). Others: per second.
+    """
+    seconds, before = max(seconds, 0.0), max(before, 0.0)
+    if platform not in _WHOLE_HOURS:
+        return seconds / 3600
+    started = max(math.ceil((before + seconds) / 3600), 1)
+    return float(started - math.ceil(before / 3600))
 
 
 def aws_hourly(region: str, instance_type: str, platform: str, *, client: Any = None,
@@ -68,5 +84,5 @@ def estimate(machines: list[dict[str, Any]], region: str, *, now: datetime,
         if usd is None or not isinstance(m["launched"], datetime):
             return None, None
         per_hour += usd
-        so_far += usd * max((now - m["launched"]).total_seconds(), 0) / 3600
+        so_far += usd * billed_hours((now - m["launched"]).total_seconds(), m["platform"])
     return per_hour, so_far

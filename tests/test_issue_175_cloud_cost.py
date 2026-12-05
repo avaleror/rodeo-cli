@@ -82,3 +82,49 @@ def test_an_empty_ledger(monkeypatch, tmp_path):
     monkeypatch.setattr(ledger, "path", lambda: f)
     out = CliRunner().invoke(cli, ["cloud", "cost", "--mine"])
     assert out.exit_code == 0 and "nothing" in out.output.lower()
+
+
+def test_suse_linux_is_billed_by_the_started_hour():
+    """49 minutes of a SLES PAYG instance is charged as a full hour; plain Linux per second."""
+    rows = [_launch("i-s", "2026-12-02T10:00:00+00:00"), _term("i-s", "2026-12-02T10:49:00+00:00"),
+            {**_launch("i-l", "2026-12-02T10:00:00+00:00"), "platform": "Linux/UNIX"},
+            _term("i-l", "2026-12-02T10:49:00+00:00")]
+    used = {u["instance"]: u for u in ledger.usage(rows, now=NOW)}
+    assert round(used["i-s"]["hours"], 2) == 0.82 and used["i-s"]["billed_hours"] == 1.0
+    assert used["i-l"]["billed_hours"] == used["i-l"]["hours"]
+
+
+def test_cost_charges_suse_linux_whole_hours(monkeypatch, tmp_path):
+    f = tmp_path / "ledger.jsonl"
+    rows = [_launch("i-s", "2026-12-02T10:00:00+00:00"), _term("i-s", "2026-12-02T10:49:00+00:00")]
+    f.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    monkeypatch.setattr(ledger, "path", lambda: f)
+    monkeypatch.setattr(pricing, "aws_hourly", lambda region, itype, platform, **kw: 1.5)
+    monkeypatch.setattr(ledger, "_now", lambda: NOW, raising=False)
+    out = CliRunner().invoke(cli, ["cloud", "cost", "--mine", "--csv"])
+    assert out.exit_code == 0, out.output
+    assert "ws,1,0.8,1.50" in out.output   # ran 0.8 h, charged 1 h x 1.5
+
+
+def test_suse_linux_window_counts_only_hours_that_start_in_it():
+    """Launched 09:30, ended 12:15 (hours start 09:30, 10:30, 11:30): a window from
+    10:00 holds two of them; the 09:30 hour belongs to an earlier window."""
+    from datetime import timedelta
+
+    rows = [_launch("i-s", "2026-12-02T09:30:00+00:00"), _term("i-s", "2026-12-02T12:15:00+00:00")]
+    since = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
+    (u,) = ledger.usage(rows, now=NOW, since=since)
+    assert u["billed_hours"] == 2.0 and u["hours"] == 2.25
+    (whole,) = ledger.usage(rows, now=NOW)
+    assert whole["billed_hours"] == 3.0
+    (later,) = ledger.usage(rows, now=NOW, since=since + timedelta(minutes=30))
+    assert later["billed_hours"] == 2.0   # 10:30 and 11:30 both start at or after 10:30
+
+
+def test_suse_linux_zero_seconds_is_one_hour():
+    """AWS charges the first started hour even for an instance that ran 0 s."""
+    rows = [_launch("i-s", "2026-12-02T10:00:00+00:00"), _term("i-s", "2026-12-02T10:00:00+00:00"),
+            _launch("i-now", NOW.isoformat())]
+    used = {u["instance"]: u for u in ledger.usage(rows, now=NOW)}
+    assert used["i-s"]["billed_hours"] == 1.0
+    assert used["i-now"]["billed_hours"] == 1.0

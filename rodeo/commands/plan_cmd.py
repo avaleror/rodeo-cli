@@ -66,7 +66,7 @@ def plan_cmd(
     except ConfigError as exc:
         config_error = exc
         if not as_json:
-            console.print(f"\n[yellow]⚠  Config issue (deploy will refuse): {exc}[/yellow]")
+            console.print(f"\n[yellow]⚠  Config issue (deploy will refuse): {escape(str(exc))}[/yellow]")
     profile = get_profile(cfg.get("type", "suse-virt"))
 
     actual = _inspect_host(cfg)

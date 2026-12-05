@@ -98,3 +98,49 @@ def test_up_aws_credentials_detail_keeps_brackets(monkeypatch, tmp_path, capsys)
     with pytest.raises(SystemExit):
         up_cmd._aws_control_plane_deploy(tmp_path, profile="test", instance_tier=None, assume_yes=True)
     assert "(the [aws] extra)" in _flat(capsys.readouterr().out)
+
+
+def test_plan_config_warning_survives_a_closing_tag(monkeypatch):
+    from rodeo.commands import plan_cmd
+
+    class Stop(Exception):
+        pass
+
+    def bad(cfg, check=False):
+        raise ConfigError("vms[0].disk is [/dev/sdz]")
+
+    def stop(*a, **k):
+        raise Stop
+
+    monkeypatch.setattr(plan_cmd, "load_config", lambda *a, **k: {"type": "suse-virt"})
+    monkeypatch.setattr(plan_cmd, "validate_config", bad)
+    monkeypatch.setattr(plan_cmd, "get_profile", stop)
+    result = CliRunner().invoke(plan_cmd.plan_cmd, [])
+    assert isinstance(result.exception, Stop), result.exception
+    assert "vms[0].disk is [/dev/sdz]" in _flat(result.output)
+
+
+def test_up_already_running_warning_survives_a_closing_tag(monkeypatch, tmp_path, capsys):
+    import io
+
+    from rodeo.commands import up_cmd
+    from rodeo.providers.remote_up import AlreadyRunning
+
+    monkeypatch.setattr(up_cmd, "load_config", lambda *a, **k: {"name": "lab", "provider": {"type": "aws"}})
+    monkeypatch.setattr(up_cmd, "_resolve_aws_instance_choice", lambda cfg, **k: cfg)
+    monkeypatch.setattr(up_cmd, "validate_config", lambda cfg: None)
+    monkeypatch.setattr(up_cmd, "_persist_plan_overlays", lambda lab, cfg: None)
+    import rodeo.awscli
+    import rodeo.host_context
+
+    monkeypatch.setattr(rodeo.host_context, "apply_host_context", lambda cfg, host_facts: (cfg, []))
+    monkeypatch.setattr(rodeo.awscli, "boto3_identity", lambda region: (True, "test"))
+
+    def busy(*a, **k):
+        raise AlreadyRunning({"pid": "[/x]"})
+
+    monkeypatch.setattr(up_cmd, "execute_aws_up_detached", busy)
+    with pytest.raises(SystemExit):
+        up_cmd._aws_control_plane_deploy(tmp_path, profile="test", instance_tier=None, assume_yes=True,
+                                         detach_out=io.StringIO())
+    assert "(pid [/x])" in _flat(capsys.readouterr().out)

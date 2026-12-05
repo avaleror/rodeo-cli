@@ -595,7 +595,7 @@ def _aws_control_plane_deploy(
             cfg, profile=profile or lab_profile, ref=ref, plan_dir=lab,
         )
     except AlreadyRunning as exc:
-        console.print(f"[yellow]⚠  {exc}. Follow it with: rodeo status --cloud --config-dir {lab}[/yellow]")
+        console.print(f"[yellow]⚠  {escape(str(exc))}. Follow it with: rodeo status --cloud --config-dir {lab}[/yellow]")
         detach_out.write(json.dumps(exc.info, sort_keys=True) + "\n")
         detach_out.flush()
         raise SystemExit(75)
@@ -991,7 +991,7 @@ def _ensure_host_ready(host: dict, assume_yes: bool) -> bool:
     try:
         subprocess.run(cmd, check=True)
     except (subprocess.CalledProcessError, FileNotFoundError) as exc:
-        console.print(f"[red]✗  install-deps failed: {exc}[/red]")
+        console.print(f"[red]✗  install-deps failed: {escape(str(exc))}[/red]")
         console.print("Fix the host, then run [bold]sudo rodeo install-deps[/bold] manually.")
         return False
     return True

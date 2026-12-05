@@ -13,6 +13,7 @@ from typing import IO
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from ..galaxy_collections import mark_collections_installed
 from ..paths import invoking_home
@@ -213,7 +214,7 @@ def _start_ansible_collections() -> tuple[subprocess.Popen, IO[bytes]] | None:
         )
     except OSError as exc:
         out.close()
-        console.print(f"[red]  ✗  could not start ansible-galaxy: {exc}[/red]")
+        console.print(f"[red]  ✗  could not start ansible-galaxy: {escape(str(exc))}[/red]")
         return None
     return proc, out
 
@@ -265,7 +266,7 @@ def install_aws_cli(distro: str) -> None:
     try:
         version = install_cli()
     except RuntimeError as exc:
-        console.print(f"[red]  ✗  AWS CLI install failed: {exc}[/red]")
+        console.print(f"[red]  ✗  AWS CLI install failed: {escape(str(exc))}[/red]")
         raise SystemExit(1)
     console.print(f"[green]  ✓  {version}[/green]")
 

@@ -25,6 +25,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from ..install_source import default_install_url, repo_url
 
@@ -93,7 +94,7 @@ def _fetch_failed(err: str, remote: str, branch: str, origin_url: str) -> None:
             f"    Re-run install.sh to reset the remote to {repo_url()}."
         )
     else:
-        console.print(f"[red]✗  git fetch {remote} {branch} failed:[/red]\n{err}")
+        console.print(f"[red]✗  git fetch {remote} {branch} failed:[/red]\n{escape(str(err))}")
     raise SystemExit(1)
 
 

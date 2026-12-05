@@ -52,7 +52,11 @@ _NUMBERED_CJK = re.compile(rf"^(?:任務|任务|步驟|步骤|練習|练习|タ�
 # "(facoltativo, per i curiosi)", "（選做）", "(オプション、…)", "（…、任意）".
 # A CJK marker must be a whole item of the list: 任意 alone means "optional",
 # but "(名前は任意)" is "any name".
-_OPTIONAL_WORDS = (r"\b(?:optional|facoltativ[oaie]|opzional[ei]|opcional(?:es)?)\b"
+# A Latin-script marker must open the parenthesis ("(optional, for the curious)") or be a
+# whole item of it ("(advanced, optional)"), so "(TLS optional)" stays a numbered task.
+_LATIN_OPT = r"(?:optional|facoltativ[oaie]|opzional[ei]|opcional(?:es)?)"
+_OPTIONAL_WORDS = (rf"(?<=[(（])\s*{_LATIN_OPT}\b"
+                   rf"|(?<=[,，、])\s*{_LATIN_OPT}\s*(?=[)）,，、])"
                    r"|(?<=[(（、，,\s])(?:選做|選用|选做|选用|任意|オプション)(?=[)）、，,\s])")
 _OPTIONAL_PAREN = re.compile(rf"\s*[(（][^)）]*(?:{_OPTIONAL_WORDS})[^)）]*[)）]\s*$", re.I)
 _OPTIONAL = re.compile(
@@ -62,7 +66,7 @@ _OPTIONAL = re.compile(
     rf"|[(（][^)）]*(?:{_OPTIONAL_WORDS})", re.I)
 _CREDENTIALS = re.compile(r"\b(?:credentials|credenziali|credenciais|credenciales)\b"
                           r"|登入憑證|登入資訊|登录凭证|認証情報", re.I)
-_WHY = re.compile(r"^(?:why|perch[ée]|por\s*qu[eé]|porque)\b|^(?:為什麼|为什么|なぜ)", re.I)
+_WHY = re.compile(r"^¿?(?:why|perch[ée]|por\s+qu[eé]|porqué|porque\s+[ée]\s+que)\b|^(?:為什麼|为什么|なぜ)", re.I)
 _MORE = re.compile(
     r"^(?:more information|learn more|further reading|resources|references"
     r"|maggiori informazioni|ulteriori informazioni|per saperne di pi[uù]"

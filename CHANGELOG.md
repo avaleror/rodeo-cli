@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.42.2](https://github.com/avaleror/rodeo-cli/compare/v0.42.1...v0.42.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **cli:** escape exception text in the remaining error and warning lines ([07942df](https://github.com/avaleror/rodeo-cli/commit/07942dffaed239ff022227a849960803587dd9d4))
+* **cli:** print error text verbatim instead of as Rich markup ([ac3ef30](https://github.com/avaleror/rodeo-cli/commit/ac3ef30923b13115415f790572dfd1f3a699f895))
+* **cli:** print error text verbatim instead of as Rich markup ([c328cad](https://github.com/avaleror/rodeo-cli/commit/c328cad34729d5c211ff263c970478aa5b55741e))
+* **cost:** charge SUSE Linux instances for every started hour ([62cc8b5](https://github.com/avaleror/rodeo-cli/commit/62cc8b5344bf5d5fba3350591273872be64e3a29))
+* **cost:** charge SUSE Linux instances for every started hour ([e2e88c0](https://github.com/avaleror/rodeo-cli/commit/e2e88c0cc239450e3987c1ad08cec0a4bdc5944a))
+* **cost:** count SUSE hours that start in the window, at least one per launch ([1bc8af1](https://github.com/avaleror/rodeo-cli/commit/1bc8af14099d5de816d13dc57060980473dd98c0))
+* **player:** keep "(TLS optional)" a numbered task; "Porque" alone is not "why" ([b6ab901](https://github.com/avaleror/rodeo-cli/commit/b6ab9018fd6f58a4221c2ca04cabbe906e0435ce))
+* **player:** recognise translated chapter, task and wrap-up headings ([a8adbbe](https://github.com/avaleror/rodeo-cli/commit/a8adbbe54546f6b091776073254e2457146a5493))
+* **player:** recognise translated chapter, task and wrap-up headings ([a6011cb](https://github.com/avaleror/rodeo-cli/commit/a6011cb11626174440e695be6fb00f7cea4e1f0b))
+* **player:** say "1 chapter" in the lobby ([b87c073](https://github.com/avaleror/rodeo-cli/commit/b87c073313c575a379e44df90de5e005c1d90930))
+* **player:** say "1 chapter" in the lobby ([6c5381f](https://github.com/avaleror/rodeo-cli/commit/6c5381f36107f03bc1eefde55d25e9aa98936d97))
+* **up:** keep a trusted lab trusted when rodeo up --profile reseeds it ([af5b2b1](https://github.com/avaleror/rodeo-cli/commit/af5b2b1d90e2bb303289e273b87940585deb5ab1))
+* **up:** keep a trusted lab trusted when rodeo up --profile reseeds it ([cc405a9](https://github.com/avaleror/rodeo-cli/commit/cc405a9999663f8f7e59a47c8ed74f9ca823e90f))
+* **up:** keep trust only for the profile the lab came from; leave its plan alone ([98d8ae9](https://github.com/avaleror/rodeo-cli/commit/98d8ae912adfbd2f6573d7d0e956923431c51251))
+
 ## [0.42.1](https://github.com/avaleror/rodeo-cli/compare/v0.42.0...v0.42.1) (2026-12-03)
 
 

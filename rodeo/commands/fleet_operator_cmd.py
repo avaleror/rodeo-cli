@@ -5,6 +5,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from ..config import ConfigError
 from ..fleet import operator as op
@@ -22,7 +23,7 @@ def _file(fn):
 
 
 def _fail(exc: Exception) -> None:
-    console.print(f"[red]✗  {exc}[/red]")
+    console.print(f"[red]✗  {escape(str(exc))}[/red]")
     raise SystemExit(1)
 
 

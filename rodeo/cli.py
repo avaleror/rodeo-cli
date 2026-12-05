@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from . import __version__
 from .commands.agent_setup_cmd import agent_setup_cmd
@@ -55,7 +56,7 @@ class _RodeoGroup(click.Group):
         try:
             return super().invoke(ctx)
         except ConfigError as exc:
-            Console(stderr=True).print(f"[red]✗  {exc}[/red]")
+            Console(stderr=True).print(f"[red]✗  {escape(str(exc))}[/red]")
             ctx.exit(1)
 
 

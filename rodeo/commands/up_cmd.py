@@ -23,6 +23,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
@@ -455,7 +456,7 @@ def _remote_control_plane_deploy(
         cfg = load_config("rodeo-plan.yaml", config_dir=str(lab), secrets="all")
         validate_config(cfg)
     except (ConfigError, ValueError) as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     from ..host_context import apply_host_context
@@ -477,13 +478,13 @@ def _remote_control_plane_deploy(
         )
     except AlreadyRunning as exc:
         if detach_out is None:
-            console.print(f"[red]✗  {exc}[/red]")
+            console.print(f"[red]✗  {escape(str(exc))}[/red]")
             raise SystemExit(75)
         detach_out.write(json.dumps(exc.info, sort_keys=True) + "\n")
         detach_out.flush()
         raise SystemExit(75)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     if detach_out is not None:
         assert record is not None
@@ -527,7 +528,7 @@ def _aws_control_plane_deploy(
     try:
         cfg = load_config("rodeo-plan.yaml", config_dir=str(lab), secrets="all")
     except ValueError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     # Resolve lab profile name for the instance catalog (not engine type).
@@ -543,7 +544,7 @@ def _aws_control_plane_deploy(
         )
         validate_config(cfg)
     except (ConfigError, ValueError) as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     from ..host_context import apply_host_context
@@ -565,7 +566,7 @@ def _aws_control_plane_deploy(
 
         cred_ok, cred_detail = boto3_identity(str(provider.get("region") or ""))
     if not cred_ok:
-        console.print(f"[red]✗  {label} credentials: {cred_detail}[/red]")
+        console.print(f"[red]✗  {label} credentials: {escape(cred_detail)}[/red]")
         raise SystemExit(1)
     console.print(f"[green]✓[/green]  {label} credentials: {cred_detail}")
     console.print(
@@ -599,7 +600,7 @@ def _aws_control_plane_deploy(
         detach_out.flush()
         raise SystemExit(75)
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     console.print(_aws_done_message(
@@ -654,7 +655,7 @@ def _install_from_catalog(profile: str) -> None:
     try:
         dest = catalog.install(profile, entry["repo"], entry["ref"])
     except (FileExistsError, FileNotFoundError, ValueError, RuntimeError) as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
     console.print("[dim]A catalog rodeo is a third-party repository: review it, then run "
                   "rodeo trust in it before deploying.[/dim]")
@@ -1070,7 +1071,7 @@ def _deploy(lab: Path, assume_yes: bool, reconcile: bool = True) -> None:
         cfg = load_config("rodeo-plan.yaml", config_dir=str(lab), secrets="all")
         validate_config(cfg)
     except ValueError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
     from ..host_context import apply_host_context, persist_host_context_notes

@@ -8,6 +8,7 @@ from typing import Any
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from ..config import ConfigError, load_config, validate_config
 from ..drift import DriftReport, collect_drift, inspect_host
@@ -55,7 +56,7 @@ def plan_cmd(
         if as_json:
             click.echo(json.dumps({"schema": PLAN_JSON_SCHEMA, "error": scrub(str(exc), {})}, indent=2))
         else:
-            console.print(f"[red]✗  {exc}[/red]")
+            console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(2)
     # The diff is still shown when the config would fail at deploy; the exit
     # code (2) tells scripts and MCP clients that deploy would refuse it.

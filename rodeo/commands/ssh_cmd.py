@@ -6,6 +6,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from ..config import ConfigError, load_config
 from ..ssh_targets import build_ssh_target, ssh_argv_for
@@ -83,7 +84,7 @@ def ssh_cmd(
             workshop=workshop,
         )
     except ConfigError as exc:
-        console.print(f"[red]✗  {exc}[/red]")
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1) from exc
 
     os.execvp("ssh", ssh_argv_for(dest, remote_cmd=remote_cmd))

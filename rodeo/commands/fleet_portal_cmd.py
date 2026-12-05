@@ -6,6 +6,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from ..config import ConfigError
@@ -37,7 +38,7 @@ def _json(fn):
 
 
 def _fail(exc: Exception) -> None:
-    console.print(f"[red]✗  {exc}[/red]")
+    console.print(f"[red]✗  {escape(str(exc))}[/red]")
     raise SystemExit(1)
 
 

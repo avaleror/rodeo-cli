@@ -372,3 +372,12 @@ def test_a_tab_path_opens_that_page_of_the_ui(served):
         "https://gitea.lab.example/",
         "https://gitea.lab.example/",
     ]
+
+
+def test_page_counts_are_singular_for_one():
+    """The lobby showed "1 chapters": a count next to a noun must pick singular or plural."""
+    import re
+
+    js = (Path(__file__).resolve().parents[1] / "rodeo/data/player/static/player.js").read_text()
+    assert not re.findall(r"\$\{[^}]*\}\s+(?:chapters|tasks|steps)\b", js)
+    assert 'nCh === 1 ? "chapter" : "chapters"' in js

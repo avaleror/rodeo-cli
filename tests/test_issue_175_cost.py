@@ -165,3 +165,10 @@ def test_no_cost_skips_pricing(monkeypatch):
     out, asked = _ls(monkeypatch, "--no-cost")
     assert out.exit_code == 0, out.output
     assert "$/h" not in out.output and asked == []
+
+
+def test_estimate_charges_suse_linux_for_the_started_hour():
+    machines = [{"type": "a", "platform": "SUSE Linux", "state": "running", "launched": NOW - timedelta(minutes=49)},
+                {"type": "a", "platform": "Linux/UNIX", "state": "running", "launched": NOW - timedelta(minutes=30)}]
+    _, so_far = pricing.estimate(machines, "eu-north-1", now=NOW, hourly=lambda r, t, p: 2.0)
+    assert so_far == 2.0 + 1.0

@@ -632,7 +632,8 @@
     $("lobbyEyebrow").textContent = state.title;
     const ol = $("lobbyChapters"); ol.replaceChildren();
     if (state.chapters.length) {
-      $("lobbyCount").textContent = `${state.chapters.length} chapters`;
+      const nCh = state.chapters.length;
+      $("lobbyCount").textContent = `${nCh} ${nCh === 1 ? "chapter" : "chapters"}`;
       state.chapters.forEach((c) => ol.append(text("li", "", nameOf(c))));
     } else {
       // No track: what the lab holds, and where the instructions are.

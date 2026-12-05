@@ -125,6 +125,136 @@ def test_a_chapter_with_no_headings_at_all_is_one_step():
     assert o["steps"][0]["sections"] == [0]
 
 
+# Headings as the suse-virt-rodeo translations write them (zh-TW, ja, it and
+# pt-BR branches); es and pt-PT have no branch yet and follow the same words.
+@pytest.mark.parametrize("title,want", [
+    ("⚡ 第三章：閃電崩盤", (3, "閃電崩盤")),
+    ("第 6 章：難以想像的錯誤", (6, "難以想像的錯誤")),
+    ("第十章：十", (10, "十")),
+    ("第十一章：A", (11, "A")),
+    ("第二十章：B", (20, "B")),
+    ("第3章:フラッシュ・クラッシュ", (3, "フラッシュ・クラッシュ")),
+    ("第一章　到着", (1, "到着")),
+    ('<span lang="ja">🏦 第1章:到着</span>', (1, "到着")),
+    ("⚡ Capitolo 3: Il Flash Crash", (3, "Il Flash Crash")),
+    ("Capítulo 3: O Crash Relâmpago", (3, "O Crash Relâmpago")),
+    ("第三者の視点", (None, "第三者の視点")),
+])
+def test_chapter_name_translated(title, want):
+    assert chapter_name(title) == want
+
+
+@pytest.mark.parametrize("title,first,want", [
+    # zh-TW
+    ("⚡ 第三章：閃電崩盤", True, ("cover", None, "閃電崩盤")),
+    ("🔐 登入憑證", False, ("credentials", None, "登入憑證")),
+    ("📀 任務 1：驗證作業系統映像檔", False, ("task", 1, "驗證作業系統映像檔")),
+    ("步驟 2：開啟介面", False, ("task", 2, "開啟介面")),
+    ("🏋️ 加碼練習：看透抽象層（選做，給對命令列好奇的您）", False,
+     ("optional", None, "加碼練習：看透抽象層")),
+    ("💼 為什麼這很重要？", False, ("why", None, "為什麼這很重要？")),
+    ("📚 更多資訊", False, ("more", None, "更多資訊")),
+    ("什麼是 Longhorn？", False, ("section", None, "什麼是 Longhorn？")),
+    # ja
+    ("第3章:フラッシュ・クラッシュ", True, ("cover", None, "フラッシュ・クラッシュ")),
+    ("あなたのアーキテクト認証情報", False, ("credentials", None, "あなたのアーキテクト認証情報")),
+    ("タスク1：物理ノードのトポロジーを確認する", False, ("task", 1, "物理ノードのトポロジーを確認する")),
+    ("タスク5:通常運用の再開", False, ("task", 5, "通常運用の再開")),
+    ("課題1: OSイメージを確認する", False, ("task", 1, "OSイメージを確認する")),
+    ("ステップ2 画面を開く", False, ("task", 2, "画面を開く")),
+    ("ボーナスドリル: 抽象化の裏側を見る(オプション、コマンドラインに興味がある方向け)", False,
+     ("optional", None, "ボーナスドリル: 抽象化の裏側を見る")),
+    ("ボーナスドリル：マイグレーションの記録証跡（コマンドラインが好きな方向け、任意）", False,
+     ("optional", None, "ボーナスドリル：マイグレーションの記録証跡")),
+    ("タスク2: VMを作成する(名前は任意)", False, ("task", 2, "VMを作成する(名前は任意)")),
+    ("なぜこれが重要なのか?", False, ("why", None, "なぜこれが重要なのか?")),
+    ("詳細情報", False, ("more", None, "詳細情報")),
+    # it
+    ("Capitolo 3: Il Flash Crash", True, ("cover", None, "Il Flash Crash")),
+    ("Credenziali di accesso", False, ("credentials", None, "Credenziali di accesso")),
+    ("Attività 2: Eseguire il provisioning del motore di calcolo", False,
+     ("task", 2, "Eseguire il provisioning del motore di calcolo")),
+    ("Compito 4: Pianifica i backup", False, ("task", 4, "Pianifica i backup")),
+    ("Esercitazione bonus: convalida il fabric di storage distribuito (facoltativa)", False,
+     ("optional", None, "Esercitazione bonus: convalida il fabric di storage distribuito")),
+    ("Esercizi bonus: per i curiosi della riga di comando (opzionale)", False,
+     ("optional", None, "Esercizi bonus: per i curiosi della riga di comando")),
+    ("Perché è importante?", False, ("why", None, "Perché è importante?")),
+    ("Ulteriori informazioni", False, ("more", None, "Ulteriori informazioni")),
+    ("Maggiori informazioni", False, ("more", None, "Maggiori informazioni")),
+    # pt-BR / pt-PT
+    ("Capítulo 3: O Crash Relâmpago", True, ("cover", None, "O Crash Relâmpago")),
+    ("Suas Credenciais de Arquiteto", False, ("credentials", None, "Suas Credenciais de Arquiteto")),
+    ("Tarefa 1: Verifique a imagem do sistema operacional", False,
+     ("task", 1, "Verifique a imagem do sistema operacional")),
+    ("Passo 2: Abrir a interface", False, ("task", 2, "Abrir a interface")),
+    ("Treinos Bônus: para os curiosos por linha de comando (opcional)", False,
+     ("optional", None, "Treinos Bônus: para os curiosos por linha de comando")),
+    ("Por que isso importa?", False, ("why", None, "Por que isso importa?")),
+    ("Porque é que isto importa?", False, ("why", None, "Porque é que isto importa?")),
+    ("Mais informações", False, ("more", None, "Mais informações")),
+    # es
+    ("Capítulo 3: El Flash Crash", True, ("cover", None, "El Flash Crash")),
+    ("Credenciales de acceso", False, ("credentials", None, "Credenciales de acceso")),
+    ("Tarea 1: Verificar la imagen", False, ("task", 1, "Verificar la imagen")),
+    ("Ejercicios bonus: para curiosos (opcional)", False, ("optional", None, "Ejercicios bonus: para curiosos")),
+    ("¿Por qué es importante?", False, ("why", None, "Por qué es importante?")),
+    ("Más información", False, ("more", None, "Más información")),
+    # English headings that look close but stay what they were
+    ("The bonus round", False, ("section", None, "The bonus round")),
+    ("Partner portal", False, ("section", None, "Partner portal")),
+])
+def test_classify_translated(title, first, want):
+    assert classify(title, first=first) == want
+
+
+ZH_CHAPTER = """⚡ 第三章：閃電崩盤
+=============================
+
+故事。
+
+🔐 登入憑證
+====================
+
+使用者名稱：admin
+
+📀 任務 1：驗證作業系統映像檔
+============================================
+
+驗證。
+
+🚀 任務 2：佈建運算引擎
+===========================================
+
+建立。
+
+🏋️ 加碼練習：看透抽象層（選做，給對命令列好奇的您）
+========================================================================================
+
+kubectl get vm
+
+💼 為什麼這很重要？
+========================
+
+商業價值。
+
+📚 更多資訊
+===================
+
+- 連結
+"""
+
+
+def test_outline_translated_chapter_has_the_english_shape():
+    o = outline(ZH_CHAPTER)
+    assert [s["kind"] for s in o["sections"]] == ["cover", "credentials", "task", "task", "optional", "why", "more"]
+    assert [(s["kind"], s["number"], s["name"]) for s in o["steps"]] == [
+        ("task", 1, "驗證作業系統映像檔"),
+        ("task", 2, "佈建運算引擎"),
+        ("optional", None, "加碼練習：看透抽象層"),
+    ]
+
+
 # Resolved at import: test fixtures may point HOME elsewhere while a test runs.
 _TRACK = Path(os.environ.get("RODEO_PLAYER_TRACK", Path.home() / "GitHub" / "suse-virt-rodeo"))
 REAL_TRACK = _TRACK if (_TRACK / "03-the-flash-crash-first-vm" / "assignment.md").is_file() else None

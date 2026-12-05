@@ -12,6 +12,12 @@ generic rules, so any rodeo track gets the cover / steps / wrap-up flow:
 - ``More information`` / ``Learn more`` / ``Resources``: wrap-up links;
 - anything else stays a plain section, in reading order.
 
+Translated tracks keep the same structure under translated headings, so the
+rules also know the words the translations use (Chinese, Japanese, Italian,
+Portuguese, Spanish): ``第三章：名稱`` / ``第3章:名前`` / ``Capitolo 3:``,
+``任務 1：`` / ``タスク1:`` / ``Attività 1:`` / ``Tarefa 1:``, and so on. Full
+width colons and parentheses count like their ASCII forms.
+
 A chapter with no task headings becomes one step holding all its sections.
 Pure functions on the rendered Markdown (variables already substituted); the
 browser turns each section's Markdown into HTML.
@@ -31,12 +37,62 @@ _ATX_H1 = re.compile(r"^#(?!#)\s+(.+?)\s*#*\s*$")
 # Leading emoji, pictographs, variation selectors, punctuation: anything up to
 # the first letter or digit.
 _LEADING_SYMBOLS = re.compile(r"^[^\w(]+", re.UNICODE)
-_CHAPTER = re.compile(r"^chapter\s+(\d+)\s*[:.\-–—]\s*(.+)$", re.I)
-_NUMBERED = re.compile(r"^(?:task|step|exercise|part)\s+(\d+)\s*[:.\-–—]?\s*(.*)$", re.I)
-_OPTIONAL = re.compile(r"^bonus\b|\(optional\b", re.I)
-_CREDENTIALS = re.compile(r"\bcredentials\b", re.I)
-_WHY = re.compile(r"^why\b", re.I)
-_MORE = re.compile(r"^(?:more information|learn more|further reading|resources|references)\b", re.I)
+_SEP = r"[:：.\-–—]"  # full width colon too (Chinese, Japanese)
+_CHAPTER = re.compile(rf"^(?:chapter|capitolo|cap[ií]tulo)\s+(\d+)\s*{_SEP}\s*(.+)$", re.I)
+# 第三章：閃電崩盤 / 第 6 章：… / 第3章:フラッシュ・クラッシュ
+_CHAPTER_CJK = re.compile(rf"^第\s*(\d+|[〇零一二两兩三四五六七八九十]+)\s*章\s*(?:{_SEP}|、)?\s*(.+)$")
+_NUMBERED = re.compile(
+    rf"^(?:task|step|exercise|part"
+    rf"|attivit[àa]|compito|esercizio|passo|passaggio"   # Italian (passo: also Portuguese)
+    rf"|tarefa|etapa|exerc[ií]cio"                       # Portuguese
+    rf"|tarea|paso|ejercicio)"                           # Spanish
+    rf"\s+(\d+)\s*{_SEP}?\s*(.*)$", re.I)
+_NUMBERED_CJK = re.compile(rf"^(?:任務|任务|步驟|步骤|練習|练习|タスク|ステップ|課題|演習)\s*(\d+)\s*{_SEP}?\s*(.*)$")
+# What marks a step optional, inside a trailing parenthesis: "(optional)",
+# "(facoltativo, per i curiosi)", "（選做）", "(オプション、…)", "（…、任意）".
+# A CJK marker must be a whole item of the list: 任意 alone means "optional",
+# but "(名前は任意)" is "any name".
+_OPTIONAL_WORDS = (r"\b(?:optional|facoltativ[oaie]|opzional[ei]|opcional(?:es)?)\b"
+                   r"|(?<=[(（、，,\s])(?:選做|選用|选做|选用|任意|オプション)(?=[)）、，,\s])")
+_OPTIONAL_PAREN = re.compile(rf"\s*[(（][^)）]*(?:{_OPTIONAL_WORDS})[^)）]*[)）]\s*$", re.I)
+_OPTIONAL = re.compile(
+    rf"^(?:(?:esercitazion[ei]|eserciz[io]|exerc[ií]cios?|treinos?|ejercicios?)\s+)?b[oô]nus\b"
+    # Bonus Drill / Esercitazione bonus / Exercícios Bônus / Treinos Bônus
+    rf"|^(?:加碼|加码|ボーナス)"
+    rf"|[(（][^)）]*(?:{_OPTIONAL_WORDS})", re.I)
+_CREDENTIALS = re.compile(r"\b(?:credentials|credenziali|credenciais|credenciales)\b"
+                          r"|登入憑證|登入資訊|登录凭证|認証情報", re.I)
+_WHY = re.compile(r"^(?:why|perch[ée]|por\s*qu[eé]|porque)\b|^(?:為什麼|为什么|なぜ)", re.I)
+_MORE = re.compile(
+    r"^(?:more information|learn more|further reading|resources|references"
+    r"|maggiori informazioni|ulteriori informazioni|per saperne di pi[uù]"
+    r"|mais informa[çc][õo]es|saiba mais|m[aá]s informaci[oó]n|para saber m[aá]s)\b"
+    r"|^(?:更多資訊|更多信息|延伸閱讀|延伸阅读|參考資料|参考|詳細情報)", re.I)
+
+_CJK_DIGITS = {"〇": 0, "零": 0, "一": 1, "二": 2, "两": 2, "兩": 2, "三": 3, "四": 4,
+               "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+
+
+def _number(text: str) -> int:
+    """``3`` / ``三`` / ``十二`` / ``二十`` -> int (Chinese numerals up to 99)."""
+    if text.isdigit():
+        return int(text)
+    if "十" in text:
+        tens, _, ones = text.partition("十")
+        return _CJK_DIGITS.get(tens, 1) * 10 + _CJK_DIGITS.get(ones, 0)
+    n = 0
+    for ch in text:  # 〇一 style digit by digit
+        n = n * 10 + _CJK_DIGITS[ch]
+    return n
+
+
+def _match_chapter(title: str) -> tuple[int, str] | None:
+    m = _CHAPTER.match(title) or _CHAPTER_CJK.match(title)
+    return (_number(m.group(1)), m.group(2).strip()) if m else None
+
+
+def _match_numbered(title: str) -> re.Match | None:
+    return _NUMBERED.match(title) or _NUMBERED_CJK.match(title)
 
 
 @dataclass(frozen=True)
@@ -59,10 +115,11 @@ def clean_title(text: str) -> str:
 
 
 def chapter_name(title: str) -> tuple[int | None, str]:
-    """(number, name) from a chapter title: ``Chapter 3: The Flash Crash`` -> (3, 'The Flash Crash')."""
+    """(number, name) from a chapter title: ``Chapter 3: The Flash Crash`` -> (3, 'The Flash Crash').
+
+    Translated titles too: ``第三章：閃電崩盤`` -> (3, '閃電崩盤'), ``第1章:到着`` -> (1, '到着')."""
     t = clean_title(title)
-    m = _CHAPTER.match(t)
-    return (int(m.group(1)), m.group(2).strip()) if m else (None, t)
+    return _match_chapter(t) or (None, t)
 
 
 def split_h1(markdown: str) -> tuple[str, list[tuple[str, str]]]:
@@ -99,14 +156,14 @@ def split_h1(markdown: str) -> tuple[str, list[tuple[str, str]]]:
 def classify(title: str, *, first: bool) -> tuple[str, int | None, str]:
     """(kind, number, name) for one heading."""
     t = clean_title(title)
-    if first and _CHAPTER.match(t):
+    if first and _match_chapter(t):
         return "cover", None, chapter_name(t)[1]
     if _CREDENTIALS.search(t):
         return "credentials", None, t
-    m = _NUMBERED.match(t)
+    m = _match_numbered(t)
     if _OPTIONAL.search(t):
         name = m.group(2) if m and m.group(2) else t
-        return "optional", None, re.sub(r"\s*\(optional[^)]*\)\s*$", "", name, flags=re.I).strip() or t
+        return "optional", None, _OPTIONAL_PAREN.sub("", name).strip() or t
     if m:
         return "task", int(m.group(1)), (m.group(2) or t).strip()
     if _WHY.match(t):

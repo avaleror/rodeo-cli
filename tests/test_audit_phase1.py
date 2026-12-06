@@ -77,6 +77,7 @@ def test_cli_registers_commands_lazily():
     assert imported == []
     assert "cloud" in cli_mod._COMMANDS
     assert cli_mod._COMMANDS["cloud"] == ("cloud_cmd", "cloud_cmd")
+    assert cli_mod._COMMANDS["lever"] == ("lever_cmd", "lever_cmd")
 
 
 def test_secrets_file_writes_distinct_gitea(tmp_path):

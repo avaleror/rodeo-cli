@@ -1,0 +1,25 @@
+$schema: https://rodeo.dev/schema/stack-v0.1.json
+v: "0.1"
+name: demo-prod
+backend: libvirt-direct
+networks:
+  - name: lab-br0
+    mode: bridge
+    bridge: br0
+vms:
+  - name: prod1
+    memory_mib: 2048
+    vcpus: 2
+    start: apply
+    opaque_user_data: |
+      #cloud-config
+      # opaque blob — lever must not parse iptables below
+      runcmd:
+        - iptables -A INPUT -p tcp --dport 443 -j ACCEPT
+  - name: prod2
+    memory_mib: 1024
+    vcpus: 1
+    start: later
+open_ports:
+  - port: 443
+    proto: tcp

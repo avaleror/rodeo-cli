@@ -1,0 +1,28 @@
+{
+  "$schema": "https://rodeo.dev/schema/plan-v0.1.json",
+  "v": "0.1",
+  "stack": "demo-prod",
+  "hash": "febf6f73fb29ed92",
+  "actions": [
+    {
+      "op": "define",
+      "target": "prod1",
+      "detail": "libvirt-direct"
+    },
+    {
+      "op": "start",
+      "target": "prod1"
+    },
+    {
+      "op": "define",
+      "target": "prod2",
+      "detail": "libvirt-direct"
+    },
+    {
+      "op": "open_ports",
+      "target": "443",
+      "detail": "tcp"
+    }
+  ],
+  "errors": []
+}

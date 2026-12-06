@@ -1,0 +1,10 @@
+$schema: https://rodeo.dev/schema/stack-v0.1.json
+v: "0.1"
+name: bad-nat
+backend: libvirt-direct
+networks:
+  - name: default
+    mode: bridge
+    bridge: virbr0
+vms:
+  - name: x1

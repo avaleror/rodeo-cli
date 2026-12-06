@@ -26,6 +26,7 @@ _COMMANDS: dict[str, tuple[str, str]] = {
     "trust": ("trust_cmd", "trust_cmd"),
     "lab": ("lab_cmd", "lab_cmd"),
     "plan": ("plan_cmd", "plan_cmd"),
+    "lever": ("lever_cmd", "lever_cmd"),
     "export": ("export_cmd", "export_cmd"),
     "instances": ("instances_cmd", "instances_cmd"),
     "logins": ("logins_cmd", "logins_cmd"),

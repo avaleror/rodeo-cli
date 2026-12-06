@@ -48,16 +48,17 @@ Optional `op` once Operations 1a lands. Exit codes: `0` ok, `1` failed, `75` bus
 
 `defined` → `powered_on` → `ssh_ok`. Workshop product readiness (VIP, Rancher UI) stays outside lever.
 
-## Andrés Q locks (proposed defaults until confirmed)
+## Andrés Q locks (accepted in rodeo-lever-design)
 
-| Q | Topic | Proposed lock |
+| Q | Topic | Lock |
 |---|---|---|
 | Q1 | Shape | Option A package `rodeo.lever` |
-| Q4 | Destroy | Refuse unmarked; foreign rule |
-| Q5/Q6 | Day-2 | Out of lever (virsh / SVMM) |
+| Q4 | Destroy | Refuse unmarked; foreign rule; labs keep legacy |
+| Q5 | Day-2 power | lever start/stop only |
+| Q6 | Day-2 edits | Out of lever (virsh / SVMM) |
 | Q7 | Networks | Bridge-only first |
 | Q9 | Opaque user-data | Lever attaches blobs; does not interpret |
 
-## What this does not implement
+## Skeleton status
 
-Emitters in the runner, MCP `rodeo_lever_*` tools, and the Python package cut. Those follow this freeze.
+Package + CLI verbs land in `rodeo.lever` / `rodeo lever` (see `docs/design/lever-option-a-skeleton.md`). MCP tools, `rodeo up` → `lever.apply`, and P6–P8 Python define remain follow-ups.

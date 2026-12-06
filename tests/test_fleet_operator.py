@@ -87,7 +87,7 @@ def test_lab_teardown_leaves_the_operator_host_which_has_its_own(managed_ssh, no
     out = p.deprovision_operator(_provider(), workshop="demo")
     assert oper.provider_id in fake.terminated
     assert [(r.id, r.detail) for r in out] == [
-        ("operator", "terminating"), ("operator-security-group", "deleted"), ("key-pair", "deleted")]
+        ("operator", "shutting-down"), ("operator-security-group", "deleted"), ("key-pair", "deleted")]
 
 
 def test_lab_sg_keeps_the_laptop_when_the_operator_runs(managed_ssh, no_wait, monkeypatch):  # noqa: F811

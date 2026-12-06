@@ -33,6 +33,7 @@ import urllib.request  # noqa: F401
 
 import yaml  # noqa: F401
 
+from ...config import ConfigError
 from ...inventory import downstream_node_names
 from ..runner import DeployEvent, LogLine
 from .cluster_setup import ClusterSetupMixin
@@ -46,6 +47,29 @@ from .remote import RemoteExecMixin
 from .summary import SummaryMixin
 
 __all__ = ["RancherPhase"]
+
+
+def _require_distinct_gitea_password(cred: dict, rancher_password: str) -> str:
+    """Gitea admin password must exist and must not equal the Rancher admin password.
+
+    Unresolved ``??…`` placeholders and empty unit-test fixtures are allowed
+    through; a resolved Rancher password without a distinct Gitea one fails closed.
+    """
+    raw = cred.get("gitea_admin_password")
+    if raw:
+        if raw == rancher_password:
+            raise ConfigError(
+                "credentials.gitea_admin_password must differ from rancher_admin_password "
+                "(Gitea is reachable from the lab player)."
+            )
+        return str(raw)
+    if not rancher_password or str(rancher_password).startswith("??"):
+        return ""
+    raise ConfigError(
+        "credentials.gitea_admin_password is required and must be distinct from "
+        "rancher_admin_password (Gitea is reachable from the lab player). "
+        "Add it to secrets.yaml or re-run secret generation."
+    )
 
 
 class RancherPhase(
@@ -244,9 +268,8 @@ class RancherPhase(
         self.gitea_port     = int(gitea_cfg.get("port", 3000))
         self.gitea_user     = gitea_cfg.get("admin_user", "gitea")
         self.gitea_version  = cfg.get("versions", {}).get("gitea", "1.22")
-        # Gitea admin: the plan's own password, else the generated Rancher one.
-        # Never a fixed fallback: the Gitea UI is reachable from the lab player.
-        self.gitea_password = cred.get("gitea_admin_password") or self.rancher_password
+        # Gitea is player-reachable: never share rancher_admin_password.
+        self.gitea_password = _require_distinct_gitea_password(cred, self.rancher_password)
         _ag = cfg.get("alien_geeko", {})
         self.alien_geeko_fleet_repo = _ag.get(
             "fleet_repo", "https://github.com/SUSE-Technical-Marketing/Alien-Geeko.git"

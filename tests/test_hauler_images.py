@@ -41,7 +41,11 @@ def test_hauler_store_add_file_names_are_lowercase_and_downloaded_via_curl():
     cfg = {
         "network": {"vip": "10.0.0.10", "rancher_ip": "10.0.0.9",
                     "gateway": "10.0.0.1", "dns_domain": "lab.example"},
-        "credentials": {"harvester_admin_password": "x", "rancher_admin_password": "x"},
+        "credentials": {
+            "harvester_admin_password": "x",
+            "rancher_admin_password": "x",
+            "gitea_admin_password": "gitea-x",
+        },
         "vms": {"rancher": {}},
     }
     phase = RancherPhase(cfg)

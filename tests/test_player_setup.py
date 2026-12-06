@@ -118,10 +118,13 @@ def test_setup_needs_root(monkeypatch):
 
 
 def test_player_is_a_registered_command():
+    from click import Context
+
     from rodeo.cli import cli
 
-    assert "player" in cli.commands
-    assert set(cli.commands["player"].commands) == {"serve", "setup", "test", "link"}
+    player = cli.get_command(Context(cli), "player")
+    assert player is not None
+    assert set(player.commands) == {"serve", "setup", "test", "link"}
 
 
 def test_config_is_valid_json():

@@ -53,7 +53,8 @@ def gen_token() -> str:
     return secrets.token_urlsafe(24)
 
 
-def write_secrets_file(path: Path, password: str, token: str) -> None:
+def write_secrets_file(path: Path, password: str, token: str,
+                       gitea_password: str | None = None) -> None:
     """Write ~/.rodeo/secrets.yaml (chmod 600) with explicit per-service passwords + token.
 
     One shared ``password`` covers every VM-console/admin credential across all
@@ -62,10 +63,15 @@ def write_secrets_file(path: Path, password: str, token: str) -> None:
     ``rancher_vm_password`` is suse-edge's OS console password for the Rancher/EIB
     VMs; without it here, ``??rancher_vm_password`` in that profile's plan never
     resolves and the deploy fails closed on a missing secret.
+    ``gitea_admin_password`` is always distinct: Gitea is player-reachable.
     """
     from .redact import register_secret
 
+    gitea = gitea_password or random_password()
+    while gitea == password:
+        gitea = random_password()
     register_secret(password)
+    register_secret(gitea)
     register_secret(token)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
@@ -75,11 +81,13 @@ def write_secrets_file(path: Path, password: str, token: str) -> None:
         "# harvester_admin_password — Harvester web UI admin account\n"
         "# rancher_admin_password   — Rancher web UI admin account\n"
         "# rancher_vm_password      — OS console for suse-edge's Rancher/EIB VMs\n"
+        "# gitea_admin_password     — Gitea admin (must differ from Rancher)\n"
         "# harvester_token          — cluster join token (shared by all nodes)\n"
         f'harvester_os_password: "{password}"\n'
         f'harvester_admin_password: "{password}"\n'
         f'rancher_admin_password: "{password}"\n'
         f'rancher_vm_password: "{password}"\n'
+        f'gitea_admin_password: "{gitea}"\n'
         f'harvester_token: "{token}"\n'
     )
     path.chmod(stat.S_IRUSR | stat.S_IWUSR)  # 0600
@@ -136,11 +144,24 @@ def ensure_secrets_file(path: Path | None = None, force: bool = False) -> tuple[
     if path.exists() and not force:
         password, token = read_secrets_file(path)
         if password and token:
+            _ensure_gitea_admin_password(path)
             return password, token, False
     password = random_password()
     token = gen_token()
     write_secrets_file(path, password, token)
     return password, token, True
+
+
+def _ensure_gitea_admin_password(path: Path) -> None:
+    """Append a distinct gitea_admin_password when an older secrets file lacks one."""
+    have = _read_secrets(path)
+    if have.get("gitea_admin_password") not in (None, ""):
+        return
+    rancher = str(have.get("rancher_admin_password") or have.get("harvester_os_password") or "")
+    gitea = random_password()
+    while rancher and gitea == rancher:
+        gitea = random_password()
+    append_secret(path, "gitea_admin_password", gitea)
 
 
 def plan_secret_keys(obj: object) -> set[str]:

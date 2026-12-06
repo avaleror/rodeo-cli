@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rodeo.dev/schema/stack-v0.1.json",
+  "title": "rodeo lever stack",
+  "description": "Desired infra for Option A lever (host + VMs + networks). Workshop product fields are forbidden here.",
+  "type": "object",
+  "required": ["$schema", "v", "name"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "v": { "const": "0.1" },
+    "name": { "type": "string", "minLength": 1 },
+    "backend": {
+      "type": "string",
+      "enum": ["libvirt-direct"],
+      "default": "libvirt-direct"
+    },
+    "networks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "mode"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "mode": { "type": "string", "enum": ["bridge"] },
+          "bridge": { "type": "string" }
+        }
+      },
+      "description": "Bridge-only in v0.1. Shared default NAT is refused."
+    },
+    "vms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "memory_mib": { "type": "integer", "minimum": 256 },
+          "vcpus": { "type": "integer", "minimum": 1 },
+          "disks": { "type": "array", "items": { "type": "object" } },
+          "nics": { "type": "array", "items": { "type": "object" } },
+          "start": {
+            "type": "string",
+            "enum": ["apply", "later"],
+            "default": "apply"
+          },
+          "opaque_user_data": {
+            "type": "string",
+            "description": "Opaque seed blob (Harvester/combustion/cloud-init); lever does not interpret."
+          }
+        }
+      }
+    },
+    "open_ports": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["port"],
+        "properties": {
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "proto": { "type": "string", "enum": ["tcp", "udp"], "default": "tcp" }
+        }
+      }
+    }
+  }
+}

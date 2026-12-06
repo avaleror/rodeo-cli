@@ -152,16 +152,22 @@ def _print_agent_kit() -> None:
     kit = agent_kit_report()
     console.print()
     console.print("[bold]Agent kit[/bold] (a mistake filter, not a boundary)")
+    if kit.get("generic_deny_present"):
+        console.print(f"  [green]✓[/green]  generic deny policy in {kit['generic_deny']}")
+    else:
+        console.print(f"  [yellow]⚠[/yellow]  no generic deny policy in {kit['lab']}: "
+                      "run [bold]rodeo agent-setup[/bold]")
     if kit["claude_code"]:
-        console.print(f"  [green]✓[/green]  Claude Code kit in {kit['settings']}")
+        console.print(f"  [green]✓[/green]  Claude Code adapter in {kit['settings']}")
     else:
         why = f" ({kit['problem']})" if kit["problem"] else ""
-        console.print(f"  [yellow]⚠[/yellow]  no Claude Code kit in {kit['lab']}{why}: "
+        console.print(f"  [yellow]⚠[/yellow]  no Claude Code adapter in {kit['lab']}{why}: "
                       "run [bold]rodeo agent-setup[/bold]")
         if kit["in_claude_code"]:
             console.print("  [yellow]⚠[/yellow]  this is a Claude Code session running without the kit")
     for client in kit["clients_without_kit"]:
-        console.print(f"  [yellow]⚠[/yellow]  {client}: no kit for this client")
+        console.print(f"  [yellow]⚠[/yellow]  {client}: no dedicated adapter yet "
+                      "(use MCP + .rodeo/agent-deny.json)")
 
 
 def _print_lab_images() -> None:

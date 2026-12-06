@@ -1619,12 +1619,16 @@ class AwsHostProvider:
                 ids = [iid for _, iid in targets]
                 try:
                     rec2.terminate_instances(InstanceIds=ids)
-                    terminated_ids.update(ids)
+                    states = self._confirm_terminating(rec2, ids)
+                    confirmed = {
+                        iid for iid, st in states.items()
+                        if st in ("terminated", "shutting-down")
+                    }
+                    terminated_ids.update(confirmed)
                     self._ledger_terminate(rcfg, [i for i in lab if i["InstanceId"] in ids])
                     self._drop_ttl_alarms(rcfg, ids)
                     results += [
-                        DeprovisionResult(id=hid, ok=True, provider_id=iid, detail="terminating")
-                        for hid, iid in targets
+                        self._terminate_result(hid, iid, states) for hid, iid in targets
                     ]
                 except Exception as exc:  # noqa: BLE001
                     results += [
@@ -2061,6 +2065,71 @@ class AwsHostProvider:
             self._sleep(5)
         raise ConfigError(f"timed out waiting for AWS instance {instance_id} to be running")
 
+    def _confirm_terminating(
+        self, ec2: Any, instance_ids: list[str], *, timeout: float = 45.0,
+    ) -> dict[str, str]:
+        """Poll until each id is shutting-down/terminated (or timeout).
+
+        Returns ``{instance_id: state}``. ``ok`` destroy results must use these
+        observed states, not the TerminateInstances API ack alone.
+        """
+        pending = set(instance_ids)
+        states: dict[str, str] = {}
+        if not pending:
+            return states
+        deadline = time.monotonic() + timeout
+        while pending and time.monotonic() < deadline:
+            try:
+                resp = ec2.describe_instances(InstanceIds=sorted(pending))
+            except Exception as exc:  # noqa: BLE001
+                if _aws_error_parts(exc)[0] != "InvalidInstanceID.NotFound":
+                    raise
+                # Gone from the API: treat as terminated.
+                for iid in list(pending):
+                    states[iid] = "terminated"
+                    pending.discard(iid)
+                break
+            seen: set[str] = set()
+            for res in resp.get("Reservations") or []:
+                for inst in res.get("Instances") or []:
+                    iid = str(inst["InstanceId"])
+                    seen.add(iid)
+                    state = str(inst.get("State", {}).get("Name") or "")
+                    if state in ("terminated", "shutting-down"):
+                        states[iid] = state
+                        pending.discard(iid)
+                    elif state:
+                        states[iid] = state
+            for iid in list(pending - seen):
+                states[iid] = "terminated"
+                pending.discard(iid)
+            if pending:
+                self._sleep(2)
+        for iid in pending:
+            states.setdefault(iid, "unknown")
+        return states
+
+    def _terminate_result(
+        self, host_id: str, instance_id: str, states: dict[str, str],
+    ) -> DeprovisionResult:
+        """Build a DeprovisionResult from observed terminate state."""
+        state = states.get(instance_id, "unknown")
+        if state in ("terminated", "shutting-down"):
+            return DeprovisionResult(
+                id=host_id, ok=True, provider_id=instance_id, detail=state,
+            )
+        if state == "unknown":
+            return DeprovisionResult(
+                id=host_id, ok=False, provider_id=instance_id,
+                error="terminate accepted but instance state not observed",
+                detail="pending",
+            )
+        return DeprovisionResult(
+            id=host_id, ok=False, provider_id=instance_id,
+            error=f"terminate accepted but instance still {state}",
+            detail="pending",
+        )
+
     # SLES PAYG on EC2 registers its repositories (guestregister) up to a minute after
     # sshd answers, and the installer's zypper fails with "No repositories defined"
     # (exit 104) until then. Same wait as the GCP provider. Count enabled repo rows
@@ -2376,11 +2445,12 @@ class AwsHostProvider:
         inst = self._operator_of(lab)
         results: list[DeprovisionResult] = []
         if inst is not None:
-            ec2.terminate_instances(InstanceIds=[inst["InstanceId"]])
+            iid = inst["InstanceId"]
+            ec2.terminate_instances(InstanceIds=[iid])
+            states = self._confirm_terminating(ec2, [iid])
             self._ledger_terminate(config, [inst])
-            self._drop_ttl_alarms(config, [inst["InstanceId"]])
-            results.append(DeprovisionResult(id=ROLE_OPERATOR, ok=True,
-                                             provider_id=inst["InstanceId"], detail="terminating"))
+            self._drop_ttl_alarms(config, [iid])
+            results.append(self._terminate_result(ROLE_OPERATOR, iid, states))
         else:
             results.append(DeprovisionResult(id=ROLE_OPERATOR, ok=True, detail="no operator host"))
         try:
@@ -2431,11 +2501,12 @@ class AwsHostProvider:
         results: list[DeprovisionResult] = []
         inst = self._portal_of(lab)
         if inst is not None:
-            ec2.terminate_instances(InstanceIds=[inst["InstanceId"]])
+            iid = inst["InstanceId"]
+            ec2.terminate_instances(InstanceIds=[iid])
+            states = self._confirm_terminating(ec2, [iid])
             self._ledger_terminate(config, [inst])
-            self._drop_ttl_alarms(config, [inst["InstanceId"]])
-            results.append(DeprovisionResult(id=ROLE_PORTAL, ok=True,
-                                             provider_id=inst["InstanceId"], detail="terminating"))
+            self._drop_ttl_alarms(config, [iid])
+            results.append(self._terminate_result(ROLE_PORTAL, iid, states))
         else:
             results.append(DeprovisionResult(id=ROLE_PORTAL, ok=True, detail="no portal instance"))
         try:
@@ -2569,12 +2640,13 @@ class AwsHostProvider:
             )
         results: list[DeprovisionResult] = []
         if insts:
-            ec2.terminate_instances(InstanceIds=[i["InstanceId"] for i in insts])
+            ids = [i["InstanceId"] for i in insts]
+            ec2.terminate_instances(InstanceIds=ids)
+            states = self._confirm_terminating(ec2, ids)
             self._ledger_terminate(config, insts)
-            self._drop_ttl_alarms(config, [i["InstanceId"] for i in insts])
+            self._drop_ttl_alarms(config, ids)
             results += [
-                DeprovisionResult(id=_tag(i, TAG_HOST_ID) or i["InstanceId"], ok=True,
-                                  provider_id=i["InstanceId"], detail="terminating")
+                self._terminate_result(_tag(i, TAG_HOST_ID) or i["InstanceId"], i["InstanceId"], states)
                 for i in insts
             ]
         for sg in sgs:
@@ -2688,20 +2760,33 @@ class AwsHostProvider:
         rows = self.expired(config, grace_minutes=grace_minutes)
         if not rows:
             return []
-        if not dry_run:
-            self._client(config).terminate_instances(InstanceIds=[r["instance"] for r in rows])
-            self._ledger_terminate(config, [
-                {"InstanceId": r["instance"],
-                 "Tags": [{"Key": TAG_WORKSHOP, "Value": r["workshop"]},
-                          {"Key": TAG_DEPLOYMENT, "Value": r["deployment"]},
-                          {"Key": TAG_OWNER, "Value": self.owner(config)},
-                          {"Key": deadman.TAG_EXPIRES_AT, "Value": r["expires_at"]}]}
-                for r in rows])
-            self._drop_ttl_alarms(config, [r["instance"] for r in rows])
-        verb = "would terminate" if dry_run else "terminated"
-        return [DeprovisionResult(id="instance", ok=True, provider_id=r["instance"],
-                                  detail=f"{verb}: expired {r['expires_at']} ({r['workshop']} {r['deployment']})")
-                for r in rows]
+        if dry_run:
+            return [DeprovisionResult(
+                id="instance", ok=True, provider_id=r["instance"],
+                detail=f"would terminate: expired {r['expires_at']} ({r['workshop']} {r['deployment']})",
+            ) for r in rows]
+        ec2 = self._client(config)
+        ids = [r["instance"] for r in rows]
+        ec2.terminate_instances(InstanceIds=ids)
+        states = self._confirm_terminating(ec2, ids)
+        self._ledger_terminate(config, [
+            {"InstanceId": r["instance"],
+             "Tags": [{"Key": TAG_WORKSHOP, "Value": r["workshop"]},
+                      {"Key": TAG_DEPLOYMENT, "Value": r["deployment"]},
+                      {"Key": TAG_OWNER, "Value": self.owner(config)},
+                      {"Key": deadman.TAG_EXPIRES_AT, "Value": r["expires_at"]}]}
+            for r in rows])
+        self._drop_ttl_alarms(config, ids)
+        out: list[DeprovisionResult] = []
+        for r in rows:
+            base = self._terminate_result("instance", r["instance"], states)
+            stamp = f"expired {r['expires_at']} ({r['workshop']} {r['deployment']})"
+            detail = f"{base.detail}: {stamp}" if base.detail else stamp
+            out.append(DeprovisionResult(
+                id=base.id, ok=base.ok, error=base.error,
+                provider_id=base.provider_id, detail=detail,
+            ))
+        return out
 
     def prune_orphans(self, config: dict[str, Any], *, grace_hours: float = ORPHAN_GRACE_HOURS,
                       dry_run: bool = False) -> list[DeprovisionResult]:

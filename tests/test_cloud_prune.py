@@ -70,8 +70,15 @@ class FakeEc2:
                     raise AssertionError(op)
         return P()
 
-    def describe_instances(self, Filters):
-        return {"Reservations": [{"Instances": [i for i in self.instances if self._match(i, Filters)]}]}
+    def describe_instances(self, Filters=None, InstanceIds=None):
+        if InstanceIds is not None:
+            want = set(InstanceIds)
+            return {"Reservations": [{"Instances": [
+                i for i in self.instances if i["InstanceId"] in want
+            ]}]}
+        return {"Reservations": [{"Instances": [
+            i for i in self.instances if self._match(i, Filters or [])
+        ]}]}
 
     def describe_key_pairs(self, Filters):
         return {"KeyPairs": [p for p in self.pairs.values() if self._match(p, Filters)]}
@@ -88,6 +95,10 @@ class FakeEc2:
 
     def terminate_instances(self, InstanceIds):  # only for expired instances
         self.terminated += InstanceIds
+        by_id = {i["InstanceId"]: i for i in self.instances}
+        for iid in InstanceIds:
+            if iid in by_id:
+                by_id[iid]["State"] = {"Name": "shutting-down"}
 
 
 def _inst(dep, state="running", **kw):
@@ -216,7 +227,7 @@ def test_terminate_expired_dry_run_then_for_real():
     assert all(r.detail.startswith("would terminate") for r in dry) and fake.terminated == []
     done = _aws(fake).terminate_expired({"region": "eu-north-1"})
     assert sorted(fake.terminated) == ["i-late", "i-stopped"]
-    assert all(r.detail.startswith("terminated") for r in done)
+    assert all(r.ok and r.detail.split(":", 1)[0] in ("terminated", "shutting-down") for r in done)
 
 
 def test_cloud_prune_terminates_expired_unless_kept(monkeypatch):

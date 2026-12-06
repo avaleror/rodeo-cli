@@ -10,7 +10,11 @@ def _cfg():
     return {
         "network": {"vip": "10.0.0.10", "rancher_ip": "10.0.0.9",
                     "gateway": "10.0.0.1", "dns_domain": "lab.example"},
-        "credentials": {"harvester_admin_password": "x", "rancher_admin_password": "x"},
+        "credentials": {
+            "harvester_admin_password": "x",
+            "rancher_admin_password": "x",
+            "gitea_admin_password": "gitea-x",
+        },
         "vms": {"rancher": {}},
     }
 
@@ -145,16 +149,27 @@ def test_no_player_key_leaves_the_definitions_alone(monkeypatch):
     assert "STUDENTKEY=''" in _captured_gitea_script()
 
 
-def test_gitea_admin_never_gets_a_fixed_password():
-    """2026-12-01 audit: without gitea_admin_password in the plan, the admin used
-    the fixed "gitea-lab", and the Gitea UI is a player tab. Now it is the lab's
-    generated Rancher password, like suse-telco."""
+def test_gitea_admin_never_shares_rancher_password():
+    """Gitea is a player tab: a resolved Rancher password without a distinct
+    gitea_admin_password fails closed (no silent share, no fixed gitea-lab)."""
+    from rodeo.config import ConfigError
+
     cfg = _cfg()
-    cfg["credentials"]["rancher_admin_password"] = "Generated-Rancher-Pw-9"  # gitleaks:allow (fake fixture)
-    phase = RancherPhase(cfg)
-    assert phase.gitea_password == cfg["credentials"]["rancher_admin_password"]
-    cfg["credentials"]["gitea_admin_password"] = "Own-Gitea-Pw-7"  # gitleaks:allow (fake fixture)
-    assert RancherPhase(cfg).gitea_password == cfg["credentials"]["gitea_admin_password"]
+    cfg["credentials"]["rancher_admin_password"] = "Generated-Rancher-Pw-9"  # gitleaks:allow
+    del cfg["credentials"]["gitea_admin_password"]
+    try:
+        RancherPhase(cfg)
+        raise AssertionError("expected ConfigError")
+    except ConfigError as exc:
+        assert "gitea_admin_password" in str(exc)
+    cfg["credentials"]["gitea_admin_password"] = "Own-Gitea-Pw-7"  # gitleaks:allow
+    assert RancherPhase(cfg).gitea_password == "Own-Gitea-Pw-7"
+    cfg["credentials"]["gitea_admin_password"] = "Generated-Rancher-Pw-9"  # gitleaks:allow
+    try:
+        RancherPhase(cfg)
+        raise AssertionError("expected ConfigError for shared password")
+    except ConfigError as exc:
+        assert "must differ" in str(exc)
 
 
 def test_existing_gitea_admin_gets_this_labs_password():

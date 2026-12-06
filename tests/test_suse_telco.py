@@ -434,6 +434,7 @@ def _telco_phase(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     cfg = _telco_cfg()
     cfg["credentials"]["rancher_admin_password"] = "Rancher-Secret-123"
+    cfg["credentials"]["gitea_admin_password"] = "Gitea-Secret-456"
     return TelcoPhase(cfg)
 
 
@@ -500,8 +501,8 @@ def test_gitea_manifest(monkeypatch, tmp_path):
 def test_gitea_mirrors_the_site_console(monkeypatch, tmp_path):
     p = _telco_phase(monkeypatch, tmp_path)
     assert p.gitea_repo_url == "http://192.168.122.10:3000/gitea/telco-site-console.git"
-    # No gitea_admin_password in the plan: the generated Rancher one, not "gitea-lab".
-    assert p.gitea_password == p.rancher_password != "gitea-lab"
+    # Distinct gitea_admin_password is required (never shares Rancher).
+    assert p.gitea_password == "Gitea-Secret-456" != p.rancher_password
     scripts, _ = _run_mgmt(p)
     script = next(s for s in scripts if "deployment/gitea" in s)
     assert "/repos/migrate" in script
@@ -634,6 +635,7 @@ def _phase_with_base(monkeypatch, tmp_path, scc="SCC-TEST-CODE", edition="produc
     cfg["storage"] = {"image_dir": str(tmp_path / "images")}
     cfg["credentials"].update({
         "rancher_admin_password": "Rancher-Secret-123",  # gitleaks:allow (fake fixture)
+        "gitea_admin_password": "Gitea-Secret-456",  # gitleaks:allow (fake fixture)
         "mgmt_root_password": "Mgmt-Secret-123",  # gitleaks:allow (fake fixture)
         "scc_registration_code": scc,
     })

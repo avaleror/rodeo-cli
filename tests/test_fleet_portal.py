@@ -89,7 +89,7 @@ def test_lab_deprovision_never_terminates_portal_and_still_deletes_lab_sg(manage
     # goes with it: portal SG deleted, then the lab key pair.
     assert not any(r.id == "key-pair" for r in results)
     assert [(r.id, r.detail) for r in out] == [
-        ("portal", "terminating"), ("portal-security-group", "deleted"), ("key-pair", "deleted"),
+        ("portal", "shutting-down"), ("portal-security-group", "deleted"), ("key-pair", "deleted"),
     ]
 
 

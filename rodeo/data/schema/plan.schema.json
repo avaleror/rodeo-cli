@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rodeo.dev/schema/plan-v0.1.json",
+  "title": "rodeo lever plan",
+  "description": "Actions lever will take for a stack (diff / apply preview).",
+  "type": "object",
+  "required": ["$schema", "v", "stack", "actions"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "v": { "const": "0.1" },
+    "stack": { "type": "string", "description": "Stack name" },
+    "hash": {
+      "type": "string",
+      "description": "Spec hash placeholder (P6/P7); may be empty in early Option A"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["op", "target"],
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": ["define", "start", "destroy", "eject", "open_ports", "noop"]
+          },
+          "target": { "type": "string" },
+          "detail": { "type": "string" }
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["class", "message"],
+        "properties": {
+          "class": { "type": "string" },
+          "message": { "type": "string" },
+          "retryable": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

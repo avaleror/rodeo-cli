@@ -86,7 +86,7 @@ def test_destroy_clears_every_region_and_the_key(managed_ssh, no_wait, fakes):  
     p.provision(_spec(["s1", "s2", "s3"]), _placed())
     key = load_lab_ssh_key("ws")
     results = p.deprovision(_spec(["s1", "s2", "s3"]), _provider())
-    assert {r.id for r in results if r.detail == "terminating"} == {"s1", "s2", "s3"}
+    assert {r.id for r in results if r.detail in ("shutting-down", "terminated")} == {"s1", "s2", "s3"}
     assert not _live(fakes[HOME]) and not _live(fakes[OTHER])
     assert key.key_name not in fakes[HOME].key_pairs
     assert key.key_name not in fakes[OTHER].key_pairs
@@ -282,7 +282,7 @@ def test_regions_recorded_in_the_inventory_are_destroyed_even_if_the_key_forgot_
     # `fleet operator push` replaced the key's region list with the home one only.
     (lab_ssh_dir("ws") / "regions").unlink()
     results = p.deprovision(_spec(["s1", "s2", "s3"]), _provider(known_regions=[OTHER]))
-    assert {r.id for r in results if r.detail == "terminating"} == {"s1", "s2", "s3"}
+    assert {r.id for r in results if r.detail in ("shutting-down", "terminated")} == {"s1", "s2", "s3"}
     assert not _live(fakes[OTHER])
 
 

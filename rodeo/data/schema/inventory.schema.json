@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rodeo.dev/schema/inventory-v0.1.json",
+  "title": "rodeo lever inventory",
+  "description": "Infra-only projection after apply. No workshop product keys (harvester/rancher/pxe/downstream_clusters).",
+  "type": "object",
+  "required": ["$schema", "v", "stack", "vms"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "v": { "const": "0.1" },
+    "stack": { "type": "string" },
+    "backend": { "type": "string", "enum": ["libvirt-direct"] },
+    "networks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "mode"],
+        "properties": {
+          "name": { "type": "string" },
+          "mode": { "type": "string" },
+          "bridge": { "type": "string" }
+        }
+      }
+    },
+    "vms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "uuid", "readiness"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "uuid": { "type": "string" },
+          "mac": { "type": "string" },
+          "ip": { "type": "string" },
+          "readiness": {
+            "type": "string",
+            "enum": ["defined", "powered_on", "ssh_ok"]
+          },
+          "metadata": {
+            "type": "object",
+            "description": "libvirt metadata stamps (stack, owner, spec hash)",
+            "properties": {
+              "stack": { "type": "string" },
+              "owner": { "type": "string" },
+              "spec_hash": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

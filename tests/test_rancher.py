@@ -21,7 +21,11 @@ def cfg():
             "gateway": "10.0.0.1",
             "dns_domain": "lab.example",
         },
-        "credentials": {"harvester_admin_password": "Secret123", "rancher_admin_password": "Secret123"},
+        "credentials": {
+            "harvester_admin_password": "Secret123",
+            "rancher_admin_password": "Secret123",
+            "gitea_admin_password": "GiteaSecret456",
+        },
         "vms": {
             "harvester1": {}, "harvester2": {}, "harvester3": {}, "rancher": {},
         },

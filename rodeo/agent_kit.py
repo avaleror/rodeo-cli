@@ -1,10 +1,14 @@
-"""The Claude Code kit ``rodeo agent-setup`` writes into a lab directory.
+"""Containment kits ``rodeo agent-setup`` writes into a lab directory.
 
-A mistake filter, not a boundary: project settings that deny ``rodeo``,
-``sudo``, ``virsh`` and ssh to the lab's hosts in the agent's shell, plus a
-PreToolUse hook (``rodeo/agent_guard.py``) that sends the model to the rodeo
-MCP tools. The same user can edit or delete the file, so it stops a confused
-model, not a hostile one.
+A mistake filter, not a boundary: deny ``rodeo``, ``sudo``, ``virsh`` and ssh
+to the lab's hosts in the agent's shell, plus (for Claude Code) a PreToolUse
+hook (``rodeo/agent_guard.py``) that sends the model to the rodeo MCP tools.
+The same user can edit or delete the files, so this stops a confused model,
+not a hostile one.
+
+Policy data is client-neutral (``deny_policy``). Claude Code is one adapter;
+a generic ``.rodeo/agent-deny.json`` is written for every other agent. Cursor /
+Codex / Gemini adapters can emit from the same policy later.
 
 The merge only adds: the user's rules and hooks are kept as they are, and a
 second run changes nothing unless the lab's hosts or rodeo's interpreter moved
@@ -22,13 +26,15 @@ from typing import Any
 from .config import ConfigError
 
 SETTINGS_REL = Path(".claude") / "settings.json"
+GENERIC_DENY_REL = Path(".rodeo") / "agent-deny.json"
 #: Marks rodeo's own hook entry in the settings (the guard script's file name).
 GUARD_MARK = "agent_guard.py"
 BASE_DENY = ("Bash(rodeo)", "Bash(rodeo *)", "Bash(sudo *)", "Bash(virsh *)")
-#: MCP clients that have no kit yet, with the config file that shows they are set up.
+#: MCP clients that have no dedicated kit emitter yet (generic JSON still applies).
 CLIENTS_WITHOUT_KIT = {
     "Gemini CLI": (".gemini/settings.json",),
     "Codex CLI": (".codex/config.toml",),
+    "Cursor": (".cursor",),
 }
 
 # Hosts end up inside a shell command (the hook) and permission rules, so only
@@ -75,6 +81,19 @@ def lab_hosts(lab: Path) -> list[str]:
         if _HOST.match(h) and h not in out:
             out.append(h)
     return out
+
+
+def deny_policy(hosts: list[str]) -> dict[str, Any]:
+    """Client-neutral deny semantic for any agent kit adapter."""
+    return {
+        "v": 1,
+        "kind": "rodeo-agent-deny",
+        "note": "Mistake filter only. Not a security boundary.",
+        "deny_programs": ["rodeo", "sudo", "virsh"],
+        "deny_ssh_hosts": list(hosts),
+        "route_to": "mcp",
+        "claude_code_bash_rules": deny_rules(hosts),
+    }
 
 
 def deny_rules(hosts: list[str]) -> list[str]:
@@ -157,22 +176,37 @@ def merge(settings: dict[str, Any], hosts: list[str]) -> dict[str, Any]:
 
 
 def install(lab: Path) -> tuple[Path, bool]:
-    """Write the kit into ``lab``. Returns the settings path and whether it changed."""
+    """Write kits into ``lab``. Returns the Claude settings path and whether anything changed."""
     from .labfs import write_lab_file
 
+    hosts = lab_hosts(lab)
     path = lab / SETTINGS_REL
     current = _read(path)
     before = json.dumps(current, sort_keys=True)
-    merged = merge(json.loads(before), lab_hosts(lab))
-    if json.dumps(merged, sort_keys=True) == before:
-        return path, False
-    write_lab_file(lab, SETTINGS_REL, json.dumps(merged, indent=2) + "\n", 0o644)
-    return path, True
+    merged = merge(json.loads(before), hosts)
+    changed = json.dumps(merged, sort_keys=True) != before
+    if changed:
+        write_lab_file(lab, SETTINGS_REL, json.dumps(merged, indent=2) + "\n", 0o644)
+
+    policy = deny_policy(hosts)
+    generic = lab / GENERIC_DENY_REL
+    prev = ""
+    if generic.exists() and not generic.is_symlink():
+        try:
+            prev = generic.read_text()
+        except OSError:
+            prev = ""
+    text = json.dumps(policy, indent=2) + "\n"
+    if text != prev:
+        write_lab_file(lab, GENERIC_DENY_REL, text, 0o644)
+        changed = True
+    return path, changed
 
 
 def status(lab: Path) -> dict[str, Any]:
-    """Whether the Claude Code kit is in ``lab``, and which other clients have no kit."""
+    """Whether kits are in ``lab``, and which clients still need a dedicated adapter."""
     path = lab / SETTINGS_REL
+    generic = lab / GENERIC_DENY_REL
     try:
         settings = _read(path)
         deny = (settings.get("permissions") or {}).get("deny") or []
@@ -193,7 +227,10 @@ def status(lab: Path) -> dict[str, Any]:
     return {
         "lab": str(lab),
         "settings": str(path),
+        "generic_deny": str(generic),
+        "generic_deny_present": generic.is_file(),
         "claude_code": present,
         "problem": problem,
         "clients_without_kit": without,
+        "note": "Kits are mistake filters, not a security boundary.",
     }

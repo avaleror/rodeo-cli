@@ -82,7 +82,11 @@ def _cfg() -> dict:
     return {
         "network": {"vip": "10.0.0.10", "rancher_ip": "10.0.0.9",
                     "gateway": "10.0.0.1", "dns_domain": "lab.example"},
-        "credentials": {"harvester_admin_password": "x", "rancher_admin_password": "x"},
+        "credentials": {
+            "harvester_admin_password": "x",
+            "rancher_admin_password": "x",
+            "gitea_admin_password": "gitea-x",
+        },
         "vms": {"rancher": {}},
     }
 
@@ -267,7 +271,11 @@ def _telco(monkeypatch, tmp_path, **cache):
     monkeypatch.setenv("HOME", str(tmp_path))
     cfg = get_profile("suse-telco").default_cfg()
     cfg.update({"type": "suse-telco", "name": "suse-telco-test"})
-    cfg["credentials"] = {"bmc_password": "b", "rancher_admin_password": "r"}
+    cfg["credentials"] = {
+        "bmc_password": "b",
+        "rancher_admin_password": "r",
+        "gitea_admin_password": "g",
+    }
     cfg.setdefault("telco", {}).setdefault("image_cache", {}).update(cache)
     p = TelcoPhase(cfg)
     cap = _Capture(stdout="Ready\n")
@@ -305,7 +313,11 @@ def test_telco_rancher_repo_from_plan(monkeypatch, tmp_path, marker):
     monkeypatch.setenv("HOME", str(tmp_path))
     cfg = get_profile("suse-telco").default_cfg()
     cfg.update({"type": "suse-telco", "name": "t"})
-    cfg["credentials"] = {"bmc_password": "b", "rancher_admin_password": "r"}
+    cfg["credentials"] = {
+        "bmc_password": "b",
+        "rancher_admin_password": "r",
+        "gitea_admin_password": "g",
+    }
     cfg.setdefault("telco", {})["rancher_repo"] = {"name": _payload(marker), "url": _payload(marker)}
     p = TelcoPhase(cfg)
     assert p.RANCHER_REPO_NAME == _payload(marker)

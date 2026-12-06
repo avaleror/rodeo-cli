@@ -58,18 +58,32 @@ _COMMANDS: dict[str, tuple[str, str]] = {
 
 
 class _RodeoGroup(click.Group):
-    """Lazy command loader; turn ConfigError into a clean message."""
+    """Lazy command loader; turn ConfigError into a clean message.
+
+    Eagerly registered commands (``@group.command`` in tests, nested groups)
+    win over the lazy table. The main ``cli`` group has an empty registry and
+    loads from ``_COMMANDS`` on first use.
+    """
 
     def list_commands(self, ctx: click.Context) -> list[str]:
+        registered = super().list_commands(ctx)
+        if registered:
+            return registered
         return sorted(_COMMANDS)
 
     def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
+        cmd = super().get_command(ctx, cmd_name)
+        if cmd is not None:
+            return cmd
         spec = _COMMANDS.get(cmd_name)
         if spec is None:
             return None
         mod_name, attr = spec
         mod = importlib.import_module(f".commands.{mod_name}", __package__)
-        return getattr(mod, attr)
+        cmd = getattr(mod, attr)
+        # Cache so ``cli.commands`` sees it after first resolve (tests inspect it).
+        self.commands[cmd_name] = cmd
+        return cmd
 
     def invoke(self, ctx: click.Context) -> Any:
         try:

@@ -7,10 +7,8 @@ from importlib.resources import files
 from pathlib import Path
 
 import pytest
-from click.testing import CliRunner
 
 from rodeo.builder.api import Api
-from rodeo.cli import cli
 from rodeo.mcp import tools as mcp_tools
 from rodeo.secretgen import ensure_secrets_file, write_secrets_file
 
@@ -66,7 +64,6 @@ def test_lever_schemas_are_valid_json():
 def test_cli_registers_commands_lazily():
     """cli.py must not import command modules (or AWS) at import time."""
     import ast
-    from pathlib import Path
 
     import rodeo.cli as cli_mod
 

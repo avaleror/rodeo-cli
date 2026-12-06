@@ -109,10 +109,35 @@ class Tool:
 
     def descriptor(self) -> dict:
         suffix = "" if not self.mutating else " CHANGES STATE."
+        # MCP tool annotations are hints for clients only; the server still
+        # enforces --allow-write / --allow-destroy (never trust the client).
+        destructive = self.name in ("rodeo_clean", "rodeo_destroy")
+        if destructive:
+            annotations = {
+                "readOnlyHint": False,
+                "destructiveHint": True,
+                "idempotentHint": False,
+                "openWorldHint": True,
+            }
+        elif self.mutating:
+            annotations = {
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": False,
+                "openWorldHint": True,
+            }
+        else:
+            annotations = {
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            }
         return {
             "name": self.name,
             "description": self.description + suffix,
             "inputSchema": self.input_schema(),
+            "annotations": annotations,
         }
 
 

@@ -21,7 +21,8 @@ only when the Api was created with ``can_save=True`` (the live server); ``github
 ``publish`` and ``github-login`` also need ``can_publish=True``, and GET ``deploy``
 with POST ``deploy`` and ``deploy-stop`` (see :mod:`.deploywork`) ``can_deploy=True``:
 a server that listens on loopback only, so nobody else can act as its user, or one
-created with ``need_login=True`` (an exposed server), where they also need a login.
+created with ``need_login=True`` (an exposed server), where **every** mutating POST
+(including ``save``, ``import``, ``workshop-rodeo`` and story actions) needs a login.
 GET ``login`` answers ``{"user"}`` for a login and ``401`` without one. GET ``vault``
 with POST ``vault-open`` (stored credentials: rodeo's own,
 :mod:`.vault`, and other engines', :mod:`.engine_credentials`) also need
@@ -345,6 +346,12 @@ class Api:
                         "vault-delete": "storing credentials",
                         "vault-open": "using stored credentials"}.get(action, "rmstory " + action)
                 return 403, {"error": "{} needs the rodeo builder server".format(what)}
+            # Exposed builders (--expose / non-loopback): every mutating POST needs a login.
+            # Deploy/vault already checked below; save/import/workshop-rodeo/story/github must too.
+            if self.need_login and action not in DEPLOY_ACTIONS and action not in VAULT_ACTIONS:
+                refused = self._login(auth)
+                if refused is not None:
+                    return refused
             if action in GITHUB_ACTIONS:
                 return self._github(action, body)
             if action in DEPLOY_ACTIONS:

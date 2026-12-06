@@ -70,6 +70,7 @@ rancher_tls:
 credentials:
   # ??placeholders resolved from ~/.rodeo/secrets.yaml at load time.
   rancher_admin_password: "??rancher_admin_password"
+  gitea_admin_password: "??gitea_admin_password"
   # OS console password for the Rancher and EIB VMs.
   rancher_vm_password: "??rancher_vm_password"
 

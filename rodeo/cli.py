@@ -1,58 +1,77 @@
 """rodeo — SUSE Virtualization Rodeo CLI entry point."""
 from __future__ import annotations
 
+import importlib
+from typing import Any
+
 import click
 from rich.console import Console
 from rich.markup import escape
 
 from . import __version__
-from .commands.agent_setup_cmd import agent_setup_cmd
-from .commands.attach import attach_cmd
-from .commands.clean import clean_cmd
-from .commands.deploy import deploy_cmd
-from .commands.doctor_cmd import doctor_cmd
-from .commands.init_cmd import init_cmd
-from .commands.install_deps import install_deps_cmd
-from .commands.install_extensions_cmd import install_extensions_cmd
-from .commands.instances_cmd import instances_cmd
-from .commands.bootstrap_cmd import bootstrap_cmd
-from .commands.builder_cmd import builder_cmd
-from .commands.export_cmd import export_cmd
-from .commands.generate_cmd import generate_cmd
-from .commands.list_cmd import list_cmd
-from .commands.logins_cmd import logins_cmd
-from .commands.logs import logs_cmd
-from .commands.mcp_cmd import mcp_cmd
-from .commands.new_cmd import new_cmd
-from .commands.plan_cmd import plan_cmd
-from .commands.player_cmd import player_cmd
-from .commands.profiles_cmd import profiles_cmd
-from .commands.restart import restart_cmd
-from .commands.ssh_cmd import ssh_cmd
-from .commands.status import status_cmd
-from .commands.story_cmd import story_cmd
-from .commands.content_cmd import content_cmd
-from .commands.stop_cmd import stop_cmd
-from .commands.start_cmd import start_cmd
-from .commands.start_if_needed_cmd import start_if_needed_cmd
-from .commands.self_update_cmd import self_update_cmd
-from .commands.set_password_cmd import set_password_cmd
-from .commands.trust_cmd import trust_cmd
-from .commands.lab_cmd import lab_cmd
-from .commands.up_cmd import up_cmd
-from .commands.pull_edge_image_cmd import pull_edge_image_cmd
-from .commands.eject_iso_cmd import eject_iso_cmd
-from .commands.watch import watch_cmd
-from .commands.fleet_cmd import fleet_cmd
-from .commands.destroy_cmd import destroy_cmd
-from .commands.cloud_cmd import cloud_cmd
 from .config import ConfigError
+
+# Command name → (module under rodeo.commands, attribute). Loaded on first use so
+# ``rodeo --help`` / MCP child starts do not import AWS, Builder, runner, etc.
+_COMMANDS: dict[str, tuple[str, str]] = {
+    "up": ("up_cmd", "up_cmd"),
+    "doctor": ("doctor_cmd", "doctor_cmd"),
+    "new": ("new_cmd", "new_cmd"),
+    "builder": ("builder_cmd", "builder_cmd"),
+    "profiles": ("profiles_cmd", "profiles_cmd"),
+    "install-deps": ("install_deps", "install_deps_cmd"),
+    "bootstrap": ("bootstrap_cmd", "bootstrap_cmd"),
+    "generate": ("generate_cmd", "generate_cmd"),
+    "init": ("init_cmd", "init_cmd"),
+    "trust": ("trust_cmd", "trust_cmd"),
+    "lab": ("lab_cmd", "lab_cmd"),
+    "plan": ("plan_cmd", "plan_cmd"),
+    "export": ("export_cmd", "export_cmd"),
+    "instances": ("instances_cmd", "instances_cmd"),
+    "logins": ("logins_cmd", "logins_cmd"),
+    "story": ("story_cmd", "story_cmd"),
+    "content": ("content_cmd", "content_cmd"),
+    "deploy": ("deploy", "deploy_cmd"),
+    "clean": ("clean", "clean_cmd"),
+    "stop": ("stop_cmd", "stop_cmd"),
+    "start": ("start_cmd", "start_cmd"),
+    "start-if-needed": ("start_if_needed_cmd", "start_if_needed_cmd"),
+    "status": ("status", "status_cmd"),
+    "watch": ("watch", "watch_cmd"),
+    "restart": ("restart", "restart_cmd"),
+    "ssh": ("ssh_cmd", "ssh_cmd"),
+    "list": ("list_cmd", "list_cmd"),
+    "logs": ("logs", "logs_cmd"),
+    "attach": ("attach", "attach_cmd"),
+    "self-update": ("self_update_cmd", "self_update_cmd"),
+    "set-password": ("set_password_cmd", "set_password_cmd"),
+    "install-extensions": ("install_extensions_cmd", "install_extensions_cmd"),
+    "pull-edge-image": ("pull_edge_image_cmd", "pull_edge_image_cmd"),
+    "eject-iso": ("eject_iso_cmd", "eject_iso_cmd"),
+    "fleet": ("fleet_cmd", "fleet_cmd"),
+    "destroy": ("destroy_cmd", "destroy_cmd"),
+    "cloud": ("cloud_cmd", "cloud_cmd"),
+    "mcp": ("mcp_cmd", "mcp_cmd"),
+    "agent-setup": ("agent_setup_cmd", "agent_setup_cmd"),
+    "player": ("player_cmd", "player_cmd"),
+}
 
 
 class _RodeoGroup(click.Group):
-    """Turn ConfigError into a clean message instead of a traceback."""
+    """Lazy command loader; turn ConfigError into a clean message."""
 
-    def invoke(self, ctx: click.Context):
+    def list_commands(self, ctx: click.Context) -> list[str]:
+        return sorted(_COMMANDS)
+
+    def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
+        spec = _COMMANDS.get(cmd_name)
+        if spec is None:
+            return None
+        mod_name, attr = spec
+        mod = importlib.import_module(f".commands.{mod_name}", __package__)
+        return getattr(mod, attr)
+
+    def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
         except ConfigError as exc:
@@ -86,45 +105,3 @@ def cli(config_dir: str | None) -> None:
     ctx = click.get_current_context()
     ctx.obj = ctx.obj or {}
     ctx.obj["config_dir"] = config_dir
-
-
-cli.add_command(up_cmd,           name="up")
-cli.add_command(doctor_cmd,       name="doctor")
-cli.add_command(new_cmd,          name="new")
-cli.add_command(builder_cmd,      name="builder")
-cli.add_command(profiles_cmd,     name="profiles")
-cli.add_command(install_deps_cmd, name="install-deps")
-cli.add_command(bootstrap_cmd,    name="bootstrap")
-cli.add_command(generate_cmd,     name="generate")
-cli.add_command(init_cmd,         name="init")
-cli.add_command(trust_cmd,        name="trust")
-cli.add_command(lab_cmd,          name="lab")
-cli.add_command(plan_cmd,         name="plan")
-cli.add_command(export_cmd,       name="export")
-cli.add_command(instances_cmd,    name="instances")
-cli.add_command(logins_cmd,       name="logins")
-cli.add_command(story_cmd,        name="story")
-cli.add_command(content_cmd,      name="content")
-cli.add_command(deploy_cmd,       name="deploy")
-cli.add_command(clean_cmd,        name="clean")
-cli.add_command(stop_cmd,              name="stop")
-cli.add_command(start_cmd,             name="start")
-cli.add_command(start_if_needed_cmd,   name="start-if-needed")
-cli.add_command(status_cmd,            name="status")
-cli.add_command(watch_cmd,        name="watch")
-cli.add_command(restart_cmd,      name="restart")
-cli.add_command(ssh_cmd,          name="ssh")
-cli.add_command(list_cmd,         name="list")
-cli.add_command(logs_cmd,         name="logs")
-cli.add_command(attach_cmd,       name="attach")
-cli.add_command(self_update_cmd,      name="self-update")
-cli.add_command(set_password_cmd,     name="set-password")
-cli.add_command(install_extensions_cmd, name="install-extensions")
-cli.add_command(pull_edge_image_cmd,  name="pull-edge-image")
-cli.add_command(eject_iso_cmd,        name="eject-iso")
-cli.add_command(fleet_cmd,            name="fleet")
-cli.add_command(destroy_cmd,          name="destroy")
-cli.add_command(cloud_cmd,            name="cloud")
-cli.add_command(mcp_cmd,              name="mcp")
-cli.add_command(agent_setup_cmd,      name="agent-setup")
-cli.add_command(player_cmd,           name="player")

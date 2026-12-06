@@ -87,6 +87,7 @@ def fake_cfg():
             "harvester_os_password": "Secret123",
             "harvester_admin_password": "Secret123",
             "rancher_admin_password": "Secret123",
+            "gitea_admin_password": "GiteaSecret456",
             "harvester_token": "test-token-123",
         },
         "ansible": {"inventory": "deployer/inventory.local"},

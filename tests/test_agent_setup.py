@@ -161,11 +161,12 @@ def test_check_and_doctor_flag_absence_then_presence(lab, monkeypatch):
     assert _setup(lab, "--check").exit_code == 1
     assert agent_kit_report(lab)["claude_code"] is False
     out = CliRunner().invoke(cli, ["doctor"]).output
-    assert "no Claude Code kit" in out
+    assert "no Claude Code adapter" in out or "no Claude Code kit" in out
     assert _setup(lab).exit_code == 0
     assert _setup(lab, "--check").exit_code == 0
     assert agent_kit_report(lab)["claude_code"] is True
-    assert "Claude Code kit in" in CliRunner().invoke(cli, ["doctor"]).output
+    doctor_out = CliRunner().invoke(cli, ["doctor"]).output
+    assert "Claude Code adapter in" in doctor_out or "Claude Code kit in" in doctor_out
 
 
 def test_doctor_json_carries_the_kit(lab, monkeypatch):

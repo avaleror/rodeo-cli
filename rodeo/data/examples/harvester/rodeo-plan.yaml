@@ -65,5 +65,6 @@ credentials:
   harvester_os_password: "??harvester_os_password"
   harvester_admin_password: "??harvester_admin_password"
   rancher_admin_password: "??rancher_admin_password"
+  gitea_admin_password: "??gitea_admin_password"
   # Cluster join token — random per environment (rodeo init generates it)
   harvester_token: "??harvester_token"

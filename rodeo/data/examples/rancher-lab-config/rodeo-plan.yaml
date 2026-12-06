@@ -33,6 +33,7 @@ resources:
 credentials:
   harvester_os_password: "??harvester_os_password"
   rancher_admin_password: "??rancher_admin_password"
+  gitea_admin_password: "??gitea_admin_password"
 
 storage:
   image_dir: /var/lib/libvirt/images

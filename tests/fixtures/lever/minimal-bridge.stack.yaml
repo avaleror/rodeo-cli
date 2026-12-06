@@ -1,6 +1,8 @@
 $schema: https://rodeo.dev/schema/stack-v0.1.json
 v: "0.1"
+id: "5b0c1a2f-0000-4000-8000-000000000001"
 name: demo-prod
+owner: team-demo
 backend: libvirt-direct
 networks:
   - name: lab-br0

@@ -1,7 +1,6 @@
-"""Option A lever package: host + booted VM + inventory JSON.
+"""Option A lever package (docs/16 phase 1 PR 1).
 
-Public verbs: plan, apply, destroy, start, stop.
-Workshop product phases stay outside this package.
+Public verb now: ``plan``. apply/destroy/start/stop raise until D7.
 """
 from __future__ import annotations
 

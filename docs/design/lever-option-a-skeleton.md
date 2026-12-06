@@ -1,42 +1,38 @@
 ---
-title: Option A lever skeleton (collaborator note)
-status: pending review and test — do not merge until humans have reviewed and tested
+title: Option A lever skeleton (phase 1 PR 1)
+status: pending review — do not merge until humans accept
 related:
   - docs/design/lever-contract-v0.1.md
-  - GitHub issue #345
+  - avaleror/rodeo-lever-design docs/13, docs/16, docs/17
+  - GitHub issue #345 / PR #346
 ---
 
-# Option A skeleton
+# Option A skeleton (trimmed)
 
-Additive package `rodeo.lever` plus CLI group `rodeo lever`.
+Additive `rodeo.lever` package. Scope matches **docs/16 phase 1 PR 1** after the docs/17 review of the first skeleton.
 
-## Commands
+## Ships now
 
 ```bash
-rodeo lever plan    --stack FILE [--out plan.json]
-rodeo lever apply   --stack FILE [--inventory inventory.json]
-rodeo lever destroy --stack FILE [-y]
-rodeo lever start   --stack FILE --vm NAME
-rodeo lever stop    --stack FILE --vm NAME
+rodeo lever plan --stack FILE [--out plan.json]
 ```
 
-Stack / plan / inventory validate against `rodeo/data/schema/*.schema.json` (v0.1).
+- Package layout + thin `LeverBackend` / `LibvirtDirectBackend` (observe only)
+- Import lint: `rodeo.lever` ↛ workshop modules
+- Q4: `names_safe_to_clean_lever` uses namespaced `<metadata>` / `lever:id`; labs keep `rodeo:plan=` description rule
+- Q7: bridge-only; refuse `default` / `virbr0` / NAT
+- Q9: `opaque_user_data` helper (attach, never parse)
+- Plan preview JSON validated against frozen plan schema
+- Contract v0.1 treated as **draft** until phase 0 / v0.2
 
-## Rules baked in
+## Explicitly deferred (docs/16 D7)
 
-| Lock | Behaviour |
-|---|---|
-| Q4 | Lever destroy refuses unmarked domains. Labs keep `names_safe_to_clean`. |
-| Q5 | start/stop only (no edit verbs). |
-| Q7 | Bridge-only; refuse `default` / `virbr0` / NAT rewrite. |
-| Q9 | `opaque_user_data` is attached, never parsed. |
-| P6–P8 | Backend protocol is durable. Ansible task files are transitional only. |
+`apply` / `destroy` / `start` / `stop` CLI verbs exist only to print a clear deferral. Real define, inventory emit, and destroy wait for the reconciler (phase 4), not transitional Ansible.
 
-## Boundary
+## Why the trim
 
-`rodeo.lever` must not import workshop modules (enforced by `tests/test_lever_import_lint.py`).
-`rodeo up` is unchanged in this PR (no call into `lever.apply` yet).
+The first push claimed apply/destroy but: define never ran, inventory invented `readiness: defined` without a domain, Ansible errors were swallowed, destroy would leak volumes, and the lab `rodeo:plan=` marker could collide with a same-named lab. See docs/17 and the PR review on #346.
 
 ## Not in this PR
 
-Per-stack NAT template, SVMM, Option B, Operations 1a, MCP lever tools, full Ansible removal, moving workshop phases onto `lever.apply`.
+Per-stack NAT, renderer, read-only live plan (phase 1 PR 3), `rodeo up` → lever, MCP tools, Option B, SVMM.

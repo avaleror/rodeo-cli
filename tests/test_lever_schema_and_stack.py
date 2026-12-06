@@ -1,4 +1,4 @@
-"""Schema validation, Q7 NAT refuse, Q9 opaque pass-through."""
+"""Schema validation, Q7 NAT refuse, Q9 opaque, plan golden."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from rodeo.lever.errors import LeverNetworkError, LeverSchemaError
-from rodeo.lever.inventory_out import build_inventory_document, build_plan_document, planned_vm_rows
+from rodeo.lever.inventory_out import build_plan_document
 from rodeo.lever.opaque import attach_opaque_user_data, seed_payload
 from rodeo.lever.stack import load_stack_file, refuse_shared_nat
 
@@ -17,6 +17,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "lever"
 def test_minimal_bridge_stack_loads():
     stack = load_stack_file(FIXTURES / "minimal-bridge.stack.yaml")
     assert stack["name"] == "demo-prod"
+    assert stack["id"]
     assert stack["networks"][0]["mode"] == "bridge"
 
 
@@ -54,25 +55,29 @@ vms:
         load_stack_file(path)
 
 
-def test_plan_and_inventory_validate():
+def test_plan_preview_and_golden():
     stack = load_stack_file(FIXTURES / "minimal-bridge.stack.yaml")
     plan = build_plan_document(stack)
     assert plan["v"] == "0.1"
     assert any(a["op"] == "define" and a["target"] == "prod1" for a in plan["actions"])
-    assert any(a["op"] == "start" and a["target"] == "prod1" for a in plan["actions"])
-    assert not any(a["op"] == "start" and a["target"] == "prod2" for a in plan["actions"])
-    inv = build_inventory_document(stack, planned_vm_rows(stack))
-    assert inv["stack"] == "demo-prod"
-    assert "harvester" not in inv
-    assert all("metadata" in vm for vm in inv["vms"])
-
-
-def test_plan_inventory_golden():
-    stack = load_stack_file(FIXTURES / "minimal-bridge.stack.yaml")
-    plan = build_plan_document(stack)
-    inv = build_inventory_document(stack, planned_vm_rows(stack))
+    assert any("deferred" in a.get("detail", "") for a in plan["actions"])
     assert plan == json.loads((FIXTURES / "minimal-bridge.plan.json").read_text())
-    assert inv == json.loads((FIXTURES / "minimal-bridge.inventory.json").read_text())
+
+
+def test_plan_warns_without_stack_id(tmp_path):
+    path = tmp_path / "noid.yaml"
+    path.write_text(
+        """
+$schema: https://rodeo.dev/schema/stack-v0.1.json
+v: "0.1"
+name: noid
+vms:
+  - name: a
+""",
+        encoding="utf-8",
+    )
+    plan = build_plan_document(load_stack_file(path))
+    assert any(e.get("class") == "identity" for e in plan["errors"])
 
 
 def test_opaque_user_data_untouched():
@@ -83,8 +88,6 @@ def test_opaque_user_data_untouched():
     assert "iptables" in blob
     seed = seed_payload(vm)
     assert seed["opaque_user_data"] == blob
-    # Must not rewrite: same string identity path
-    assert "iptables -A INPUT" in seed["opaque_user_data"]
 
 
 def test_invalid_stack_missing_version(tmp_path):

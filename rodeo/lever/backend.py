@@ -1,51 +1,25 @@
 """Thin backend protocol for Option A (decision 3).
 
-libvirt-direct is the only backend now. SVMM may implement the same ops later.
-Destination API is P6–P8 (render XML, stamp metadata, diff, define/start).
-Ansible is transitional behind LibvirtDirectBackend, not the durable contract.
+libvirt-direct wraps ``rodeo.engine.libvirt.LibvirtDriver`` in place.
+Apply/destroy verbs wait for docs/16 D7 (phase 4 reconciler). This protocol
+stays so phase 1 PR 3 can plug a read-only plan backend without reshaping the
+package.
 """
 from __future__ import annotations
 
-from typing import Any, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 
 @runtime_checkable
 class LeverBackend(Protocol):
-    """Operations today's lever path needs. Keep this small."""
+    """Minimal ops. Keep small; grow with the reconciler, not Ansible."""
 
     name: str
 
     def ensure_live(self) -> None:
-        """Raise when the hypervisor is unreachable (destroy/start/stop need it)."""
+        """Raise when the hypervisor is unreachable."""
         ...
 
     def observe_domain_xml(self, vm_name: str) -> str:
         """Domain XML or empty string when missing."""
-        ...
-
-    def domain_absent(self, vm_name: str) -> bool:
-        """True when the domain is not present (destroy success check)."""
-        ...
-
-    def start_vm(self, vm_name: str) -> None:
-        ...
-
-    def stop_vm(self, vm_name: str) -> None:
-        ...
-
-    def destroy_vm(self, vm_name: str) -> None:
-        """Hard power-off + undefine. Caller enforces ownership first."""
-        ...
-
-    def apply_define(
-        self,
-        stack: dict[str, Any],
-        *,
-        seeds: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        """Define/update VMs for *stack*. Return observed VM inventory rows.
-
-        Transitional backends may call Ansible roles. New behaviour must land
-        on the Python / libvirt metadata path (P6–P8), not new Ansible APIs.
-        """
         ...

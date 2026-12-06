@@ -2,21 +2,22 @@
   "$schema": "https://rodeo.dev/schema/plan-v0.1.json",
   "v": "0.1",
   "stack": "demo-prod",
-  "hash": "febf6f73fb29ed92",
+  "hash": "5cf28c574bf7535b",
   "actions": [
     {
       "op": "define",
       "target": "prod1",
-      "detail": "libvirt-direct"
+      "detail": "deferred: reconciler phase 4 (docs/16 D7)"
     },
     {
       "op": "start",
-      "target": "prod1"
+      "target": "prod1",
+      "detail": "deferred: after define"
     },
     {
       "op": "define",
       "target": "prod2",
-      "detail": "libvirt-direct"
+      "detail": "deferred: reconciler phase 4 (docs/16 D7)"
     },
     {
       "op": "open_ports",

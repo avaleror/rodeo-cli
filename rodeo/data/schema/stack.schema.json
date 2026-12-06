@@ -6,10 +6,19 @@
   "type": "object",
   "required": ["$schema", "v", "name"],
   "additionalProperties": false,
-  "properties": {
+    "properties": {
     "$schema": { "type": "string" },
     "v": { "const": "0.1" },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Persisted random stack id (docs/13). Optional in draft v0.1; required before apply."
+    },
     "name": { "type": "string", "minLength": 1 },
+    "owner": {
+      "type": "string",
+      "description": "Free-text owner for marks and reports (docs/13)."
+    },
     "backend": {
       "type": "string",
       "enum": ["libvirt-direct"],

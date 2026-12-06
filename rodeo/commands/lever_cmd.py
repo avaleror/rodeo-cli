@@ -1,7 +1,4 @@
-"""rodeo lever — production infra entry (Option A).
-
-plan | apply | destroy | start | stop --stack FILE
-"""
+"""rodeo lever — phase 1: plan only (docs/16 D7 defers apply/destroy)."""
 from __future__ import annotations
 
 import json
@@ -12,27 +9,28 @@ import click
 from rich.console import Console
 from rich.markup import escape
 
-from rodeo.lever import LeverError, apply, destroy, plan, start, stop
+from rodeo.lever import LeverError, plan
 
 console = Console(stderr=True)
+
+_DEFER_HELP = (
+    "Deferred until docs/16 D7 (reconciler phase 4). "
+    "This PR ships plan only. See docs/design/lever-option-a-skeleton.md."
+)
 
 
 def _die(exc: BaseException) -> None:
     console.print(f"[red]✗  {escape(str(exc))}[/red]")
-    code = 1
-    if getattr(exc, "error_class", "") == "network_refused":
-        code = 2
-    if getattr(exc, "error_class", "") == "ownership":
-        code = 2
+    code = 2 if getattr(exc, "error_class", "") in ("network_refused", "ownership") else 1
     sys.exit(code)
 
 
 @click.group("lever")
 def lever_cmd() -> None:
-    """Manage production stacks (infra only; no workshop phases).
+    """Manage production stacks (infra only).
 
-    Bridge-only apply (Q7). Unmarked domains are never destroyed (Q4).
-    Opaque user-data crosses unchanged (Q9).
+    Phase 1: ``plan`` validates the stack and prints a preview.
+    apply/destroy/start/stop wait for the reconciler (docs/16 D7).
     """
 
 
@@ -40,7 +38,7 @@ def lever_cmd() -> None:
 @click.option("--stack", "stack_path", required=True, type=click.Path(exists=True, dir_okay=False))
 @click.option("--out", "out_path", default=None, type=click.Path(dir_okay=False))
 def lever_plan(stack_path: str, out_path: str | None) -> None:
-    """Validate stack and print plan JSON."""
+    """Validate stack and print plan JSON (preview; does not touch libvirt)."""
     try:
         doc = plan(stack_path)
     except LeverError as exc:
@@ -55,68 +53,35 @@ def lever_plan(stack_path: str, out_path: str | None) -> None:
 
 @lever_cmd.command("apply")
 @click.option("--stack", "stack_path", required=True, type=click.Path(exists=True, dir_okay=False))
-@click.option(
-    "--inventory",
-    "inventory_path",
-    default="inventory.json",
-    show_default=True,
-    type=click.Path(dir_okay=False),
-)
+@click.option("--inventory", "inventory_path", default="inventory.json", type=click.Path(dir_okay=False))
 def lever_apply(stack_path: str, inventory_path: str) -> None:
-    """Apply stack (bridge-only) and write inventory JSON."""
-    try:
-        doc = apply(stack_path, inventory_path=inventory_path)
-    except LeverError as exc:
-        _die(exc)
-    console.print(
-        f"[green]✓[/green]  apply {doc['stack']} → {inventory_path} "
-        f"({len(doc.get('vms') or [])} VMs)"
-    )
+    """Not shipped yet (docs/16 D7)."""
+    _ = stack_path, inventory_path
+    _die(LeverError(_DEFER_HELP))
 
 
 @lever_cmd.command("destroy")
 @click.option("--stack", "stack_path", required=True, type=click.Path(exists=True, dir_okay=False))
-@click.option("--yes", "-y", "assume_yes", is_flag=True, help="Skip confirmation.")
+@click.option("--yes", "-y", "assume_yes", is_flag=True)
 def lever_destroy(stack_path: str, assume_yes: bool) -> None:
-    """Destroy domains owned by this stack. Refuses unmarked (Q4)."""
-    if not assume_yes and not click.confirm(
-        "Destroy lever stack domains on this host?", default=False
-    ):
-        console.print("Aborted.")
-        raise SystemExit(0)
-    try:
-        result = destroy(stack_path)
-    except LeverError as exc:
-        _die(exc)
-    console.print(
-        f"[green]✓[/green]  destroyed={result['destroyed']} "
-        f"already_gone={result['already_gone']}"
-    )
+    """Not shipped yet (docs/16 D7)."""
+    _ = stack_path, assume_yes
+    _die(LeverError(_DEFER_HELP))
 
 
 @lever_cmd.command("start")
 @click.option("--stack", "stack_path", required=True, type=click.Path(exists=True, dir_okay=False))
 @click.option("--vm", "vm_name", required=True)
 def lever_start(stack_path: str, vm_name: str) -> None:
-    """Start one VM from the stack (Q5)."""
-    try:
-        start(stack_path, vm_name)
-    except LeverError as exc:
-        _die(exc)
-    except Exception as exc:
-        _die(exc)
-    console.print(f"[green]✓[/green]  started {vm_name}")
+    """Not shipped yet (docs/16 D7)."""
+    _ = stack_path, vm_name
+    _die(LeverError(_DEFER_HELP))
 
 
 @lever_cmd.command("stop")
 @click.option("--stack", "stack_path", required=True, type=click.Path(exists=True, dir_okay=False))
 @click.option("--vm", "vm_name", required=True)
 def lever_stop(stack_path: str, vm_name: str) -> None:
-    """Stop one VM from the stack (Q5)."""
-    try:
-        stop(stack_path, vm_name)
-    except LeverError as exc:
-        _die(exc)
-    except Exception as exc:
-        _die(exc)
-    console.print(f"[green]✓[/green]  stopped {vm_name}")
+    """Not shipped yet (docs/16 D7)."""
+    _ = stack_path, vm_name
+    _die(LeverError(_DEFER_HELP))

@@ -1,0 +1,96 @@
+<!-- lever schema 1 -->
+<domain type='kvm'>
+  <name>virt-harvester1</name>
+  <uuid>6985ee4d-d881-5e4f-81d8-d7c041c2c7b6</uuid>
+  <metadata>
+    <lever:stack xmlns:lever='https://lever.example/ns/stack/1'>
+      <lever:id>9d3e7c1a-2b4f-4a6e-9c8d-0f1e2d3c4b5a</lever:id>
+      <lever:name>virt</lever:name>
+      <lever:owner>workshop</lever:owner>
+      <lever:host>kvm02</lever:host>
+    </lever:stack>
+  </metadata>
+  <memory unit='MiB'>32768</memory>
+  <vcpu placement='static'>8</vcpu>
+  <os firmware='efi'>
+    <type arch='x86_64' machine='q35'>hvm</type>
+    <firmware>
+      <feature enabled='no' name='secure-boot'/>
+      <feature enabled='no' name='enrolled-keys'/>
+    </firmware>
+  </os>
+  <features>
+    <acpi/>
+    <apic/>
+  </features>
+  <cpu mode='host-passthrough' check='none' migratable='on'/>
+  <clock offset='utc'/>
+  <on_poweroff>destroy</on_poweroff>
+  <on_reboot>restart</on_reboot>
+  <on_crash>destroy</on_crash>
+  <devices>
+    <disk type='volume' device='disk'>
+      <driver name='qemu' type='qcow2'/>
+      <source pool='lever' volume='9d3e7c1a-harvester1-os.qcow2'/>
+      <target dev='vda' bus='virtio'/>
+    </disk>
+    <disk type='volume' device='disk'>
+      <driver name='qemu' type='qcow2'/>
+      <source pool='lever' volume='9d3e7c1a-harvester1-data1.qcow2'/>
+      <target dev='vdb' bus='virtio'/>
+    </disk>
+    <disk type='volume' device='disk'>
+      <driver name='qemu' type='qcow2'/>
+      <source pool='lever' volume='9d3e7c1a-harvester1-data2.qcow2'/>
+      <target dev='vdc' bus='virtio'/>
+    </disk>
+    <disk type='file' device='cdrom'>
+      <driver name='qemu' type='raw'/>
+      <source file='/var/lib/lever/images/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.iso'/>
+      <target dev='sda' bus='sata'/>
+      <readonly/>
+    </disk>
+    <disk type='file' device='cdrom'>
+      <driver name='qemu' type='raw'/>
+      <source file='/var/lib/lever/seeds/9d3e7c1a-2b4f-4a6e-9c8d-0f1e2d3c4b5a/harvester1.iso'/>
+      <target dev='sdb' bus='sata'/>
+      <readonly/>
+    </disk>
+    <interface type='network'>
+      <mac address='0e:d4:ae:34:33:bd'/>
+      <source network='virt-mgmt'/>
+      <model type='virtio'/>
+      <boot order='2'/>
+    </interface>
+    <interface type='network'>
+      <mac address='0e:f7:14:bb:0f:5b'/>
+      <source network='virt-storage'/>
+      <model type='virtio'/>
+    </interface>
+    <interface type='bridge'>
+      <mac address='0e:99:82:84:d9:80'/>
+      <source bridge='br1'/>
+      <model type='virtio'/>
+    </interface>
+    <interface type='bridge'>
+      <mac address='0e:9d:86:67:59:f2'/>
+      <source bridge='brv201'/>
+      <model type='virtio'/>
+    </interface>
+    <interface type='bridge'>
+      <mac address='0e:be:06:d2:2c:fc'/>
+      <source bridge='brv202'/>
+      <model type='virtio'/>
+    </interface>
+    <serial type='pty'>
+      <target port='0'/>
+    </serial>
+    <console type='pty'>
+      <target type='serial' port='0'/>
+    </console>
+    <graphics type='vnc' autoport='yes' listen='127.0.0.1'/>
+    <rng model='virtio'>
+      <backend model='random'>/dev/urandom</backend>
+    </rng>
+  </devices>
+</domain>

@@ -49,3 +49,51 @@ protocol and the JSONL event envelope. Those are phase 1 PR 2 and PR 3 and later
 PR #346 (branch `cursor/option-a-lever-skeleton-1461`) is the prior art for the error class,
 the `validate` error formatting and the import-lint test. Its identity scheme, its reuse of the
 lab `rodeo:plan=` marker and its apply code were not taken, for the reasons in docs/17.
+
+## Phase 1 PR 2: identity and byte-stable renderer
+
+### What ships
+
+- `rodeo.lever.identity`, all pure functions of the stack (docs/13 Identity):
+  - `LEVER_NS` = `8263e936-68fc-48ee-b7d4-88d8bed161b7`, fixed for good.
+  - `vm_uuid`: `uuid5(LEVER_NS, "<stack id>/<vm>")`.
+  - `nic_mac`: `0e` plus the first 5 bytes of `sha256("<stack id>/<vm>/<nic name>")`, so 40 bits
+    of hash. Keyed on the NIC name, so inserting a NIC moves no other MAC.
+  - `nat_bridge`: `lv` plus 10 hex of `sha256("<stack id>/<net>")`, 12 chars.
+  - `new_stack_id`: a random UUID v4.
+  - `resolve(stack)`: per VM the domain (`<stack>-<vm>`), UUID and NICs with network and MAC.
+    `domain:`, `uuid:` and `mac:` overrides win. Domain and NAT network names over 64 chars
+    raise `LeverError`, no truncation.
+  - `collisions(stack)`: one readable line per UUID, MAC or domain name used twice inside the
+    stack, naming every user. Overrides are checked too. The per-host check is plan's job (PR 3).
+- `rodeo.lever.render`:
+  - `render(stack)` returns `{path: bytes}` under `rendered/<host>/`: `domain-<domain>.xml` per
+    VM and `network-<stack>-<net>.xml` per NAT network. Bridge and VLAN networks render no file.
+    A bridge NIC attaches to the host bridge, a VLAN NIC to `brv<tag>` (D5 path B, host prep
+    creates it).
+  - Domains: `q35`, `host-passthrough` CPU, memory in MiB, virtio NICs and disks. Disks are
+    `type='volume'` in pool `lever` (D6), volume `<short id>-<vm>-<disk>.qcow2`, short id = first
+    8 hex of the stack id. The CD-ROM is `/var/lib/lever/images/<sha256>.iso` and, when
+    `user_data` is set, a second CD-ROM `/var/lib/lever/seeds/<stack id>/<vm>.iso`, both SATA and
+    read-only. `firmware: efi` renders `<os firmware='efi'>` with secure boot and enrolled keys
+    off, the same choice as the Metal3 VMs in `vm.xml.j2`, and no loader or nvram path (E5).
+    Boot order appears only where a NIC sets `boot:`. Serial console and VNC on 127.0.0.1.
+  - NAT networks: gateway is the first address of the CIDR, DHCP range is the upper half of it,
+    one static `<host>` per NIC that sets `ip:` (render fails if the IP is outside the CIDR or is
+    the gateway). The optional `pxe` block (E3) adds dnsmasq options: TFTP root, and with
+    `script_url` the two-stage iPXE split from `network-pxe.xml.j2`, else a plain `dhcp-boot`.
+  - Both kinds carry the `<lever:stack>` mark (id, name, owner, host). `generation` and
+    `spec-hash` are live-only and never rendered.
+  - Bytes: a `<!-- lever schema 1 -->` header, single-quoted attributes, two-space indent, LF,
+    trailing newline, stack order. Built as plain strings, no template engine, so the bytes
+    depend on nothing but this module. No `<emulator>`, `<address>`, ids or `passwd`.
+  - `spec_hash(bytes)` is `sha256:<hex>` of the file. `check(stack, root)` lists the paths under
+    `root/rendered/<host>/` that differ, are missing or are extra.
+- Golden trees in `tests/fixtures/lever/render/`: the acceptance stack and a one-node stack shaped
+  like a suse-virt Harvester node (UEFI, 3 disks, 5 NICs over NAT, bridge and two VLANs).
+
+### What stays out
+
+Loading the XML into libvirt (PR 3 uses `test:///default` in CI), plan, apply, the per-host
+collision check, the pool XML, seed ISO building, `autostart` (a libvirt flag, not XML) and any
+CLI. The v0.2 schemas are unchanged. `rodeo up` and `rodeo/inventory.py` do not use any of this.

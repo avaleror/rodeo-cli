@@ -22,6 +22,8 @@
       <span id="counts" class="counts"></span>
       <button id="themeBtn" class="btn" type="button">Light</button>
       <button id="warnBtn" class="btn warn" type="button" hidden></button>
+      <button id="simplifyBtn" class="btn outline" type="button"
+        data-tip="Asks a handful of questions instead of showing every field: a workshop or a lab, step by step. Everything you answer lands on this page, so you can leave the steps at any point and carry on here.">Simplify</button>
       <button id="saveBtn" class="btn outline" type="button" hidden>Save to profiles</button>
       <span id="deployWrap" class="deploy-wrap"><button id="deployBtn" class="btn outline" type="button">Deploy</button></span>
       <button id="publishBtn" class="btn outline" type="button" data-tip="Puts this rodeo in a public GitHub repository of yours and opens a pull request that adds it to the rodeo catalog, so anyone can install it with rodeo up --profile &lt;name&gt;. Each translation gets a branch of its own.">Publish</button>
@@ -367,6 +369,35 @@
         </div>
       </div>
     </form>
+  </div>
+
+  <div id="simplifyModal" class="backdrop" hidden>
+    <div id="wizard" class="modal wizard" role="dialog" aria-modal="true" aria-labelledby="wizTitle">
+      <div class="wiz-head">
+        <h2 id="wizTitle">Step by step</h2>
+        <button id="wizClose" class="btn sm" type="button">Close</button>
+      </div>
+      <nav id="wizStrip" class="wiz-strip" aria-label="Steps"></nav>
+      <div class="wiz-split">
+        <div class="wiz-main">
+          <p id="wizQuestion" class="wiz-q"></p>
+          <p id="wizHelp" class="wiz-help muted"></p>
+          <div id="wizField" class="wiz-field"></div>
+          <p id="wizError" class="wiz-error" role="alert" hidden></p>
+        </div>
+        <aside id="wizAside" class="wiz-aside" aria-label="What you have answered">
+          <h3 class="wiz-aside-title">So far</h3>
+          <ul id="wizSummary" class="wiz-sum"></ul>
+        </aside>
+      </div>
+      <div class="modal-foot">
+        <span id="wizWhere" class="muted"></span>
+        <div>
+          <button id="wizBack" class="btn" type="button">Back</button>
+          <button id="wizNext" class="btn primary" type="button">Next</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="embedOverlay" class="backdrop" hidden>

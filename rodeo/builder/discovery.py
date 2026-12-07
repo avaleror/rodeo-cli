@@ -242,6 +242,7 @@ def workshops(sources: dict[str, Path] | None = None) -> dict[str, Any]:
             "plan": _plan_text(example),
             "chapters": chapters,
             "variants": _variants(story),
+            "strings": _strings(story / "strings"),
         })
     for src in chapter_sources() if sources else []:
         checkout = sources.get(src["id"])

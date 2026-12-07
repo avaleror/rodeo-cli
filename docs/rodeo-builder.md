@@ -26,6 +26,39 @@ it off, `--builder-host 127.0.0.1` keeps it local). With `--host 0.0.0.0` (or `:
 `rodeo builder` answers to the machine's own host names and interface addresses,
 read at each start, plus any `--allow-host`.
 
+## Step by step
+
+**Simplify**, in the top bar, asks a handful of questions instead of showing every field at
+once. It covers the shapes a session usually has:
+
+| Workflow | What it asks |
+|---|---|
+| A workshop | which workshop (or a new one), whether its instructions change, where the chapters come from, the language, the story, then the lab it runs on |
+| A lab | which lab, of any engine; one a lab-in-a-box engine runs can be changed in that engine's own UI |
+| A translation | which workshop, and the language to add |
+| Another story | which workshop, and the story to tell |
+| A deployment | which workshop, and where to build it |
+
+Every option is read from what this installation actually has: the workshops it ships or has
+checked out, the rodeo catalog, every engine's bundled profiles with their sizes, the
+deployment targets. A question is asked only when an earlier answer makes it worth asking,
+so a workshop whose instructions are left alone is never asked about its chapters.
+
+Nothing is applied until the last step. The ending offered is the one the workflow earns: a
+workshop can be saved, published or deployed; a lab on its own saved, downloaded or deployed;
+a translation or a story saved or published. The answers then land on this page, exactly as
+if they had been clicked in the panels, so leaving the steps early changes nothing and
+anything they do not ask about is still changed in the panels afterwards.
+
+The questions come from the server (`rodeo/builder/simplify.py`), one round trip per answer:
+the same sequence drives the page and anything else that can ask for it, and it is covered by
+tests rather than by clicking. A page built by `build-builder-static.py` has no server to ask,
+so it hides the button; `rodeo builder` is what the mode needs.
+
+A new lab, or changing one a lab-in-a-box engine runs, opens that engine's own builder in the
+embedded view, asking it for its simplified view (a lab-builder that has none ignores the
+request and opens as usual).
+
 ## What you compose
 
 - **Lab engine.** The engines are the rodeo types installed (a plugin's

@@ -221,6 +221,53 @@ def test_api_dispatch(labinabox_checkout):
     assert set(data) == {"engines", "workshops", "labinabox"}
 
 
+def test_simplify_answers_the_workflows_and_nothing_else_until_one_is_named():
+    status, body = Api().dispatch("simplify")
+    assert status == 200
+    assert [w["name"] for w in body["workflows"]] == ["workshop", "lab", "translation", "story", "deployment"]
+    assert (body["workflow"], body["steps"]) == ("", [])
+
+
+def test_simplify_fills_a_workflows_options_in_from_what_this_installation_has():
+    workshops = [w["id"] for w in discovery.workshops()["workshops"]]
+    status, body = Api().dispatch("simplify", params={"workflow": ["workshop"]})
+    assert status == 200
+    assert body["workflow"] == "workshop"
+    first = body["steps"][0]
+    assert [o["value"] for o in first["options"]] == [*workshops, "new"]
+    assert [s["name"] for s in body["steps"]][-2:] == ["lab", "finish"]
+
+
+def test_simplify_asks_the_next_questions_for_the_answers_given_so_far():
+    answers = json.dumps({"start": "new", "chapters_from": "import"})
+    _, body = Api().dispatch("simplify", params={"workflow": ["workshop"], "answers": [answers]})
+    assert "import_url" in [s["name"] for s in body["steps"]]
+    assert "customize" not in [s["name"] for s in body["steps"]]
+
+
+def test_simplify_hands_the_lab_over_without_the_finish_that_belongs_to_the_workshop():
+    _, body = Api().dispatch("simplify", params={"workflow": ["lab"], "continuation": ["1"]})
+    assert [s["name"] for s in body["steps"]] == ["lab_source"]
+    _, alone = Api().dispatch("simplify", params={"workflow": ["lab"]})
+    assert [s["name"] for s in alone["steps"]][-1] == "finish"
+
+
+@pytest.mark.parametrize(("params", "message"), [
+    ({"workflow": ["nope"]}, "unknown workflow: nope"),
+    ({"workflow": ["lab"], "answers": ["[1]"]}, "answers must be a JSON object"),
+    ({"workflow": ["lab"], "answers": ["{oops"]}, "answers is not JSON"),
+])
+def test_simplify_refuses_a_request_it_cannot_answer(params, message):
+    status, body = Api().dispatch("simplify", params=params)
+    assert status == 500
+    assert message in body["error"]
+
+
+def test_simplify_asks_questions_and_never_changes_anything():
+    assert Api().dispatch("simplify", "POST")[0] == 405
+    assert "simplify" not in Api().static_data(require_labinabox=False)
+
+
 def test_static_data_requires_the_catalogue_unless_told_otherwise():
     with pytest.raises(RuntimeError, match="lab-in-a-box catalogue: no lab-in-a-box checkout"):
         Api().static_data()

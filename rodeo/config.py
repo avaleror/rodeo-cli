@@ -1189,6 +1189,10 @@ def validate_config(cfg: dict, *, check: bool = False) -> None:
         from .content import content_spec
 
         content_spec(cfg)
+    if cfg.get("player") is not None:
+        from .player.deploy import block as player_names
+
+        player_names(cfg)
 
     libvirt = cfg.get("libvirt", {})
     if not isinstance(libvirt, dict):

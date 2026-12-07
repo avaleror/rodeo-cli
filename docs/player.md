@@ -8,8 +8,9 @@ scripts the track already has.
 
 `rodeo fleet up` sets it up on every lab whose profile ships a `player.yaml`
 (every rodeo fleet is a workshop: students get the player, not SSH). Set
-`player: false` in `workshop.yaml` for a fleet without it. On one lab, run
-`rodeo player` yourself; on an existing fleet, `rodeo fleet player-setup`.
+`player: false` in `workshop.yaml` for a fleet without it. On one lab, a deploy
+installs it when the lab carries its own chapters, and `rodeo player setup`
+does it by hand for any other lab; on an existing fleet, `rodeo fleet player-setup`.
 What the player shows comes from the profile's `player.yaml` (see
 [Player profiles](#player-profiles)). Profiles that ship one today:
 `harvester`, `harvester-2n`, `rancher` (`rancher-lab-config`), `rancher-test`,
@@ -75,6 +76,98 @@ Leading emoji in headings are left out of the rail and the cover. A chapter
 with no task headings is shown as a single step, so older tracks still work.
 The front matter's `teaser` and `difficulty` fill the cover.
 
+## A lab that carries its own chapters
+
+A rodeo built in the Rodeo Builder keeps its instructions in the lab, as
+`story/NN-<name>.md` with `story/chapters.yaml` for the order, and a chapter's
+check script as `checks/check-<name>.sh`. `rodeo.player.fromstory.build_track()`
+lays that out as the track above, one directory per chapter, so a lab's own
+chapters play without being published to a git repository first.
+
+`{{ fact }}` placeholders are filled from the plan while the track is built (the
+facts of `rodeo story render`), and an unknown name is an error, so no chapter
+reaches a student with an unrendered placeholder. The order comes from
+`chapters.yaml`, or the file names when there is none. Translations
+(`story/strings/`) and story variants (`story/stories/`) are not applied: the
+source language plays.
+
+Point `setup` at the lab directory to play them:
+
+```bash
+sudo rodeo player setup --profile rancher --chapters /root/rodeo-lab
+```
+
+`--chapters` replaces the git track, so it goes without `--track-repo` and
+`--track-ref`, and it overrides a `track_repo` the profile names. The chapters
+are written into the track directory (root-only: it holds the solve scripts)
+before the units start, so the player serves them from its first run, and a
+re-run brings them up to date. A chapter dropped from the lab stops playing.
+Nothing is fetched and nothing leaves the host.
+
+A chapter's check script comes from the lab too: `checks/check-<name>.sh`
+becomes that chapter's `check`, so the student's **Check** button runs what the
+rodeo shipped.
+
+You rarely type that command: a deploy of a lab that carries chapters ends with
+it by itself, on the host the lab landed on. There is nothing to run by hand and
+the output is part of the deploy's own log and exit code.
+
+| Deploy | Where the player lands |
+|---|---|
+| `rodeo up` on this machine (a bare-metal or hosted-sandbox host) | here, as the deploy's last step |
+| the Rodeo Builder's **Deploy** | the host the builder runs on (see [the Rodeo Builder](rodeo-builder.md)) |
+| `deployment_target: remote` | the KVM host, which the chapters travel to with the plan |
+| `deployment_target: aws` or `gcp` | the instance, chained into the same remote job |
+
+A lab with no chapters of its own gets no player from a deploy: a lab profile
+with a track is still `rodeo player setup --track-ref <sha>`, and a fleet is
+`rodeo fleet up`. `player: false` in the plan turns the step off for a lab that
+has chapters but is not for a student (see
+[plan reference](reference/plan.md#player)).
+
+## A lab with no player.yaml
+
+What the student UI shows comes from the lab profile's `player.yaml`: the
+product UIs, their labels, the credentials and anything the guide needs the
+student to be allowed to do. A lab profile that has none, a lab-in-a-box lab or
+a rodeo built in the Rodeo Builder among them, is read from the lab itself:
+
+```bash
+sudo rodeo player setup --chapters /root/rodeo-lab        # the lab says
+sudo rodeo player setup --profile rancher --chapters /root/rodeo-lab   # the profile says
+```
+
+An authored `player.yaml` always wins, because it carries what no plan knows.
+Three places are read, in this order:
+
+1. the profile named with `--profile`, when it has a `player.yaml`;
+2. `player.yaml` in the lab directory itself. A lab seeded from a profile keeps
+   that profile's file, and it travels with the lab to a KVM host or a cloud
+   instance, so the student UI is the same wherever the lab is deployed;
+3. the lab's own plan and definition, derived:
+
+| What | From |
+|---|---|
+| Title | The chapters' own title (`story/chapters.yaml`), else the plan name |
+| Product UIs | One per `exposed_services` entry of the definition: its name becomes the UI key, its description the label, its `host_port` the tab port, and the address is the plan's `network.vip` or the target node's own |
+| Scheme | The entry's `scheme:`, else https on 443, 8443 and 30002 and http elsewhere |
+| Credentials | The plan's `<name>_admin_password` credentials, as user `admin` |
+| Track variables | The same, as `<NAME>_PASSWORD` |
+
+Three things are never derived: `student_libvirt`, `student_vm_access` and
+`student_rodeo_commands`. Each gives the student root on the lab host, so they
+are written in a bundled `player.yaml` and reviewed there, never read from a
+plan that arrives with a rodeo. A derived profile grants none of them.
+
+The plan is read without resolving `??` references, so a credential is carried
+as the name of its key in `secrets.yaml`, never as a value, and a password
+written straight into a plan is not carried at all.
+
+A lab that serves no product UI is fine: the player shows its chapters, a
+terminal and the credentials, and stays the only public listener on the host.
+A UDP service is not a UI. An exposed service pointing at a node the lab has no
+address for is refused, because a tab that cannot answer is worse than no tab.
+
 ## Every fleet is a workshop
 
 `rodeo fleet` gives students the player and nothing else: no SSH, no UI ports
@@ -107,6 +200,11 @@ For a quick test on one lab you do not need a domain. Names are
 `<ip-dashed>.sslip.io` and Caddy uses its own CA, so the tester trusts that CA
 in their browser.
 
+Without `--base` the address comes from the host itself: the instance's public
+IPv4 where the cloud publishes one, else the address on its default route. A
+private address still works for a student on the same network, which is what a
+lab on a bare-metal host has. Pass `--base` to name it yourself.
+
 ```bash
 sudo rodeo player setup --track-ref <40-char suse-virt-rodeo commit>   # a profile with a track
 sudo rodeo player setup --profile virt-workshop                           # one without
@@ -116,6 +214,51 @@ sudo rodeo player test        # solves every chapter: run it last
 
 sslip.io is on the Public Suffix List, so this mode is for testers only, never
 for students.
+
+## A lab behind a proxy (hosted sandbox tabs)
+
+On some hosts a student never reaches the host itself. A hosted sandbox is the
+case rodeo knows: the attendee opens tabs the sandbox's own config declares as
+services, its proxy answers them under the sandbox zone with its own valid
+certificate, and nothing else gets in. The names there are flat labels
+(`player.<sandbox-zone>`), so a tab can never answer for a subdomain of another
+tab, which is what the `<ui>.<base>` names of test mode would need.
+
+`--behind-proxy` is that shape: flat names in a zone, and Caddy keeps its own CA
+because the student meets the proxy's certificate, not Caddy's.
+
+```bash
+sudo rodeo player setup --chapters /root/rodeo-lab \
+     --domain a1b2c3d4.sandbox.example --label player --behind-proxy
+```
+
+That gives `player.a1b2c3d4.sandbox.example` for the player and
+`<ui>-player.a1b2c3d4.sandbox.example` for each product UI. **Declare one
+service per name, all on host port 443**, where Caddy listens: the
+names are what it routes on, so a tab whose name is missing cannot answer, and
+the proxy has to pass the name through as the `Host` header. The player prints
+every name it installed.
+
+The lab link itself is a secret with a token, so the tab's bare URL does not let
+anyone in: `sudo rodeo player link` on the host prints it, and the sandbox's own
+setup script can put it in the assignment for the attendee.
+
+A deploy does it for you when the plan names the zone:
+
+```yaml
+player:
+  domain: a1b2c3d4.sandbox.example   # the zone the proxy serves
+  label: player                      # optional, this is the default
+```
+
+The plan carries no certificate, so a `player.domain` is always a zone served by
+a proxy that terminates TLS. An owned public zone with its own wildcard
+certificate is a fleet (see [A fleet with your own domain](#a-fleet-with-your-own-domain)).
+
+Without the block the player names itself after the host's own address, which in
+a sandbox is reachable from inside it only: the deploy says so and names the key
+to set. Which host contexts this applies to, and the zone to name for each, is
+in the [plan reference](reference/plan.md#player).
 
 ## How long a check may run
 

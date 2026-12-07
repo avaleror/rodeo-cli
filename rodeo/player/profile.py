@@ -30,7 +30,12 @@ Instructions come from the track or, without one, from ``guide_url``; with
 neither the player shows the UIs, a terminal and the credentials, with the
 guide folded. ``load(name)`` for a profile with no ``player.yaml`` is an
 error: it never borrows another product's UIs. ``load(None)`` is virt-rodeo,
-for hosts set up before profiles existed.
+for hosts set up before profiles existed. A lab whose profile has no
+``player.yaml`` gets its profile read from the lab itself
+(:mod:`rodeo.player.fromplan`).
+
+``uis`` may be empty: a lab with no web UI plays its chapters with a terminal
+and the credentials, and the player is still the only public listener.
 """
 from __future__ import annotations
 
@@ -138,11 +143,11 @@ class PlayerProfile:
         for c in self.credentials:
             if not _TEXT_RE.match(c.label) or not _TEXT_RE.match(c.user) or not _FILE_RE.match(c.secret):
                 raise ProfileError(f"{where}: credentials need a label, a user and password: ??<secrets key>")
-        if not 1 <= len(self.uis) <= MAX_UIS:
-            raise ProfileError(f"{where}: uis needs 1 to {MAX_UIS} entries")
+        if len(self.uis) > MAX_UIS:
+            raise ProfileError(f"{where}: uis takes at most {MAX_UIS} entries")
         keys, ports = set(), set()
         for u in self.uis:
-            if not _KEY_RE.match(u.key) or u.key in _RESERVED:
+            if not key_ok(u.key):
                 raise ProfileError(f"{where}: UI key {u.key!r} must be a short lowercase name "
                                    f"(not {', '.join(sorted(_RESERVED))})")
             if not _UPSTREAM_RE.match(u.upstream):
@@ -162,6 +167,11 @@ class PlayerProfile:
         for var, secret in self.variables.items():
             if not _VAR_RE.match(var) or not _FILE_RE.match(secret):
                 raise ProfileError(f"{where}: variables maps TRACK_VAR: secrets_key, got {var!r}: {secret!r}")
+
+
+def key_ok(key: str) -> bool:
+    """True when *key* can name a UI: a short lowercase name, and not one of the player's own."""
+    return bool(_KEY_RE.match(key)) and key not in _RESERVED
 
 
 def _secret_ref(name: str, var: str, value: Any) -> str:
@@ -226,6 +236,27 @@ def example_name(name: str) -> str:
 
 def has_profile(name: str | None, examples: Path = EXAMPLES) -> bool:
     return bool(name) and (examples / example_name(str(name)) / FILE).is_file()
+
+
+def has_lab_profile(lab: Path) -> bool:
+    """True when the lab at *lab* carries its own ``player.yaml``.
+
+    A lab seeded from a lab profile keeps that profile's authored file, so the lab says what
+    the student UI shows wherever it is deployed, with no profile name to pass.
+    """
+    return (Path(lab) / FILE).is_file()
+
+
+def load_lab(lab: Path) -> PlayerProfile:
+    """The player profile the lab at *lab* carries itself (``<lab>/player.yaml``)."""
+    import yaml
+
+    path = Path(lab) / FILE
+    try:
+        raw = yaml.safe_load(path.read_text())
+    except (OSError, yaml.YAMLError) as exc:
+        raise ProfileError(f"{path}: {exc}") from exc
+    return parse(Path(lab).name, raw)
 
 
 def load(name: str | None = None, examples: Path = EXAMPLES) -> PlayerProfile:

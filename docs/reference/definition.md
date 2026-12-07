@@ -318,6 +318,14 @@ Each entry becomes a `firewalld port_forward` rule on the host's public zone.
 | `guest_port` | Port on the guest VM or VIP that the traffic is forwarded to |
 | `target` | `vip` for the Harvester cluster VIP, or a node `name` from the `nodes` list |
 | `proto` | `tcp` or `udp` |
+| `scheme` | Optional, `https` or `http`: how the service answers. Only the lab player reads it |
+
+A lab profile with no `player.yaml` has the [lab player](../player.md) read its
+student UI from these entries: each tcp one becomes a product UI, named after
+the entry, labelled with its `description`, and reached at the target's address
+on the `guest_port`. `scheme` is for a service that does not follow the port
+convention (https on 443, 8443 and 30002, http elsewhere), such as a console on
+30080.
 
 ### `nodes`
 

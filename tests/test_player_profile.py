@@ -73,6 +73,13 @@ def test_new_fields_are_validated(raw, match):
         p.parse("t", {**base, **raw})
 
 
+def test_a_lab_with_no_web_ui_is_allowed():
+    # Its chapters, a terminal and the credentials: a lab need not serve a product UI, and
+    # the player is still the only public listener on it.
+    prof = p.parse("t", {**EDGE, "uis": []})
+    assert prof.uis == ()
+
+
 def test_http_ui_is_allowed():
     prof = p.parse("t", {"title": "T", "uis": [{"key": "app", "upstream": "192.168.122.21:30080",
                                                 "tab_port": 30080, "scheme": "http"}]})
@@ -88,7 +95,8 @@ def test_every_shipped_player_yaml_is_valid():
 
 @pytest.mark.parametrize("change,match", [
     ({"track_repo": "git@github.com:x/y.git"}, "https"),
-    ({"uis": []}, "1 to"),
+    ({"uis": [{"key": f"u{i}", "upstream": f"1.2.3.{i}:443", "tab_port": 400 + i}
+              for i in range(p.MAX_UIS + 1)]}, "at most"),
     ({"uis": [{"key": "player", "upstream": "1.2.3.4:443", "tab_port": 443}]}, "short lowercase"),
     ({"uis": [{"key": "Bad", "upstream": "1.2.3.4:443", "tab_port": 443}]}, "short lowercase"),
     ({"uis": [{"key": "a", "upstream": "evil.example:443", "tab_port": 443}]}, "IP:port"),
@@ -174,6 +182,28 @@ def test_fleet_names_the_profile_only_when_it_is_not_the_default(monkeypatch):
         inv = SimpleNamespace(player=None, lab_profile=lab_profile)
         argv = fp.setup_argv(inv, host, SHA)
         assert (argv[argv.index("--profile") + 1] if "--profile" in argv else None) == expect
+
+
+def test_a_lab_reads_the_player_yaml_it_carries(tmp_path):
+    lab = tmp_path / "ride"
+    lab.mkdir()
+    assert p.has_lab_profile(lab) is False
+    (lab / "player.yaml").write_text(yaml.safe_dump(EDGE))
+    assert p.has_lab_profile(lab) is True
+    prof = p.load_lab(lab)
+    assert prof.name == "ride" and prof.title == "SUSE Edge Rodeo"
+    assert [u.key for u in prof.uis] == ["rancher", "gitea", "eib"]
+
+
+def test_a_player_yaml_a_lab_carries_is_held_to_the_same_rules(tmp_path):
+    lab = tmp_path / "ride"
+    lab.mkdir()
+    (lab / "player.yaml").write_text(yaml.safe_dump({"uis": [{"key": "player"}]}))
+    with pytest.raises(p.ProfileError, match="player"):
+        p.load_lab(lab)
+    (lab / "player.yaml").write_text("uis: [\n")
+    with pytest.raises(p.ProfileError, match="player.yaml"):
+        p.load_lab(lab)
 
 
 def test_setup_command_refuses_an_unknown_profile(monkeypatch):

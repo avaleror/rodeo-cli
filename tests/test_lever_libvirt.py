@@ -1,0 +1,81 @@
+"""Real-libvirt false-drift check for lever plan, on the test driver (test:///default).
+
+Defines the rendered XML of a small stack with a read-write connection, stamps the
+mark's generation and spec-hash through setMetadata the way apply will, starts the
+domains, then runs plan through LibvirtBackend (read-only) and expects only `ok` rows.
+
+Adaptation for the test driver: it only knows domain type 'test', so `type='kvm'`
+becomes `type='test'` before define. The spec-hash still comes from the rendered
+bytes, and domain type is not a managed field. Everything else is defined as rendered.
+"""
+from __future__ import annotations
+
+import pytest
+
+libvirt = pytest.importorskip("libvirt")
+
+from rodeo.lever.backend import LibvirtBackend  # noqa: E402
+from rodeo.lever.marks import NS  # noqa: E402
+from rodeo.lever.plan import plan  # noqa: E402
+from rodeo.lever.render import render, spec_hash  # noqa: E402
+
+URI = "test:///default"
+STACK = {
+    "v": "0.2", "id": "6c1d2b30-4e5f-4a71-9b82-a3c4d5e6f708", "name": "lvt",
+    "owner": "ci", "host": "test",
+    "networks": [
+        {"name": "lab", "kind": "nat", "cidr": "192.168.150.0/24"},
+        {"name": "lan", "kind": "bridge", "bridge": "br0"},
+    ],
+    "vms": [
+        {"name": "n1", "memory_mib": 2048, "vcpus": 2, "firmware": "efi",
+         "disks": [{"name": "root", "size_gib": 10}],
+         "nics": [{"name": "mgmt", "network": "lab", "ip": "192.168.150.10"},
+                  {"name": "data", "network": "lan"}]},
+        {"name": "n2", "memory_mib": 1024, "vcpus": 1, "firmware": "bios",
+         "disks": [{"name": "root", "size_gib": 10}],
+         "nics": [{"name": "mgmt", "network": "lab", "boot": 1}]},
+    ],
+}
+
+
+def _stamp(data: bytes) -> str:
+    """The <lever:stack> element apply writes: static fields plus generation and spec-hash."""
+    fields = [(k, STACK[k]) for k in ("id", "name", "owner", "host")]
+    fields += [("generation", 1), ("spec-hash", spec_hash(data))]
+    inner = "".join(f"<lever:{k}>{v}</lever:{k}>" for k, v in fields)
+    return f"<lever:stack xmlns:lever='{NS}'>{inner}</lever:stack>"
+
+
+@pytest.fixture
+def host():
+    conn = libvirt.open(URI)  # test:///default state is shared by connections in one process
+    made = []
+    for path, data in render(STACK).items():
+        xml = data.decode()
+        if "/domain-" in path:
+            dom = conn.defineXML(xml.replace("<domain type='kvm'>", "<domain type='test'>", 1))
+            dom.setMetadata(libvirt.VIR_DOMAIN_METADATA_ELEMENT, _stamp(data), "lever", NS,
+                            libvirt.VIR_DOMAIN_AFFECT_CONFIG)
+            dom.create()
+        else:
+            dom = conn.networkDefineXML(xml)
+            dom.setMetadata(libvirt.VIR_NETWORK_METADATA_ELEMENT, _stamp(data), "lever", NS,
+                            libvirt.VIR_NETWORK_UPDATE_AFFECT_CONFIG)
+        made.append(dom)
+    yield conn
+    for obj in made:
+        if obj.isActive():
+            obj.destroy()
+        obj.undefine()
+    conn.close()
+
+
+def test_plan_on_test_driver_is_all_ok(host):
+    doc = plan(STACK, LibvirtBackend(URI))
+    rows = {(r["kind"], r["name"]): r for r in doc["rows"]}
+    assert set(rows) == {("domain", "lvt-n1"), ("domain", "lvt-n2"), ("network", "lvt-lab")}
+    bad = {k: (r["state"], r["diff"]) for k, r in rows.items() if r["state"] != "ok"}
+    assert not bad, bad
+    assert not any(r.get("reboot_needed") for r in rows.values())
+

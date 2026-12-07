@@ -1,0 +1,27 @@
+<!-- lever schema 1 -->
+<network xmlns:dnsmasq='http://libvirt.org/schemas/network/dnsmasq/1.0'>
+  <name>demo-lab</name>
+  <metadata>
+    <lever:stack xmlns:lever='https://lever.example/ns/stack/1'>
+      <lever:id>5b0c1a2f-3d4e-4f60-8a71-92b3c4d5e6f7</lever:id>
+      <lever:name>demo</lever:name>
+      <lever:owner>team-a</lever:owner>
+      <lever:host>kvm01</lever:host>
+    </lever:stack>
+  </metadata>
+  <forward mode='nat'/>
+  <bridge name='lv9846b84459' stp='on' delay='0'/>
+  <ip address='192.168.140.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='192.168.140.128' end='192.168.140.254'/>
+      <host mac='0e:d0:10:b8:87:bb' name='node1' ip='192.168.140.10'/>
+    </dhcp>
+  </ip>
+  <dnsmasq:options>
+    <dnsmasq:option value='enable-tftp'/>
+    <dnsmasq:option value='tftp-root=/srv/tftp'/>
+    <dnsmasq:option value='dhcp-userclass=set:ipxe,iPXE'/>
+    <dnsmasq:option value='dhcp-boot=tag:!ipxe,ipxe.efi'/>
+    <dnsmasq:option value='dhcp-boot=tag:ipxe,http://192.168.140.1:8080/boot.ipxe'/>
+  </dnsmasq:options>
+</network>

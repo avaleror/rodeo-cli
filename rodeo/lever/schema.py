@@ -69,6 +69,8 @@ def load_stack(path: str | Path) -> dict:
             problems.append(f"vm {vm['name']}: duplicate nic names: {', '.join(d)}")
         if d := _dupes([k["name"] for k in vm["disks"]]):
             problems.append(f"vm {vm['name']}: duplicate disk names: {', '.join(d)}")
+        if d := _dupes([str(n["boot"]) for n in vm["nics"] if "boot" in n]):
+            problems.append(f"vm {vm['name']}: duplicate nic boot orders: {', '.join(d)}")
         for nic in vm["nics"]:
             if nic["network"] not in nets:
                 problems.append(

@@ -159,3 +159,9 @@ written down here.
 Apply, destroy, pools and volumes rows, the per-host UUID and MAC collision check, desired power
 state per row, the `live | config | reboot` column and "seed changed" notes. Plan never writes to
 libvirt: no define, undefine, create, destroy or setMetadata in `plan.py` or `backend.py`.
+
+### Verified on libvirt (CI, `test:///default`)
+
+- The rendered domain and NAT network XML defines without changes, apart from the domain type the test driver needs (`test`).
+- `virDomainSetMetadata` and `virNetworkSetMetadata` take the mark element without a prefix or `xmlns` declaration (`<stack><id>...</id></stack>`) and add the namespace from the `key` and `uri` arguments. An element that declares the namespace itself fails with "failed to create a new XML namespace". Phase 3 apply must write the mark this way.
+

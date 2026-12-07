@@ -43,8 +43,10 @@ def _stamp(data: bytes) -> str:
     """The <lever:stack> element apply writes: static fields plus generation and spec-hash."""
     fields = [(k, STACK[k]) for k in ("id", "name", "owner", "host")]
     fields += [("generation", 1), ("spec-hash", spec_hash(data))]
-    inner = "".join(f"<lever:{k}>{v}</lever:{k}>" for k, v in fields)
-    return f"<lever:stack xmlns:lever='{NS}'>{inner}</lever:stack>"
+    # setMetadata takes the element without prefix or xmlns: libvirt adds both from
+    # the key and uri arguments, and refuses an element that declares them itself.
+    inner = "".join(f"<{k}>{v}</{k}>" for k, v in fields)
+    return f"<stack>{inner}</stack>"
 
 
 @pytest.fixture

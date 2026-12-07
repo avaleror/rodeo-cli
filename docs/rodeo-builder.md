@@ -373,6 +373,18 @@ hover.
   rodeo can generate go to the lab's `.rodeo-secrets.yaml`; ones only you have
   (`operator_secrets`) are asked for in the dialog and written to
   `~/.rodeo/secrets.yaml`, never shown again.
+- A deploy that succeeds ends by installing the lab player on this host, so the
+  rodeo's own chapters play for a student: `rodeo player setup --profile <base>
+  --chapters <lab>`, with the student's lab link in the log (see
+  [the lab player](player.md)). What the student UI shows comes from the base
+  profile's `player.yaml` when it has one, and from the rodeo's own plan and
+  definition when it does not, so a rodeo built on no profile still gets a
+  player. A rodeo that builds the lab on a KVM host over SSH gets its player on
+  that host, installed by the same `rodeo up` and logged here with the rest of
+  the deploy. A rodeo with no chapters gets none, and so does one whose plan says
+  `player: false`; the log says which. A plan that names a `player.domain` is
+  served under that zone instead of this host's own address, for a rodeo reached
+  only through a proxy (see [the plan reference](reference/plan.md#player)).
 - **Log** in the banner keeps the deploy's whole output as it runs, up to 100000
   lines, and follows the tail unless you scroll up. The page asks only for the
   bytes it has not seen yet, so a long deploy does not resend its log every poll;

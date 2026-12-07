@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import sys
 import time
@@ -277,3 +278,88 @@ def test_builder_refuses_an_untrusted_non_bundled_base(fake_rodeo, tmp_path, mon
     deployer = deploywork.Deployer()
     with _pytest.raises(ValueError, match="not trusted"):
         deployer.start({"name": "ride", "files": FILES, "base": "imported"})
+
+
+def _chapter_lab(tmp_path, name="lab"):
+    lab = tmp_path / name
+    (lab / "story").mkdir(parents=True)
+    (lab / "story" / "01-hello.md").write_text("# Hello\n")
+    return lab
+
+
+def test_player_step_installs_the_player_for_the_rodeos_own_chapters(tmp_path):
+    lab = _chapter_lab(tmp_path)
+    step = deploywork.player_step(lab, {}, "rancher", {}, "/usr/local/bin/rodeo", sudo=False)
+    assert shlex.split(step) == ["/usr/local/bin/rodeo", "player", "setup",
+                                "--profile", "rancher", "--chapters", str(lab)]
+
+
+def test_player_step_escalates_on_a_builder_that_is_not_root(tmp_path):
+    # player setup installs users and units and refuses to run unprivileged; rodeo up
+    # escalates by itself, so only this step needs the prefix.
+    step = deploywork.player_step(_chapter_lab(tmp_path), {}, "rancher", {}, "/usr/bin/rodeo", sudo=True)
+    assert shlex.split(step)[:3] == ["sudo", "-n", "/usr/bin/rodeo"]
+
+
+def test_player_step_says_why_a_rodeo_with_no_chapters_gets_no_player(tmp_path):
+    step = deploywork.player_step(tmp_path, {}, "rancher", {}, "rodeo", sudo=False)
+    assert shlex.split(step)[0] == "echo" and len(shlex.split(step)) == 2
+    assert "carries no chapters to play" in shlex.split(step)[1]
+
+
+# A base profile with no player.yaml, and no base at all: the player reads the lab itself,
+# so the step installs it without naming a profile (rodeo.player.fromplan).
+@pytest.mark.parametrize("base", ["", "smlm-workshop"])
+def test_player_step_lets_a_rodeo_without_a_player_profile_read_the_lab(tmp_path, base):
+    lab = _chapter_lab(tmp_path)
+    step = deploywork.player_step(lab, {}, base, {}, "rodeo", sudo=False)
+    assert shlex.split(step) == ["rodeo", "player", "setup", "--chapters", str(lab)]
+
+
+def test_player_step_says_why_a_rodeo_that_asks_for_no_player_gets_none(tmp_path):
+    step = deploywork.player_step(_chapter_lab(tmp_path), {"player": False}, "rancher", {},
+                                  "rodeo", sudo=False)
+    assert shlex.split(step)[0] == "echo"
+    assert "asks for none" in shlex.split(step)[1]
+
+
+def test_player_step_names_the_rodeo_in_the_zone_its_plan_gives(tmp_path):
+    # A rodeo deployed behind a proxy that terminates TLS (an Instruqt track's service
+    # tabs) takes flat names in that zone; the plan is where the rodeo says so.
+    step = deploywork.player_step(_chapter_lab(tmp_path), {"player": {"domain": "a1.instruqt.io"}},
+                                  "", {}, "rodeo", sudo=False)
+    assert "--domain a1.instruqt.io --label player --behind-proxy" in step
+
+
+def test_player_step_leaves_a_remote_lab_to_the_deploy_that_builds_it(tmp_path):
+    # The lab is on the KVM host, and rodeo up installs the player there itself
+    # (rodeo.providers.remote_host.execute_remote_up), into the output this log already carries.
+    assert deploywork.player_step(_chapter_lab(tmp_path), {}, "rancher", {"host": "10.0.0.5"},
+                                  "rodeo", sudo=False) == ""
+
+
+def test_a_successful_deploy_ends_with_the_player_for_the_student(fake_rodeo):
+    deployer = deploywork.Deployer()
+    state = deployer.start({"name": "ride", "base": "rancher", "files": FILES})
+    lab = Path(state["lab"])
+    done = _wait(deployer)
+    assert done["status"] == "succeeded" and done["rc"] == 0
+    assert done["log"].splitlines()[0] == "rodeo up --yes --no-tmux --dir {}".format(lab)
+    assert "rodeo player setup --profile rancher --chapters {}".format(lab) in done["log"]
+
+
+def test_a_failed_deploy_installs_no_player(fake_rodeo):
+    deployer = deploywork.Deployer()
+    deployer.start({"name": "fail", "base": "rancher", "files": FILES})
+    done = _wait(deployer)
+    assert done["status"] == "failed" and done["rc"] == 1
+    assert "player setup" not in done["log"]
+
+
+def test_a_deploy_with_no_player_profile_derives_it_from_the_lab(fake_rodeo):
+    deployer = deploywork.Deployer()
+    state = deployer.start({"name": "ride", "files": FILES})
+    lab = Path(state["lab"])
+    done = _wait(deployer)
+    assert done["status"] == "succeeded"
+    assert "rodeo player setup --chapters {}".format(lab) in done["log"]

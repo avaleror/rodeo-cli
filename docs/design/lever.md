@@ -77,7 +77,10 @@ lab `rodeo:plan=` marker and its apply code were not taken, for the reasons in d
     `user_data` is set, a second CD-ROM `/var/lib/lever/seeds/<stack id>/<vm>.iso`, both SATA and
     read-only. `firmware: efi` renders `<os firmware='efi'>` with secure boot and enrolled keys
     off, the same choice as the Metal3 VMs in `vm.xml.j2`, and no loader or nvram path (E5).
-    Boot order appears only where a NIC sets `boot:`. Serial console and VNC on 127.0.0.1.
+    Boot order: a NIC keeps the number its `boot:` sets (the acceptance test pins `boot: 1`
+    to order 1); the first disk and the image CD-ROM always get one too, the lowest numbers
+    no NIC uses, disk first, so a `boot: 3` NIC gives disk 1, CD-ROM 2, NIC 3 as in
+    `vm.xml.j2`. Serial console and VNC on 127.0.0.1.
   - NAT networks: gateway is the first address of the CIDR, DHCP range is the upper half of it,
     one static `<host>` per NIC that sets `ip:` (render fails if the IP is outside the CIDR or is
     the gateway). The optional `pxe` block (E3) adds dnsmasq options: TFTP root, and with

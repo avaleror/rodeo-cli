@@ -33,6 +33,7 @@
       <driver name='qemu' type='qcow2'/>
       <source pool='lever' volume='9d3e7c1a-harvester1-os.qcow2'/>
       <target dev='vda' bus='virtio'/>
+      <boot order='1'/>
     </disk>
     <disk type='volume' device='disk'>
       <driver name='qemu' type='qcow2'/>
@@ -49,6 +50,7 @@
       <source file='/var/lib/lever/images/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.iso'/>
       <target dev='sda' bus='sata'/>
       <readonly/>
+      <boot order='2'/>
     </disk>
     <disk type='file' device='cdrom'>
       <driver name='qemu' type='raw'/>
@@ -60,7 +62,7 @@
       <mac address='0e:d4:ae:34:33:bd'/>
       <source network='virt-mgmt'/>
       <model type='virtio'/>
-      <boot order='2'/>
+      <boot order='3'/>
     </interface>
     <interface type='network'>
       <mac address='0e:f7:14:bb:0f:5b'/>

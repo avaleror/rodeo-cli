@@ -80,3 +80,27 @@ def test_resolve_keeps_stack_order():
 
 def test_check_without_rendered_dir(tmp_path):
     assert len(check(_harvester(), tmp_path)) == 3
+
+
+@pytest.mark.parametrize("name", ["demo", "harvester"])
+def test_nic_boot_implies_disk_or_cdrom_boot(name):
+    # libvirt boots only from devices with a boot order: a NIC-only order would never
+    # fall back to the disk or the ISO.
+    import xml.etree.ElementTree as ET
+
+    tree = render(load_stack(GOLDEN / name / "stack.yaml"))
+    doms = [ET.fromstring(b) for p, b in tree.items() if "/domain-" in p]
+    assert doms
+    for d in doms:
+        if d.find("devices/interface/boot") is None:
+            continue
+        orders = [b.get("order") for b in d.findall("devices/*/boot")]
+        assert len(orders) == len(set(orders)), orders
+        assert any(disk.find("boot") is not None for disk in d.findall("devices/disk")), (
+            d.findtext("name"))
+
+
+def test_harvester_boot_order_disk_cdrom_nic():
+    dom = render(_harvester())["rendered/kvm02/domain-virt-harvester1.xml"].decode()
+    disk, cdrom, nic = (dom.index(f"<boot order='{n}'/>") for n in (1, 2, 3))
+    assert disk < dom.index("device='cdrom'") < cdrom < dom.index("<interface ") < nic

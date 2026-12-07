@@ -1,67 +1,130 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rodeo.dev/schema/stack-v0.1.json",
-  "title": "rodeo lever stack",
-  "description": "Desired infra for Option A lever (host + VMs + networks). Workshop product fields are forbidden here.",
+  "$id": "https://lever.example/schema/stack/0.2",
+  "title": "lever stack",
+  "description": "Desired infra for one stack on one host (docs/13). VM UUIDs derive from uuid5(LEVER_NS, '<stack id>/<vm name>') with LEVER_NS = 8263e936-68fc-48ee-b7d4-88d8bed161b7. Workshop product fields are not allowed.",
   "type": "object",
-  "required": ["$schema", "v", "name"],
+  "required": ["v", "id", "name", "owner", "host", "networks", "vms"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
-    "v": { "const": "0.1" },
-    "name": { "type": "string", "minLength": 1 },
-    "backend": {
+    "v": { "const": "0.2" },
+    "id": { "$ref": "#/$defs/uuid", "description": "Random UUID written once and kept. No fallback to the name." },
+    "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": 32 },
+    "owner": { "type": "string", "minLength": 1 },
+    "host": { "type": "string", "minLength": 1 },
+    "networks": { "type": "array", "items": { "$ref": "#/$defs/network" } },
+    "vms": { "type": "array", "items": { "$ref": "#/$defs/vm" } }
+  },
+  "$defs": {
+    "uuid": {
       "type": "string",
-      "enum": ["libvirt-direct"],
-      "default": "libvirt-direct"
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
     },
-    "networks": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["name", "mode"],
-        "additionalProperties": false,
-        "properties": {
-          "name": { "type": "string" },
-          "mode": { "type": "string", "enum": ["bridge"] },
-          "bridge": { "type": "string" }
-        }
-      },
-      "description": "Bridge-only in v0.1. Shared default NAT is refused."
+    "objname": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": 63 },
+    "ipv4": { "type": "string", "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}$" },
+    "mac": {
+      "description": "Lowercase unicast MAC.",
+      "type": "string",
+      "pattern": "^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$"
     },
-    "vms": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["name"],
-        "additionalProperties": false,
-        "properties": {
-          "name": { "type": "string" },
-          "memory_mib": { "type": "integer", "minimum": 256 },
-          "vcpus": { "type": "integer", "minimum": 1 },
-          "disks": { "type": "array", "items": { "type": "object" } },
-          "nics": { "type": "array", "items": { "type": "object" } },
-          "start": {
-            "type": "string",
-            "enum": ["apply", "later"],
-            "default": "apply"
-          },
-          "opaque_user_data": {
-            "type": "string",
-            "description": "Opaque seed blob (Harvester/combustion/cloud-init); lever does not interpret."
+    "image": {
+      "type": "object",
+      "required": ["url", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "network": {
+      "oneOf": [
+        { "$ref": "#/$defs/nat" },
+        { "$ref": "#/$defs/bridge" },
+        { "$ref": "#/$defs/vlan" }
+      ]
+    },
+    "nat": {
+      "type": "object",
+      "required": ["name", "kind", "cidr"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/objname" },
+        "kind": { "const": "nat" },
+        "cidr": { "type": "string", "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$" },
+        "pxe": {
+          "description": "Optional PXE block on the NAT network (docs/16 E3).",
+          "type": "object",
+          "required": ["tftp_root", "boot_file"],
+          "additionalProperties": false,
+          "properties": {
+            "tftp_root": { "type": "string", "minLength": 1 },
+            "boot_file": { "type": "string", "minLength": 1 },
+            "script_url": { "type": "string", "minLength": 1 }
           }
         }
       }
     },
-    "open_ports": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["port"],
-        "properties": {
-          "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-          "proto": { "type": "string", "enum": ["tcp", "udp"], "default": "tcp" }
-        }
+    "bridge": {
+      "type": "object",
+      "required": ["name", "kind", "bridge"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/objname" },
+        "kind": { "const": "bridge" },
+        "bridge": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,15}$" }
+      }
+    },
+    "vlan": {
+      "description": "Rendered as host-side bridge brv<tag> on <parent>.<tag> (docs/16 D5 path B).",
+      "type": "object",
+      "required": ["name", "kind", "parent", "tag"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/objname" },
+        "kind": { "const": "vlan" },
+        "parent": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,15}$" },
+        "tag": { "type": "integer", "minimum": 1, "maximum": 4094 }
+      }
+    },
+    "disk": {
+      "type": "object",
+      "required": ["name", "size_gib"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/objname" },
+        "size_gib": { "type": "integer", "minimum": 1 },
+        "image": { "$ref": "#/$defs/image" }
+      }
+    },
+    "nic": {
+      "type": "object",
+      "required": ["name", "network"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/objname" },
+        "network": { "type": "string", "minLength": 1 },
+        "mac": { "$ref": "#/$defs/mac" },
+        "ip": { "$ref": "#/$defs/ipv4" },
+        "boot": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "vm": {
+      "type": "object",
+      "required": ["name", "memory_mib", "vcpus", "disks", "nics"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/objname" },
+        "memory_mib": { "type": "integer", "minimum": 256 },
+        "vcpus": { "type": "integer", "minimum": 1 },
+        "firmware": { "enum": ["bios", "efi"], "default": "bios" },
+        "autostart": { "type": "boolean", "default": false },
+        "uuid": { "$ref": "#/$defs/uuid", "description": "Override; still collision-checked." },
+        "domain": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Override of <stack>-<vm>." },
+        "disks": { "type": "array", "items": { "$ref": "#/$defs/disk" } },
+        "cdrom": { "$ref": "#/$defs/image" },
+        "nics": { "type": "array", "items": { "$ref": "#/$defs/nic" } },
+        "user_data": { "type": "string", "minLength": 1, "description": "Path to an opaque seed. Lever attaches it, never reads it." }
       }
     }
   }

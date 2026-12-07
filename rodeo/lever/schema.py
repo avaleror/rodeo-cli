@@ -1,0 +1,79 @@
+"""Validate lever documents against the v0.2 JSON Schemas and load stack files."""
+from __future__ import annotations
+
+import json
+from collections import Counter
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .errors import LeverSchemaError
+
+KINDS = ("stack", "inventory", "plan")
+_validators: dict[str, Any] = {}
+
+
+def _validator(kind: str):
+    if kind not in KINDS:
+        raise LeverSchemaError(f"unknown schema kind: {kind}")
+    if kind not in _validators:
+        from jsonschema import Draft202012Validator
+
+        text = files("rodeo").joinpath(f"data/schema/{kind}.schema.json").read_text()
+        _validators[kind] = Draft202012Validator(json.loads(text))
+    return _validators[kind]
+
+
+def validate(kind: str, doc: Any) -> dict:
+    """Return *doc* if it matches the *kind* schema, else raise LeverSchemaError."""
+    if not isinstance(doc, dict):
+        raise LeverSchemaError(f"{kind}: document must be an object")
+    errors = sorted(_validator(kind).iter_errors(doc), key=lambda e: list(map(str, e.path)))
+    if not errors:
+        return doc
+    lines = [f"{'.'.join(map(str, e.path)) or '$'}: {e.message}" for e in errors[:8]]
+    if len(errors) > 8:
+        lines.append(f"(+{len(errors) - 8} more)")
+    raise LeverSchemaError(f"{kind} is invalid: " + "; ".join(lines))
+
+
+def _dupes(names: list[str]) -> list[str]:
+    return sorted(n for n, count in Counter(names).items() if count > 1)
+
+
+def load_stack(path: str | Path) -> dict:
+    """Read a stack from YAML or JSON, validate it, then run the cross-reference checks."""
+    path = Path(path)
+    text = path.read_text()
+    try:
+        doc = json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
+    except (ValueError, yaml.YAMLError) as e:
+        raise LeverSchemaError(f"{path}: cannot parse: {e}") from e
+    validate("stack", doc)
+
+    problems = []
+    if d := _dupes([vm["name"] for vm in doc["vms"]]):
+        problems.append(f"duplicate vm names: {', '.join(d)}")
+    if d := _dupes([n["name"] for n in doc["networks"]]):
+        problems.append(f"duplicate network names: {', '.join(d)}")
+    nets = {n["name"] for n in doc["networks"]}
+    for net in doc["networks"]:
+        if len(f"{doc['name']}-{net['name']}") > 64:
+            problems.append(f"network {net['name']}: name over 64 chars, use a shorter stack name")
+    for vm in doc["vms"]:
+        if len(vm.get("domain") or f"{doc['name']}-{vm['name']}") > 64:
+            problems.append(f"vm {vm['name']}: domain name over 64 chars, set domain:")
+        if d := _dupes([n["name"] for n in vm["nics"]]):
+            problems.append(f"vm {vm['name']}: duplicate nic names: {', '.join(d)}")
+        if d := _dupes([k["name"] for k in vm["disks"]]):
+            problems.append(f"vm {vm['name']}: duplicate disk names: {', '.join(d)}")
+        for nic in vm["nics"]:
+            if nic["network"] not in nets:
+                problems.append(
+                    f"vm {vm['name']} nic {nic['name']}: unknown network {nic['network']}"
+                )
+    if problems:
+        raise LeverSchemaError(f"{path}: " + "; ".join(problems))
+    return doc

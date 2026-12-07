@@ -1,0 +1,33 @@
+# Example lever v0.2 stack: one NAT network with PXE, one bridge, one VLAN.
+v: "0.2"
+id: 5b0c1a2f-3d4e-4f60-8a71-92b3c4d5e6f7
+name: demo
+owner: team-a
+host: kvm01
+networks:
+  - name: lab
+    kind: nat
+    cidr: 192.168.140.0/24
+    pxe: {tftp_root: /srv/tftp, boot_file: ipxe.efi}
+  - name: lan
+    kind: bridge
+    bridge: br0
+  - name: v100
+    kind: vlan
+    parent: br0
+    tag: 100
+vms:
+  - name: node1
+    memory_mib: 4096
+    vcpus: 2
+    firmware: efi
+    disks:
+      - name: root
+        size_gib: 40
+        image:
+          url: https://example.org/sles.qcow2
+          sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    nics:
+      - {name: mgmt, network: lab, ip: 192.168.140.10, boot: 1}
+      - {name: data, network: lan}
+      - {name: tagged, network: v100}

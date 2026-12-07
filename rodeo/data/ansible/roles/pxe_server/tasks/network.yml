@@ -70,10 +70,23 @@
         name: "{{ libvirt_network_name }}"
         xml: "{{ lookup('template', 'network-pxe.xml.j2') }}"
 
-    # autostart intentionally false — same reasoning as vms/network_setup.yml:
-    # rodeo.sh phase 3 re-enables autostart before starting VMs.
-    - name: Start default network (autostart disabled until phase 3)
+    # Needs a live release smoke on one Instruqt-shaped and one bare-metal profile before merge.
+    # Same split as vms/network_setup.yml (G9, D3): autostart off on Instruqt
+    # only; the boot phase (`net_set_autostart("default", True)`) turns it back
+    # on there. Other targets get autostart here so a re-run of this role after
+    # boot does not leave virbr0 off after a host reboot. Two tasks rather than
+    # a templated value because tests/test_pxe_network_idempotency.py pins the
+    # first start task to autostart: false.
+    - name: Start default network (autostart disabled until phase 3, Instruqt only)
       community.libvirt.virt_net:
         name: "{{ libvirt_network_name }}"
         state: active
         autostart: false
+      when: deployment_target | default('baremetal') == 'instruqt'
+
+    - name: Start default network with autostart (every target except Instruqt)
+      community.libvirt.virt_net:
+        name: "{{ libvirt_network_name }}"
+        state: active
+        autostart: true
+      when: deployment_target | default('baremetal') != 'instruqt'

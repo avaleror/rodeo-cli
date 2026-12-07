@@ -36,18 +36,23 @@
   failed_when: false
   when: libvirt_daemon_mode == 'modular'
 
+# Needs a live release smoke on one Instruqt-shaped and one bare-metal profile before merge.
 # libvirt-guests saves/restores running VMs on shutdown/startup. kvm_server
 # enables it by default. At boot it accesses the libvirt API which socket-activates
 # virtqemud → virtnetworkd → virbr0/dnsmasq — all before cloud-init is done.
-# Disable it during the build phase; VMs are started explicitly by rodeo.sh phase 3.
-# rodeo.sh phase 5 re-enables it (with virsh autostart on all VMs) so the baked
-# image gracefully shuts down and restarts VMs on any subsequent stop/reboot.
-- name: Disable libvirt-guests (must not trigger libvirt on boot during build)
+# That only matters for the Instruqt image build (G9, D3): there it is disabled
+# here and re-enabled by `rodeo deploy --finalise` after the image snapshot.
+# On every other target the finalise phase (runner.stream_finalise) already runs
+# `systemctl enable libvirt-guests`, but a later re-run of the host phase would
+# disable it again with nothing to turn it back on, so the lab would not come
+# back after a host reboot. Outside Instruqt this role now leaves it alone.
+- name: Disable libvirt-guests on Instruqt (must not trigger libvirt on boot during build)
   ansible.builtin.systemd:
     name: libvirt-guests
     enabled: false
     state: stopped
   failed_when: false
+  when: deployment_target | default('baremetal') == 'instruqt'
 
 # Write the libvirt-guests config now so it is ready when phase 5 enables the service.
 # ON_SHUTDOWN=shutdown — send ACPI to all running VMs on host stop; prevents filesystem

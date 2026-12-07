@@ -1,44 +1,42 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rodeo.dev/schema/plan-v0.1.json",
-  "title": "rodeo lever plan",
-  "description": "Actions lever will take for a stack (diff / apply preview).",
+  "$id": "https://lever.example/schema/plan/0.2",
+  "title": "lever plan",
+  "description": "One row per object, six states (docs/13 Spec hash and drift).",
   "type": "object",
-  "required": ["$schema", "v", "stack", "actions"],
+  "required": ["v", "stack", "rows"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
-    "v": { "const": "0.1" },
-    "stack": { "type": "string", "description": "Stack name" },
-    "hash": {
-      "type": "string",
-      "description": "Spec hash placeholder (P6/P7); may be empty in early Option A"
-    },
-    "actions": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["op", "target"],
-        "additionalProperties": false,
-        "properties": {
-          "op": {
-            "type": "string",
-            "enum": ["define", "start", "destroy", "eject", "open_ports", "noop"]
-          },
-          "target": { "type": "string" },
-          "detail": { "type": "string" }
-        }
+    "v": { "const": "0.2" },
+    "stack": {
+      "type": "object",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "name": { "type": "string", "minLength": 1 }
       }
     },
-    "errors": {
+    "rows": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["class", "message"],
+        "required": ["kind", "name", "state", "diff"],
+        "additionalProperties": false,
         "properties": {
-          "class": { "type": "string" },
-          "message": { "type": "string" },
-          "retryable": { "type": "boolean" }
+          "kind": { "enum": ["domain", "network", "pool", "volume"] },
+          "name": { "type": "string", "minLength": 1 },
+          "state": { "enum": ["create", "conflict", "update", "drift", "ok", "delete"] },
+          "diff": { "type": "array", "items": { "type": "string" } },
+          "holder": {
+            "type": "string",
+            "description": "On conflict: 'unmarked' or the other stack id."
+          },
+          "reboot_needed": { "type": "boolean" }
         }
       }
     }

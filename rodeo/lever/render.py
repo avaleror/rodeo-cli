@@ -80,6 +80,12 @@ def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:
         "  <on_crash>destroy</on_crash>",
         "  <devices>",
     ]
+    # libvirt boots strictly from devices with a boot order, so the first disk and the
+    # image CD-ROM always get one: the lowest numbers no NIC `boot:` uses, disk first.
+    used = {nic["boot"] for nic in vm["nics"] if "boot" in nic}
+    free = (n for n in range(1, len(used) + 3) if n not in used)
+    disk_boot = next(free) if vm["disks"] else None
+    cdrom_boot = next(free) if "cdrom" in vm else None
     sid = short_id(stack["id"])
     for i, disk in enumerate(vm["disks"]):
         vol = f"{sid}-{vm['name']}-{disk['name']}.qcow2"
@@ -88,8 +94,10 @@ def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:
             "      <driver name='qemu' type='qcow2'/>",
             f"      <source pool={_a(POOL)} volume={_a(vol)}/>",
             f"      <target dev={_a(_dev('vd', i))} bus='virtio'/>",
-            "    </disk>",
         ]
+        if i == 0:
+            lines.append(f"      <boot order='{disk_boot}'/>")
+        lines.append("    </disk>")
     media = []
     if "cdrom" in vm:
         media.append(f"{IMAGES}/{vm['cdrom']['sha256']}.iso")
@@ -102,8 +110,10 @@ def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:
             f"      <source file={_a(path)}/>",
             f"      <target dev={_a(_dev('sd', i))} bus='sata'/>",
             "      <readonly/>",
-            "    </disk>",
         ]
+        if i == 0 and cdrom_boot:
+            lines.append(f"      <boot order='{cdrom_boot}'/>")
+        lines.append("    </disk>")
     for nic, r in zip(vm["nics"], res["nics"]):
         net = nets[nic["network"]]
         if net["kind"] == "nat":

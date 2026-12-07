@@ -1,4 +1,4 @@
-# One node shaped like a suse-virt Harvester node: UEFI, ISO install over PXE fallback,
+# One node shaped like a suse-virt Harvester node: UEFI, boots disk, then the ISO, then PXE,
 # three disks, five NICs (mgmt, storage, migration, service1, service2).
 v: "0.2"
 id: 9d3e7c1a-2b4f-4a6e-9c8d-0f1e2d3c4b5a
@@ -27,7 +27,7 @@ vms:
       url: https://example.org/harvester-amd64.iso
       sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
     nics:
-      - {name: mgmt, network: mgmt, ip: 10.20.0.11, boot: 2}
+      - {name: mgmt, network: mgmt, ip: 10.20.0.11, boot: 3}
       - {name: storage, network: storage, ip: 10.20.1.11}
       - {name: migration, network: migration}
       - {name: service1, network: svc1}

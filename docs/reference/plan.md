@@ -167,9 +167,14 @@ remote_host:
 rodeo up --yes --profile harvester --target remote
 ```
 
-The control plane ships `rodeo-plan.yaml`, `definition.yaml` and the effective secrets over
-SSH, installs or updates rodeo on the host (`--ref` pins the version it runs), then runs
-`rodeo up --target baremetal` there, streaming its output back. The host needs: SSH as
+The control plane ships `rodeo-plan.yaml`, `definition.yaml`, the lab's own `player.yaml`
+when it has one, the rodeo's own chapters (`story/`, `checks/`) and the effective secrets
+over SSH, installs or updates rodeo on the
+host (`--ref` pins the version it runs), then runs `rodeo up --target baremetal` there,
+streaming its output back. A lab that carries chapters also gets the
+[lab player](../player.md) on that host, installed in the same session right after
+`rodeo up` succeeds, so the student reads its instructions where the lab is. Both steps run
+as one job: one log, one exit code. The host needs: SSH as
 *ssh_user* with that key, **passwordless sudo** for that user, and a distribution that can
 host labs (the same requirement as a local `baremetal` deploy). Its log stays on the host at
 `~/.rodeo/logs/remote-up.log`.
@@ -204,6 +209,12 @@ Instance size comes from `rodeo/providers/instance_catalog.py` keyed by that
 `i7i.8xlarge`, which splits its NVMe across two devices and rodeo only mounts
 one). `suse-edge` recommended is **`m8id.4xlarge`**. Explicit
 `provider.instance_type` still wins.
+
+A lab that carries chapters gets the [lab player](../player.md) on the instance too,
+chained into the same remote job as on a KVM host. The managed security group (and the GCP
+firewall) opens the port it listens on, 443, to the operator's own address and to nothing
+else, so the lab link works for whoever ran the deploy. For a workshop's worth of students,
+that is `rodeo fleet up`.
 
 Keep `deployment_target: aws` in the plan on the instance (host-context +
 `destroy --cloud` marker). On the EC2 box itself, phases run as **baremetal**.
@@ -432,6 +443,40 @@ All credential values must use `??` placeholders. Plain text passwords in plan f
 | `harvester_token` | RKE2 cluster join token: internal; do not share with attendees |
 
 `rodeo up` and `rodeo init` generate random values and write them to `~/.rodeo/secrets.yaml` (chmod 600). Never commit that file.
+
+### `player`
+
+Optional. The [lab player](../player.md) for a lab that carries its own chapters
+(`story/`): a successful deploy installs it on the host the lab landed on, whichever target
+that is. Without this key the player names itself after that host's own address
+(`<ip-dashed>.sslip.io`), which is what a bare-metal or cloud lab wants.
+
+```yaml
+player:
+  domain: a1b2c3d4.instruqt.io   # the zone a proxy serves this lab under
+  label: player                  # this lab's name in it; default: player
+```
+
+```yaml
+player: false                    # this lab gets no player, chapters or not
+```
+
+| Field | Default | Notes |
+|-------|---------|-------|
+| `domain` | — | A zone served by a proxy that terminates TLS for it, an Instruqt track's service tabs being the case rodeo knows. Names are flat under it (`<label>.<domain>`, `<ui>-<label>.<domain>`) and Caddy keeps its own CA, because the student meets the proxy's certificate. Declare one service per name, all on host port 443. |
+| `label` | `player` | This lab's name in the zone. Lowercase letters, digits and dashes. |
+
+The plan carries no certificate, so a `domain` here is always that proxy
+(`rodeo player setup --behind-proxy`). An owned public zone with its own wildcard
+certificate belongs to a fleet (see [the lab player](../player.md#a-fleet-with-your-own-domain)).
+A lab with no chapters of its own is unaffected either way: there is nothing for a player
+to show.
+
+On `deployment_target: instruqt` this is the only way an attendee opens the lab: the zone is
+the sandbox's own (`<sandbox id>.instruqt.io`, the `_SANDBOX_ID` the track's setup script
+already knows), and every name needs a service on host port 443 in the track config, next
+to the Harvester and Rancher tabs. Without the block the deploy says so and the names are
+the host's own address, which only the sandbox can reach.
 
 ### `network`
 

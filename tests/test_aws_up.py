@@ -395,6 +395,32 @@ def test_execute_aws_up_passes_the_ref_to_the_remote_script(monkeypatch, tmp_pat
     assert "--ref feat/x" in argv[4]
 
 
+def test_the_cloud_instance_installs_the_player_for_a_lab_with_chapters(monkeypatch, tmp_path):
+    """A cloud lab that carries its own chapters gets the player on the instance, chained
+    into the same remote job as `deployment_target: remote` (issue #204)."""
+    from rodeo.providers import remote_up as mod
+
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(mod, "resolve_install_source", lambda cfg, ref=None: ("https://x", None))
+    monkeypatch.setattr(mod, "provision_primary", lambda cfg, **kw: ProvisionedHost(
+        id=SINGLE_HOST_ID, ssh={"host": "1.2.3.4", "user": "ec2-user"}, public_ip="1.2.3.4",
+        provider_id="i-0abc", labels={}))
+    monkeypatch.setattr(mod, "run_remote_up", lambda cfg, host, **kw: seen.update(kw) or None)
+
+    lab = tmp_path / "ride"
+    (lab / "story").mkdir(parents=True)
+    (lab / "story" / "01-hello.md").write_text("# Hello\n")
+    cfg = {"name": "lab", "provider": {"type": "aws", "lab_dir": "/srv/lab"}}
+    execute_aws_up(cfg, profile="rancher", plan_dir=lab)
+    # The base profile's authored player.yaml wins where it has one; the lab dir named here
+    # is the one on the instance, not the operator's copy.
+    assert seen["player"] == "rodeo player setup --profile rancher --chapters /srv/lab"
+
+    seen.clear()
+    execute_aws_up({"name": "lab", "provider": {"type": "aws"}}, profile="rancher", plan_dir=None)
+    assert seen["player"] == ""
+
+
 def test_a_bad_ref_fails_before_anything_is_provisioned(tmp_path):
     """An i7i costs $1.70/hr. A typo'd ref must be rejected before launch, not
     after the instance is up and billing."""

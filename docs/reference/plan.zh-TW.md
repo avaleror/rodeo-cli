@@ -430,6 +430,36 @@ Local SSD 以 375 GiB 的 NVMe 磁碟提供，超過 8 vCPU 的機型會有好�
 
 `rodeo up` 與 `rodeo init` 會產生隨機值，並寫入 `~/.rodeo/secrets.yaml`（chmod 600）。絕對不要 commit 這個檔案。
 
+### `player`
+
+選用。給自備章節（`story/`）的 lab 用的 [lab player](../player.md)：部署成功後，不論是哪一種
+target，都會在 lab 落地的那台主機上安裝它。沒有這個 key 時，player 以該主機自己的位址命名
+（`<ip-dashed>.sslip.io`），這也是裸機或雲端 lab 想要的。
+
+```yaml
+player:
+  domain: a1b2c3d4.instruqt.io   # 由 proxy 代為服務這個 lab 的網域
+  label: player                  # 這個 lab 在該網域中的名字；預設為 player
+```
+
+```yaml
+player: false                    # 這個 lab 不要 player，有沒有章節都一樣
+```
+
+| 欄位 | 預設值 | 說明 |
+|-------|---------|-------|
+| `domain` | — | 由前面的 proxy 終結 TLS 的網域；rodeo 認識的案例是 Instruqt track 的 service 分頁。名字在其下是平的（`<label>.<domain>`、`<ui>-<label>.<domain>`），而 Caddy 保留自己的 CA，因為學員遇到的是 proxy 的憑證。每個名字都要宣告一個 service，全部指向主機的 443 port。 |
+| `label` | `player` | 這個 lab 在該網域中的名字。小寫英文字母、數字與連字號。 |
+
+plan 不帶憑證，所以這裡的 `domain` 一律代表那種 proxy（`rodeo player setup --behind-proxy`）。
+擁有自己 wildcard 憑證的公開網域屬於 fleet（見 [lab player](../player.md#a-fleet-with-your-own-domain)）。
+沒有自備章節的 lab 不受影響：沒有東西可以給 player 顯示。
+
+在 `deployment_target: instruqt` 上，這是學員開啟 lab 的唯一方式：網域就是該 sandbox 自己的
+（`<sandbox id>.instruqt.io`，也就是 track setup script 已經知道的 `_SANDBOX_ID`），而且每個名字都
+要在 track config 中宣告一個指向主機 443 port 的 service，就放在 Harvester 與 Rancher 分頁旁邊。
+沒有這個區塊時，部署會告知，而名字會用主機自己的位址，只有 sandbox 內部連得到。
+
 ### `network`
 
 | 欄位 | 預設值 | 說明 |

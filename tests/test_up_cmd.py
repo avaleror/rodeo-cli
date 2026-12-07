@@ -327,3 +327,92 @@ def test_up_profile_again_keeps_an_existing_lab_trusted(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert (lab / "player.yaml").is_file()
     assert is_lab_trusted(lab)
+
+
+# --- the lab player: a deploy of a lab that carries its own chapters ends with it -----
+
+def _player_runs(monkeypatch):
+    """What `rodeo up` runs to install the player, as argv lists."""
+    ran: list[list[str]] = []
+    monkeypatch.setattr(up_mod.subprocess, "call", lambda argv: ran.append(argv) or 0)
+    monkeypatch.setattr(up_mod, "find_rodeo_bin", lambda: "/usr/local/bin/rodeo")
+    return ran
+
+
+def _said(capsys):
+    """What the deploy printed, as one line: rich wraps at the console width."""
+    return " ".join(plain_output(capsys.readouterr().out).split())
+
+
+def _chapters(lab):
+    (lab / "story").mkdir(parents=True, exist_ok=True)
+    (lab / "story" / "01-hello.md").write_text("# Hello\n\nRide on.\n")
+    return lab
+
+
+def test_a_deploy_of_a_lab_with_chapters_ends_with_the_player(tmp_path, monkeypatch):
+    monkeypatch.setattr(up_mod, "detect_host", _ready_host)
+    monkeypatch.setattr(up_mod, "is_root", lambda: True)
+    monkeypatch.setattr(up_mod, "run_preflight", lambda cfg, root: True)
+    monkeypatch.setattr(up_mod, "execute_deploy", lambda cfg, root, **kwargs: 0)
+    ran = _player_runs(monkeypatch)
+    lab = tmp_path / "labs" / "ride"
+
+    seeded = CliRunner().invoke(
+        up_mod.up_cmd, ["--no-deploy", "--yes", "--profile", "test", "--dir", str(lab)])
+    assert seeded.exit_code == 0, seeded.output
+    from rodeo.config import trust_lab
+
+    _chapters(lab)
+    trust_lab(lab)  # the chapters are the operator's own edit to a seeded lab
+    result = CliRunner().invoke(up_mod.up_cmd, ["--yes", "--no-tmux", "--dir", str(lab)])
+
+    assert result.exit_code == 0, result.output
+    assert ran == [["/usr/local/bin/rodeo", "player", "setup", "--chapters", str(lab)]]
+
+
+def test_a_lab_with_no_chapters_of_its_own_installs_no_player(tmp_path, monkeypatch):
+    ran = _player_runs(monkeypatch)
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    up_mod._install_player({"name": "ride"}, bare)
+    assert ran == []
+
+
+def test_a_plan_that_asks_for_no_player_gets_none(tmp_path, monkeypatch):
+    ran = _player_runs(monkeypatch)
+    up_mod._install_player({"name": "ride", "player": False}, _chapters(tmp_path / "ride"))
+    assert ran == []
+
+
+def test_a_player_block_the_plan_got_wrong_does_not_fail_the_deploy(tmp_path, monkeypatch, capsys):
+    ran = _player_runs(monkeypatch)
+    up_mod._install_player({"name": "ride", "player": {"domian": "a1.instruqt.io"}},
+                           _chapters(tmp_path / "ride"))
+    assert ran == []
+    assert "unknown key" in _said(capsys)
+
+
+def test_a_player_install_that_fails_leaves_the_lab_up(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(up_mod.subprocess, "call", lambda argv: 1)
+    monkeypatch.setattr(up_mod, "find_rodeo_bin", lambda: "rodeo")
+    up_mod._install_player({"name": "ride"}, _chapters(tmp_path / "ride"))
+    out = _said(capsys)
+    assert "not installed (exit 1)" in out and "player setup --chapters" in out
+
+
+def test_an_instruqt_lab_is_told_what_its_track_config_still_needs(tmp_path, monkeypatch, capsys):
+    # A student there reaches only the ports the track config declares as services, and a
+    # name under the sandbox zone is the only one its proxy can serve.
+    ran = _player_runs(monkeypatch)
+    lab = _chapters(tmp_path / "ride")
+    cfg = {"name": "ride", "deployment_target": "instruqt",
+           "player": {"domain": "a1b2c3d4.instruqt.io"}}
+    up_mod._install_player(cfg, lab)
+    assert ran[0][3:6] == ["--domain", "a1b2c3d4.instruqt.io", "--label"]
+    assert "declare one service per name above on host port 443" in _said(capsys)
+
+    up_mod._install_player({"name": "ride", "deployment_target": "instruqt"}, lab)
+    out = _said(capsys)
+    assert "reachable from inside the sandbox only" in out
+    assert "set player.domain in the plan to the sandbox zone" in out

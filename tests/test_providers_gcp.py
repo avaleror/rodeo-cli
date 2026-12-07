@@ -245,7 +245,7 @@ def test_provision_creates_network_firewall_and_instance(ssh_dir):
     assert hosts[0].labels["provision_action"] == "create"
     assert api.networks == [("rodeo-europe-west4", "europe-west4", "rodeo-europe-west4", "10.90.0.0/20")]
     fw = _fw(api)
-    assert fw["source_ranges"] == ["198.51.100.9/32"] and fw["ports"] == (22, 8443, 30002)
+    assert fw["source_ranges"] == ["198.51.100.9/32"] and fw["ports"] == (22, 8443, 30002, 443)
     zone, body = api.inserts[0]
     assert zone == "europe-west4-a" and body["machine_type"].endswith("c4-standard-16-lssd")
 
@@ -304,6 +304,16 @@ def test_firewall_follows_the_callers_ip(ssh_dir):
     moved = GcpHostProvider(api=api, sleep=lambda _s: None, caller_ip_fn=lambda: "192.0.2.1")
     moved.provision(_spec(), cfg)
     assert _fw(api)["source_ranges"] == ["192.0.2.1/32"]
+
+
+def test_the_firewall_opens_the_lab_players_port_to_the_operator(ssh_dir):
+    """A single-host cloud lab installs the player on the instance (issue #204), so the one
+    port it listens on has to be open — to the operator's own address, like every other."""
+    api = FakeApi()
+    cfg = {"type": "gcp", "instance_type": "c4-standard-8-lssd", "region": "europe-west4"}
+    _provider(api).provision(_spec(), cfg)
+    assert 443 in _fw(api)["ports"]
+    assert _fw(api)["source_ranges"] == ["198.51.100.9/32"], "never the internet"
 
 
 def test_deprovision_deletes_only_this_workshop_then_the_firewall(ssh_dir):

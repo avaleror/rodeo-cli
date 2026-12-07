@@ -36,7 +36,7 @@ import time
 from typing import Any, Callable
 
 from ..config import ConfigError
-from ..fleet.inventory import FleetHost, FleetInventory
+from ..fleet.inventory import PLAYER_PORT, FleetHost, FleetInventory
 from ..fleet.ssh_exec import forget_host_key, run_remote
 from ..ssh_key import (
     LabKey,
@@ -68,8 +68,10 @@ DEFAULT_IMAGE_PROJECT = "suse-cloud"
 DEFAULT_IMAGE_FAMILY = "sles-16-1-x86-64"
 DEFAULT_SSH_USER = "rodeo"
 SUBNET_RANGE = "10.90.0.0/20"
-# Same ports as the AWS managed security group: SSH, Harvester UI, Rancher NodePort.
-MANAGED_FW_PORTS = (22, 8443, 30002)
+# Same ports as the AWS managed security group: SSH, Harvester UI, Rancher NodePort, and
+# the lab player, which is the only listener a single-host lab publishes on 443. Every one
+# of them is opened to the operator's own address, never to the internet (_reconcile_firewall).
+MANAGED_FW_PORTS = (22, 8443, 30002, PLAYER_PORT)
 # Boot disk when the pool lives on local SSD; without local SSD it must hold the pool.
 LSSD_BOOT_DISK_GB = 100
 MIN_BOOT_DISK_GB = 100
@@ -472,8 +474,10 @@ class GcpHostProvider:
 
     name = "gcp"
 
-    # No player yet: the firewall has no 443 rule and the names live in Route 53.
-    # Fleets here run without the student UI until this says True.
+    # A fleet's player needs the event zone and its wildcard certificate, which live in
+    # Route 53: fleets here run without the student UI until this says True. A single-host
+    # lab's player does run (the firewall opens 443 to the operator), named after the
+    # instance's own address.
     supports_player = False
 
     def __init__(

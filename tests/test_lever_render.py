@@ -241,3 +241,25 @@ def test_spec_hash_and_check(tree, tmp_path):
         "rendered/kvm01/domain-stale.xml",
         "rendered/kvm01/network-demo-lab.xml",
     ])
+
+
+def test_duplicate_nic_boot_order_refused(tmp_path):
+    import yaml
+    from rodeo.lever.errors import LeverSchemaError
+    from rodeo.lever.schema import load_stack
+    s = copy.deepcopy(STACK)
+    s["vms"][0]["nics"][1]["boot"] = 1
+    p = tmp_path / "s.yaml"
+    p.write_text(yaml.safe_dump(s))
+    with pytest.raises(LeverSchemaError):
+        load_stack(p)
+
+
+@pytest.mark.parametrize("bad", ["../x", "a/b", "..", "x y"])
+def test_domain_override_cannot_escape_the_tree(bad):
+    from rodeo.lever.errors import LeverSchemaError
+    from rodeo.lever.schema import validate
+    s = copy.deepcopy(STACK)
+    s["vms"][1]["domain"] = bad
+    with pytest.raises(LeverSchemaError):
+        validate("stack", s)

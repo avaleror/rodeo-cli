@@ -42,7 +42,9 @@ def test_every_example_plan_builds(plan):
     inventory.build_inventory(yaml.safe_load(Path(plan).read_text()))
 
 
-def test_dead_task_files_removed():
+def test_dead_task_file_removed():
     tasks = ROOT / "rodeo/data/ansible/roles/kvm_host/tasks"
     assert not (tasks / "hosts.yml").exists()
-    assert not (tasks / "storage-network.yml").exists()
+    # storage-network.yml stays: its comments are the only mention of seven vars keys
+    # no role reads (host_prep, libvirt_ovmf_*, libvirt_storage_*). Separate finding.
+    assert (tasks / "storage-network.yml").exists()

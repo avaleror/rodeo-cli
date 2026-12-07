@@ -62,4 +62,13 @@ class LibvirtBackend:
             if e.get_error_code() == libvirt.VIR_ERR_NO_NETWORK:
                 return ""
             raise LeverError(f"network {name}: {e}") from e
-        return net.XMLDesc(libvirt.VIR_NETWORK_XML_INACTIVE if inactive else 0)
+        if not inactive:
+            return net.XMLDesc(0)
+        try:
+            return net.XMLDesc(libvirt.VIR_NETWORK_XML_INACTIVE)
+        except libvirt.libvirtError as e:
+            # Drivers without the flag (libvirt's test driver) keep no separate
+            # inactive network config: the plain XML is the config.
+            if e.get_error_code() != libvirt.VIR_ERR_INVALID_ARG:
+                raise
+            return net.XMLDesc(0)

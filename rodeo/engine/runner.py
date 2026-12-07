@@ -1071,14 +1071,15 @@ class DeployRunner:
                 lp = host_prep.get("libvirt", {})
                 vars_data["libvirt_ovmf_code"] = lp.get("ovmf_code", "")
                 vars_data["libvirt_ovmf_vars_template"] = lp.get("ovmf_vars_template", "")
-        except (ConfigError, FileNotFoundError, ValueError):
+        except ConfigError:
             raise
         except Exception as exc:
-            logger.warning(
-                "Failed to load inventory for Ansible vars (%s: %s); using role defaults",
-                type(exc).__name__,
-                exc,
-            )
+            # A broken definition must stop the deploy: falling back to role
+            # defaults deploys wrong MACs and the wrong VM list (gap G8).
+            raise ConfigError(
+                f"plan '{self.cfg.get('name', '?')}': cannot build the inventory "
+                f"for the Ansible vars ({type(exc).__name__}: {exc})"
+            ) from exc
 
         from ..paths import rodeo_dir as rodeo_data_dir
 

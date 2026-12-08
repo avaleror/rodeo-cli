@@ -1349,6 +1349,7 @@ async function wizFinish(choice) {
     const chapter = group && (group.chapters || []).find((c) => c.id === chapterId);
     if (chapter) addChapter(group, chapter);
   });
+  await wizImport(answers);
   if (answers.name) { state.name = RB.slugify(answers.name); state.title = String(answers.name); }
   const language = String(answers.language || "");
   if (language === "source") state.lang = RB.SOURCE_LANGUAGE;
@@ -1372,6 +1373,16 @@ async function wizTranslate(answers) {
   await addLanguage(tag, String(answers.fill || "empty"), true);
 }
 
+// The import the steps asked for, run here rather than in the Import dialog: the URL is
+// answered already. Its chapters join the rodeo, as the chapters picked from the library do,
+// because that is what the question they answer asks.
+async function wizImport(answers) {
+  const url = String(answers.import_url || "").trim();
+  if (!url) return;
+  const group = await doImport(url);
+  if (group) (group.chapters || []).forEach((chapter) => addChapter(group, chapter));
+}
+
 // The story change the steps asked for: rmstory retells the story spans about the theme and
 // the retold chapters replace the rodeo's, the originals kept in the library. A story asked
 // for by name is then the story every retold span tells, so the rodeo ships that one.
@@ -1382,12 +1393,15 @@ async function wizRetell(answers) {
   if (named) oneStory(named);
 }
 
-// The steps that are a page of their own rather than a value: each opens the dialog that already
-// asks for what it needs, so the steps never ask twice.
+// A written chapter is a page of its own rather than a value, so it keeps the dialog that holds
+// the editor; the title the steps asked for is carried over, and the ending waits for the body.
+// Every other answer is applied before this, which leaves the ending the steps chose.
 function wizHandOff(answers, choice) {
-  const from = String(answers.chapters_from || "");
-  if (from === "write") { openNewChapter(); return; }
-  if (from === "import") { openImport(); if (answers.import_url) $("#imUrl").value = answers.import_url; return; }
+  if (String(answers.chapters_from || "") === "write") {
+    openNewChapter();
+    if (answers.chapter_title) $("#ncTitle").value = String(answers.chapter_title);
+    return;
+  }
   if (choice === "deploy") { openDeploy(); return; }
   if (choice === "publish") { openPublish(); return; }
   if (choice === "download") { download(); return; }
@@ -1821,12 +1835,9 @@ async function importFromGitHub(url) {
     format, engine: "", profile: "", plan: "", chapters, variants, imported: true };
 }
 
-async function importWorkshop(ev) {
-  ev.preventDefault();
-  const url = $("#imUrl").value.trim(), btn = $("#imSubmit");
-  if (!url) return;
-  btn.disabled = true;
-  btn.textContent = "Importing…";
+// Reads a git repository into the library. Returns the workshop it added, or null when the
+// import failed, having said why. The dialog and the steps both go through here.
+async function doImport(url) {
   try {
     let group;
     if (window.RB_STATIC) group = await importFromGitHub(url);
@@ -1837,10 +1848,19 @@ async function importWorkshop(ev) {
     }
     state.imported = [...state.imported.filter((g) => g.id !== group.id), group];
     state.open[group.id] = true;
-    closeImport();
     render();
     toast("Imported " + plural(group.chapters.length, "chapter") + " (" + group.format + ") from " + group.title);
-  } catch (err) { toast("Import failed: " + err.message, true); }
+    return group;
+  } catch (err) { toast("Import failed: " + err.message, true); return null; }
+}
+
+async function importWorkshop(ev) {
+  ev.preventDefault();
+  const url = $("#imUrl").value.trim(), btn = $("#imSubmit");
+  if (!url) return;
+  btn.disabled = true;
+  btn.textContent = "Importing…";
+  if (await doImport(url)) closeImport();
   btn.disabled = false;
   btn.textContent = "Import";
 }

@@ -1440,6 +1440,55 @@ def test_live_imports_through_the_server(page, monkeypatch, tmp_path):
     sync_api.expect(page.locator(".group", has_text="git.example.com/team/ws")).to_contain_text("Hello there")
 
 
+def _wiz_walk(page, pick, limit=25):
+    """Click through the steps until the finish, answering the questions named in *pick* (by
+    their own text) and taking the default for every other one."""
+    for _ in range(limit):
+        question = page.locator("#wizQuestion").inner_text()
+        answer = pick.get(question)
+        if callable(answer):
+            answer()
+        elif answer:
+            page.click("#wizField .wiz-card:has-text('{}')".format(answer))
+        page.click("#wizNext")
+        if page.locator("#simplifyModal").is_hidden():
+            return  # the finish step closes the dialog and applies the answers
+        # The next questions are a round trip, so the step on screen is stale until it changes.
+        sync_api.expect(page.locator("#wizQuestion")).not_to_have_text(question)
+    raise AssertionError("the steps never reached the finish")
+
+
+@pytest.mark.parametrize("page", ["live"], indirect=True)
+def test_the_steps_import_the_repository_they_asked_for(page, monkeypatch, tmp_path):
+    """"Import them" is run by the steps: no dialog asks for the URL a second time, the
+    chapters join the rodeo as the ones picked from the library do, and the ending still runs."""
+    from rodeo.builder import imports
+
+    (tmp_path / "ws" / "story").mkdir(parents=True)
+    (tmp_path / "ws" / "story" / "01-hello.md").write_text('# Hello there\n<span lang="en" id="hello.1">Hi</span>\n')
+    seen = []
+
+    def fake(url):
+        seen.append(url)
+        return imports.read_group({"repo": "https://git.example.com/team/ws", "ref": "", "path": "ws"}, tmp_path)
+
+    monkeypatch.setattr(imports, "import_source", fake)
+    page.click("#simplifyBtn")
+    sync_api.expect(page.locator("#simplifyModal")).to_be_visible()
+    _wiz_walk(page, {
+        "Which workshop?": "A new workshop",
+        "Where do the chapters come from?": "Import them",
+        "Which repository?": lambda: page.fill("#wizField input", "https://git.example.com/team/ws"),
+        "What should this workshop be called?": lambda: page.fill("#wizField input", "imported-walk"),
+        "What should the new story be called?": lambda: page.fill("#wizField input", "imported-story"),
+        "What should happen with it?": "Publish it",
+    })
+    sync_api.expect(page.locator("#chapterList")).to_contain_text("Hello there")
+    assert seen == ["https://git.example.com/team/ws"], "imported once, by the steps"
+    assert page.locator("#importModal").is_hidden(), "the steps asked for the URL already"
+    sync_api.expect(page.locator("#publishModal")).to_be_visible()
+
+
 @pytest.mark.parametrize("page", ["live_rmstory"], indirect=True)
 def test_live_new_story_retells_the_chapters(page):
     page.click(".card >> text=Welcome to the rodeo")

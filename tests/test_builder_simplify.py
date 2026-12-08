@@ -438,7 +438,33 @@ def test_a_story_change_retells_the_chapters_with_the_same_code_the_panel_uses()
     assert "await retell(" in body and "oneStory(named)" in body
 
 
-@pytest.mark.parametrize("name", ["fill", "theme", "retell_engine"])
+def test_an_import_is_run_by_the_same_code_the_dialog_uses():
+    """The steps already asked for the repository, so they do not reopen the dialog."""
+    app = (HTDOCS / "app.js").read_text()
+    assert "async function doImport(url)" in app
+    assert app.count("await doImport(") == 2, "the dialog and the steps, and nothing else"
+    handoff = app[app.index("function wizHandOff"):]
+    assert "openImport" not in handoff[:handoff.index("\n}")]
+
+
+def test_imported_chapters_join_the_rodeo_as_the_ones_picked_from_the_library_do():
+    app = (HTDOCS / "app.js").read_text()
+    body = app[app.index("async function wizImport"):]
+    body = body[:body.index("\n}")]
+    assert "await doImport(url)" in body
+    assert "addChapter(group, chapter)" in body
+
+
+def test_a_written_chapter_keeps_the_title_the_steps_asked_for():
+    """The dialog blanks its title field when it opens, so the answer is put back."""
+    app = (HTDOCS / "app.js").read_text()
+    handoff = app[app.index("function wizHandOff"):]
+    body = handoff[:handoff.index("\n}")]
+    assert "openNewChapter()" in body
+    assert '$("#ncTitle").value = String(answers.chapter_title)' in body
+
+
+@pytest.mark.parametrize("name", ["fill", "theme", "retell_engine", "chapter_title", "import_url"])
 def test_every_question_has_a_short_label_for_the_strip_and_the_summary(name: str):
     app = (HTDOCS / "app.js").read_text()
     labels = app[app.index("const WIZ_LABELS"):]

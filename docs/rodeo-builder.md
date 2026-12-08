@@ -57,8 +57,10 @@ keeping exercise steps and fixed spans word for word. The chapters it retells be
 library group, so the originals stay and the toast undoes the change. A story asked for by
 name is the story every retold span then tells. With no rmstory engine on the host the steps
 offer no engine: a translation is written by hand, and a story is picked rather than retold.
-Writing a chapter, importing one, and a deployment's host details stay with the dialogs that
-already ask for what they need.
+An import is run the same way: the repository that was named is read into the library, and its
+chapters join the rodeo, as chapters picked from the library do. Writing a chapter keeps its
+dialog, because that dialog is the editor the body is written in, and the title the steps asked
+for is already in it. A deployment's host details stay with the deploy dialog.
 
 On a screen too narrow for the header, Simplify moves to the sticky bar at the foot of the
 page, beside Download, where the other actions the header drops already live. The dialog is

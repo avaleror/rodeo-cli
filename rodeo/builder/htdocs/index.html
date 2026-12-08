@@ -76,6 +76,14 @@
         <button id="deployClose" class="x-btn" type="button" aria-label="Close this message" hidden>&times;</button>
         <pre id="deployLog" class="deploy-log" hidden></pre>
       </div>
+      <div id="fleetBanner" class="banner deploy closable" role="status" hidden>
+        <span id="fleetText" class="banner-text"></span>
+        <button id="fleetStop" class="btn sm" type="button">Stop</button>
+        <button id="fleetLogBtn" class="btn sm" type="button" aria-expanded="false">Log</button>
+        <button id="fleetClose" class="x-btn" type="button" aria-label="Close this message" hidden>&times;</button>
+        <ol id="fleetLabs" class="fleet-labs"></ol>
+        <pre id="fleetLog" class="deploy-log" hidden></pre>
+      </div>
       <div id="draftBanner" class="banner ok" hidden>
         <span id="draftText" class="banner-text"></span>
         <button id="draftRestore" class="btn primary sm" type="button">Restore</button>
@@ -252,6 +260,39 @@
       <p class="alert warn-row unsaved"><strong>This rodeo is not saved.</strong> Deploying does not save it to your
         profiles: your changes stay only on this page and in this browser's draft.</p>
       <p id="dpWhere" class="note"></p>
+      <label class="label" for="dpCount">How many labs</label>
+      <input id="dpCount" class="input sm" type="number" min="1" step="1" value="1">
+      <p id="dpCountNote" class="note muted"></p>
+      <div id="dpFleet" hidden>
+        <label class="label" for="flName">Workshop name</label>
+        <input id="flName" class="input mono" autocomplete="off" spellcheck="false">
+        <label class="label" for="flContent">What the labs run</label>
+        <select id="flContent" class="select"></select>
+        <p id="flContentNote" class="note muted"></p>
+        <div id="flSourceRow" hidden>
+          <label class="label" for="flSource">The rodeo's repository</label>
+          <input id="flSource" class="input mono" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+            placeholder="https://github.com/octocat/my-rodeo">
+          <label class="label" for="flBranch">Branch (empty for the default)</label>
+          <input id="flBranch" class="input mono" autocomplete="off" spellcheck="false" placeholder="main">
+        </div>
+        <label class="label" for="flRegion">Region (empty for the nearest)</label>
+        <input id="flRegion" class="input mono" autocomplete="off" spellcheck="false" placeholder="eu-west-1">
+        <label class="label" for="flTtl">Hours before the labs destroy themselves</label>
+        <input id="flTtl" class="input sm" type="number" step="1" value="6">
+        <label class="label" for="flPlayerDomain">Player domain (a Route 53 zone of this account)</label>
+        <input id="flPlayerDomain" class="input mono" autocomplete="off" spellcheck="false"
+          placeholder="labs.example.com">
+        <p class="note muted">Without one the student links use sslip.io names and a certificate browsers
+          do not trust, so the lab tabs stay blank until each student accepts it.</p>
+        <div id="flTrackRow" hidden>
+          <label class="label" for="flTrack">The commit the profile's track is pinned to</label>
+          <input id="flTrack" class="input mono" autocomplete="off" spellcheck="false" placeholder="40 hex">
+        </div>
+        <p id="flCost" class="alert warn-row"></p>
+        <label class="label" for="flConfirm">Type the workshop's name to start it</label>
+        <input id="flConfirm" class="input mono" autocomplete="off" spellcheck="false">
+      </div>
       <div id="dpHostRow" hidden>
         <label class="label" for="dpHost">KVM host to deploy to</label>
         <select id="dpHost" class="select"></select>

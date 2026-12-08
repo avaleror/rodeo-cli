@@ -446,6 +446,43 @@ hover.
   **Log** are the only controls a running deploy has. One deploy runs at a time;
   rerun or resume from the lab directory with `rodeo up`.
 
+## A whole workshop at once
+
+**How many labs** in the deploy dialog says whether one lab is built here or a
+whole workshop of them is built on cloud hosts. More than one is a fleet: that
+many hosts, provisioned, deployed and opened by `rodeo fleet up`, each running
+its own copy. It is the same dialog and the same button, because it is the same
+question asked for more labs.
+
+- A fleet spends money on machines in someone else's data centre, so the dialog
+  says so and will not start until you type the workshop's name. The hours you
+  give are the dead-man switch: each host destroys itself after them, at most
+  168, and the page cannot turn that off. Stopping a fleet interrupts
+  `rodeo fleet up`; the hosts it already provisioned stay up and keep costing
+  until `rodeo fleet deprovision` stops them.
+- What the labs run is one of two things, because nothing copies this page to
+  the hosts. **This rodeo, from its repository**: every host clones the
+  repository you published it to (see [Publish to GitHub](#publish-to-github))
+  and runs it, so the workshop on the page is what the students get; naming the
+  repository here approves it for the hosts to run, as pressing Deploy approves
+  a single deploy's files. **The bundled profile** it is based on: every host
+  seeds the lab from the profile that ships with rodeo there. Either way that
+  profile sizes the instances.
+- The answers are written to `~/rodeo-fleets/<name>/workshop.yaml`, the same
+  file `rodeo fleet up` writes for itself, so a fleet started here is a fleet
+  any `rodeo fleet` command can read, retry and stop from a terminal. A name
+  whose file already exists is resumed rather than overwritten.
+- A player domain is a Route 53 zone of the account the credentials belong to.
+  Without one the student links use sslip.io names and a certificate browsers do
+  not trust, so the lab tabs stay blank until each student accepts it.
+- The banner follows the fleet the way it follows a deploy, with its log, and
+  adds one row per lab: the state `rodeo fleet` recorded for that host, its
+  address and its error. A fleet does not end the same way for every lab, so
+  "4 of 6 labs ready, 1 failed" is the honest line, and the rows say which.
+- It needs the cloud credentials of the user the builder runs as, and the same
+  builder a deploy needs: loopback only, or an `--expose` builder with a login.
+  Without credentials the dialog says so instead of offering a fleet.
+
 ## Settings and stored credentials
 
 **Settings**, at the right of the header on the live builder, opens the

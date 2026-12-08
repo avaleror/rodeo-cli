@@ -1706,6 +1706,45 @@ const RB = (() => {
              at: Number(cur.log_next) || 0 };
   }
 
+  // ── a fleet of labs ──────────────────────────────────────────────────────
+
+  // What the dialog refuses before asking the server (rodeo/builder/fleetwork.py checks the
+  // same things again: the page is a convenience, never the guard). *limits* is GET fleet's.
+  function fleetError(answers, limits) {
+    const a = answers || {}, lim = limits || { labs: 100, ttl_hours: [1, 168] };
+    const name = String(a.name || "");
+    if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(name)) return "Workshop name: lowercase letters, digits and '-'.";
+    const count = Number(a.count);
+    if (!Number.isInteger(count) || count < 1 || count > lim.labs) return "How many labs: between 1 and " + lim.labs + ".";
+    const ttl = Number(a.ttl_hours);
+    if (!(ttl >= lim.ttl_hours[0] && ttl <= lim.ttl_hours[1])) {
+      return "Hours before the labs destroy themselves: between " + lim.ttl_hours[0] + " and " + lim.ttl_hours[1] + ".";
+    }
+    if (a.lab_source !== undefined && a.lab_source !== "" && !/^https:\/\/[^\s"'<>]{4,300}$/.test(String(a.lab_source))) {
+      return "The rodeo's repository: the https URL the hosts clone it from.";
+    }
+    if (a.content === "rodeo" && !a.lab_source) return "Publish this rodeo first, or let the labs run a bundled profile.";
+    if (!a.profile) return "Which profile sizes the labs.";
+    if (a.track_needed && !/^[0-9a-f]{40}$/.test(String(a.track_ref || ""))) {
+      return "The commit the profile's track is pinned to: 40 hex.";
+    }
+    if (String(a.confirm || "") !== name) return "Type the workshop's name (" + name + ") to start it.";
+    return "";
+  }
+
+  // One line for the banner: a fleet is many labs, and they do not all end the same way.
+  function fleetTally(labs) {
+    const out = { labs: 0, ok: 0, failed: 0, running: 0, pending: 0 };
+    for (const lab of labs || []) {
+      out.labs += 1;
+      if (lab.state === "ok") out.ok += 1;
+      else if (lab.state === "failed") out.failed += 1;
+      else if (lab.state === "running") out.running += 1;
+      else out.pending += 1;
+    }
+    return out;
+  }
+
   // ── the step-by-step mode (Simplify) ─────────────────────────────────────
 
   // The server (rodeo/builder/simplify.py) decides which questions are asked and in which order;
@@ -1784,7 +1823,7 @@ const RB = (() => {
 
   return {
     WIZARD_ACTS, wizardAnswer, wizardError, wizardAnswerLabel, wizardSummary, wizardStale, wizardPrune,
-    DEPLOY_LOG_LINES, deployLog, kvmHostItems, targetChoices, targetsNeedingCredentials,
+    DEPLOY_LOG_LINES, deployLog, fleetError, fleetTally, kvmHostItems, targetChoices, targetsNeedingCredentials,
     MISSING_ADDON, SOURCE_LANGUAGE, LANGUAGE_TAG, availableLanguages, newLanguageError, slugify, uniqueId, parseSpans, parseAttrs, kind, needsId, openTag, inner,
     withKind, wrapTarget, nextId, wrap, retag, unwrap, idsIn, validate, warningsByChapter, engineNeeds, variantsIn, storyCounts, mainStory, renameStories, storyIndex,
     setTopKey, setStoredLab, dropTopBlock, storyBlock, planFromBase, planLabinabox, chapterFile, chaptersYaml,

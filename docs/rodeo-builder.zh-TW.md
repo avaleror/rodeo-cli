@@ -433,6 +433,41 @@ builder 以 root 執行，或使用者有免密碼 sudo（`sudo -n true`）。
   **Log** 是執行中的部署僅有的控制項。一次只能執行一個部署；
   要重跑或接續，請在 lab 目錄中執行 `rodeo up`。
 
+## 一次開一整場工作坊 { #a-whole-workshop-at-once }
+
+部署對話框裡的 **How many labs** 決定這裡只蓋一座 lab，還是在雲端主機上
+蓋出一整場工作坊。大於一就是一個 fleet：那麼多台主機，由 `rodeo fleet up`
+開機、部署並開放，每一台跑自己的那一份。用的是同一個對話框、同一個按鈕，
+因為問的是同一件事，只是 lab 多了幾座。
+
+- 一個 fleet 會花錢租用別人資料中心裡的機器，所以對話框會講清楚，
+  而且要你把工作坊的名稱打出來才會開始。你給的小時數就是那道
+  dead-man switch：每一台主機在那之後會自己銷毀，最多 168 小時，
+  而頁面沒辦法把它關掉。停止一個 fleet 只是像 Ctrl-C 一樣中斷
+  `rodeo fleet up`；已經開起來的主機還在，也還在算錢，
+  要用 `rodeo fleet deprovision` 才會停掉。
+- lab 上面跑什麼有兩種來源，因為沒有任何機制會把這個頁面複製到那些主機上。
+  **This rodeo, from its repository**：每一台主機都會 clone 你發布的那個
+  repository（見[發布到 GitHub](#publish-to-github)）並執行它，
+  所以頁面上的這場工作坊就是學員拿到的東西；在這裡指定 repository
+  就等於同意讓主機執行它，就像按下 Deploy 等於同意一次部署的檔案。
+  **The bundled profile**：每一台主機用它所基於、隨 rodeo 一起安裝在那邊的
+  profile 來建立 lab。不論哪一種，那個 profile 都用來決定機器規格。
+- 這些答案會寫進 `~/rodeo-fleets/<name>/workshop.yaml`，
+  和 `rodeo fleet up` 自己寫的是同一份檔案，所以在這裡開始的 fleet，
+  任何 `rodeo fleet` 指令都能從終端機讀取、重試和停止。
+  名稱對應的檔案已經存在時，會接著跑那一個，而不是覆蓋它。
+- player 網域要是那組憑證所屬帳號的一個 Route 53 zone。
+  沒有的話，學員連結會用 sslip.io 的名稱和瀏覽器不信任的憑證，
+  所以每位學員接受之前，lab 分頁都會是空白的。
+- 橫幅追蹤 fleet 的方式和追蹤一次部署一樣，也有自己的 log，
+  另外每座 lab 一列：`rodeo fleet` 為那台主機記下的狀態、它的位址和錯誤。
+  一個 fleet 不會對每座 lab 都有同樣的結果，所以
+  「4 of 6 labs ready, 1 failed」才是誠實的那一行，而每一列會說是哪幾座。
+- 它需要 builder 執行身分的那組雲端憑證，以及部署所需要的同一種 builder：
+  只聽 loopback，或是帶登入的 `--expose` builder。
+  沒有憑證時，對話框會直接說明，而不是提供 fleet。
+
 ## 設定與儲存的帳密 { #settings-and-stored-credentials }
 
 即時版 builder 頁首右側的 **Settings** 會在新分頁中開啟

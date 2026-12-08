@@ -7,7 +7,8 @@ stay root-only on each host and reach students through
 
 What the player shows comes from the lab profile's ``player.yaml``. A profile
 with a track needs ``--track-ref`` (the commit to pin); one without a track
-(instructions on a web guide, or none) needs nothing more.
+(instructions on a web guide, or none) needs nothing more. Labs that come from
+git (``lab.source``) are read on each host instead, so they need neither.
 """
 from __future__ import annotations
 
@@ -88,8 +89,19 @@ def _one(inventory: FleetInventory, host: FleetHost, track_ref: str | None, tls_
     return PlayerSetupRow(host.id, True, player=str(out.get("player", "")), chapters=int(out.get("chapters", 0)))
 
 
+def from_git(inventory: FleetInventory) -> bool:
+    """Whether the labs clone their content (``lab.source``) instead of being seeded from
+    ``lab.profile``. Each host then reads its own lab for what the player shows
+    (:mod:`rodeo.player.fromplan`), so the profile's ``player.yaml`` does not describe it and
+    is not required here; the profile only sizes the instances."""
+    return bool(inventory.lab_source)
+
+
 def require_track_ref(inventory: FleetInventory, track_ref: str | None) -> str | None:
-    """The pin a track needs, checked; None for a profile without a track."""
+    """The pin a track needs, checked; None for a profile without a track, and for labs
+    that come from git: their chapters come with the lab, not from a track."""
+    if from_git(inventory):
+        return None
     prof = player_profile(inventory)
     if not prof.track_repo:
         return None
@@ -102,9 +114,15 @@ def require_track_ref(inventory: FleetInventory, track_ref: str | None) -> str |
 def require_safe_student_access(inventory: FleetInventory) -> None:
     """A profile that gives the student libvirt gives them root on their host in
     practice: refuse unless every host has its own root key (per_host_ssh_key),
-    so that root on one lab opens no other."""
+    so that root on one lab opens no other.
+
+    A lab from git is not described by its profile's player.yaml, and a player derived from
+    the lab never gives the student libvirt (:mod:`rodeo.player.fromplan`), so there is
+    nothing to check."""
     from ..ssh_key import per_host_ssh_key
 
+    if from_git(inventory):
+        return
     prof = player_profile(inventory)
     if prof.student_libvirt and inventory.provider and not per_host_ssh_key(inventory.provider):
         raise ConfigError(

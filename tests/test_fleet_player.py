@@ -16,9 +16,12 @@ SHA = "77022fd51ab5797cd201b9512fe44af3dc2ae9f6"
 LINK = "https://1-2-3-4.sslip.io/enter?t=SECRETSECRETSECRETSECRET"
 
 
-def _inv(tmp_path, *, player: bool, hosts=2, profile="virt-rodeo"):
+def _inv(tmp_path, *, player: bool, hosts=2, profile="virt-rodeo", source=""):
+    lab = {"dir": "/root/lab", "profile": profile}
+    if source:
+        lab["source"] = source
     data = {
-        "name": "ws", "lab": {"dir": "/root/lab", "profile": profile},
+        "name": "ws", "lab": lab,
         "provider": {"type": "aws", "region": "eu-north-1", "subnet_id": "subnet-1",
                      "instance_type": "m8id.8xlarge", "student_access": "open"},
         "portal": {"enabled": True},
@@ -86,6 +89,24 @@ def test_player_setup_without_a_track_needs_no_ref_and_names_the_profile(tmp_pat
 def test_player_setup_refuses_a_profile_without_player_yaml(tmp_path):
     with pytest.raises(ConfigError, match="no player.yaml"):
         fpl.fleet_player_setup(_inv(tmp_path, player=True, profile="smlm-workshop"))
+
+
+def test_a_lab_from_git_is_read_on_its_host_rather_than_from_a_bundled_profile(tmp_path):
+    """Its chapters and its UIs come with the lab, so neither a track pin nor a player.yaml
+    for lab.profile is asked for here: each host derives the player from what it cloned."""
+    inv = _inv(tmp_path, player=True, profile="smlm-workshop",
+               source="https://github.com/me/my-rodeo.git")
+    assert fpl.from_git(inv) is True
+    assert fpl.require_track_ref(inv, None) is None
+    fpl.require_safe_student_access(inv)
+
+
+def test_a_lab_seeded_from_a_profile_with_a_track_still_needs_the_pin(tmp_path):
+    inv = _inv(tmp_path, player=True, profile="virt-rodeo")
+    assert fpl.from_git(inv) is False
+    with pytest.raises(ConfigError, match="give --track-ref"):
+        fpl.require_track_ref(inv, None)
+    assert fpl.require_track_ref(inv, "b" * 40) == "b" * 40
 
 
 def test_open_access_with_the_player_opens_443_only(tmp_path):

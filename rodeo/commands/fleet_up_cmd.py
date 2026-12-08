@@ -46,11 +46,17 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
                     guide_url: str | None = None, default_subnet: Any = None,
                     player_domain: str | None = None, player: bool = True,
                     placement: str | None = None, geo: str | None = None,
-                    allow_other_geo: bool = False, nearest_region: Any = None) -> dict[str, Any]:
+                    allow_other_geo: bool = False, nearest_region: Any = None,
+                    lab_source: str | None = None, lab_branch: str | None = None) -> dict[str, Any]:
     """The workshop.yaml mapping for *count* AWS hosts running *profile*.
 
     A ``kvm-hosts`` profile gets what a KVM cluster needs instead of a workshop:
     host-to-host traffic, operator-only access and no student portal.
+
+    With *lab_source* (a git URL, optionally on *lab_branch*) every host clones
+    the lab from there instead of seeding it from *profile*, which then only
+    sizes the instances and names the plan type. The source is approved by URL
+    and branch before the hosts run it (``rodeo trust``).
 
     The subnet defaults to the region's default VPC public subnet
     (``default_subnet(provider, instance_type=...)``, an AWS call), so the file
@@ -113,10 +119,15 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
         # With placement the home region may hold only the portal and operator:
         # its subnet need not offer the lab type.
         provider["subnet_id"] = finder(provider, instance_type="" if placement == "auto" else itype)
+    lab: dict[str, Any] = {"dir": LAB_DIR, "profile": profile, "target": "baremetal",
+                           "concurrency": min(count, 8)}
+    if lab_source:
+        lab["source"] = lab_source
+        if lab_branch:
+            lab["branch"] = lab_branch
     out: dict[str, Any] = {
         "name": name or "{}-{}".format(profile, datetime.now().strftime("%Y%m%d-%H%M")),
-        "lab": {"dir": LAB_DIR, "profile": profile, "target": "baremetal",
-                "concurrency": min(count, 8)},
+        "lab": lab,
         "defaults": {"ssh_user": "ec2-user"},
         "provider": provider,
     }

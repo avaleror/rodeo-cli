@@ -201,3 +201,112 @@ def test_remote_control_plane_resolves_secrets_before_validating(monkeypatch, tm
     with pytest.raises(SystemExit):
         up_cmd._remote_control_plane_deploy(tmp_path, profile=None)
     assert seen.get("secrets") == "all"
+
+
+# --- the lab player on the KVM host --------------------------------------------------
+
+def _chapter_lab(tmp_path, name="lab"):
+    lab = tmp_path / name
+    (lab / "story").mkdir(parents=True)
+    (lab / "story" / "01-hello.md").write_text("# Hello\n")
+    (lab / "checks").mkdir()
+    (lab / "checks" / "check-hello.sh").write_text("#!/bin/sh\nexit 0\n")
+    return lab
+
+
+def test_the_player_is_installed_where_the_lab_lands(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(remote_host, "run_remote_up", lambda cfg, host, **kw: seen.update(kw))
+    lab = _chapter_lab(tmp_path)
+    # No lab_dir in the plan: the host's default, the same one run_remote_up ships to.
+    remote_host.execute_remote_up(_cfg(host="kvm-01"), plan_dir=lab)
+    assert seen["player"] == f"rodeo player setup --chapters {remote_host.DEFAULT_LAB_DIR}"
+
+
+def test_a_lab_with_no_chapters_gets_no_remote_player(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(remote_host, "run_remote_up", lambda cfg, host, **kw: seen.update(kw))
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    remote_host.execute_remote_up(_cfg(host="kvm-01", lab_dir="/srv/lab"), plan_dir=bare)
+    assert seen["player"] == ""
+
+
+def test_execute_remote_up_sends_the_player_with_the_deploy(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(remote_host, "run_remote_up", lambda cfg, host, **kw: seen.update(kw))
+    lab = _chapter_lab(tmp_path)
+    remote_host.execute_remote_up(_cfg(host="kvm-01", lab_dir="/srv/lab"), plan_dir=lab)
+    assert seen["player"] == "rodeo player setup --chapters /srv/lab"
+
+
+def test_a_deploy_without_the_lab_sends_no_player(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(remote_host, "run_remote_up", lambda cfg, host, **kw: seen.update(kw))
+    remote_host.execute_remote_up(_cfg(host="kvm-01"), plan_dir=None)
+    assert seen["player"] == ""
+
+
+def test_the_remote_script_runs_the_player_after_up_as_one_job():
+    player = "rodeo player setup --chapters /srv/lab"
+    script = remote_up_script(lab_dir="/srv/lab", profile=None, target="baremetal",
+                              log_name="remote", player=player)
+    # Both steps are one command, so the job's log and exit code cover the player too.
+    assert f"sh -c 'rodeo up --yes --no-tmux --dir /srv/lab --target baremetal && {player}'" in script
+    assert '</dev/null >>"$log" 2>&1 &' in script
+
+
+def test_the_remote_script_without_a_player_is_the_deploy_alone():
+    script = remote_up_script(lab_dir="/srv/lab", profile=None, target="baremetal")
+    assert "rodeo up --yes --no-tmux --dir /srv/lab --target baremetal " in script
+    assert "sh -c " not in script and "player setup" not in script
+
+
+# What travels with a lab: the plan files plus the rodeo's own chapters, for any host
+# rodeo up ships a lab to.
+
+def _shipped(lab):
+    import base64
+    import io
+    import tarfile
+
+    from rodeo.providers.remote_up import pack_plan_files
+
+    raw = base64.b64decode(pack_plan_files(lab))
+    with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+        return sorted(tar.getnames())
+
+
+def test_a_lab_ships_its_chapters_and_their_scripts(tmp_path):
+    lab = _chapter_lab(tmp_path)
+    (lab / "rodeo-plan.yaml").write_text("name: ride\ntype: rancher\n")
+    (lab / "definition.yaml").write_text("apiVersion: 1.0\n")
+    assert _shipped(lab) == ["checks/check-hello.sh", "definition.yaml", "rodeo-plan.yaml",
+                             "story/01-hello.md"]
+
+
+def test_a_lab_ships_the_player_yaml_it_carries(tmp_path):
+    # The authored file says what the student UI shows: the player on the host must read the
+    # same one a player installed here would (rodeo.player.profile.load_lab).
+    lab = _chapter_lab(tmp_path)
+    (lab / "rodeo-plan.yaml").write_text("name: ride\ntype: rancher\n")
+    (lab / "player.yaml").write_text("title: Ride\n")
+    assert "player.yaml" in _shipped(lab)
+
+
+def test_a_symlink_in_the_lab_never_travels(tmp_path):
+    lab = _chapter_lab(tmp_path)
+    secret = tmp_path / "secret"
+    secret.write_text("not yours\n")
+    (lab / "story" / "02-link.md").symlink_to(secret)
+    assert "story/02-link.md" not in _shipped(lab)
+
+
+def test_chapters_too_heavy_to_ship_are_refused(tmp_path, monkeypatch):
+    from rodeo.providers import remote_up
+
+    monkeypatch.setattr(remote_up, "_MAX_DIR_BYTES", 1024 * 1024)
+    lab = _chapter_lab(tmp_path)
+    (lab / "story" / "02-big.md").write_text("x" * 2 * 1024 * 1024)
+    with pytest.raises(ConfigError, match=r"weigh 2.0 MiB, more than the 1 MiB"):
+        remote_up.pack_plan_files(lab)

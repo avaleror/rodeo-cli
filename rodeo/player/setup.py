@@ -53,7 +53,8 @@ from pathlib import Path
 from typing import Any
 
 from ..fleet.portal import CADDY_SHA512, CADDY_VERSION, STUDENT_SETUP_SCRIPT, STUDENT_USER
-from .profile import PlayerProfile
+from .fromstory import build_track, has_story
+from .profile import PlayerProfile, has_profile
 from .profile import load as load_profile
 from .runner import CHECK_TIMEOUT, check_timeout_ok
 
@@ -98,6 +99,9 @@ class SetupOptions:
     track_ref: str                  # full commit SHA of the track ("" = profile has none)
     profile: PlayerProfile = field(default_factory=load_profile)
     track_repo: str = ""            # empty = the profile's
+    # A lab directory whose own story/ becomes the track (rodeo.player.fromstory).
+    # Set, it replaces the git track: the chapters never leave this host.
+    chapters: str = ""
     sandbox_id: str = ""
     check_timeout: int = CHECK_TIMEOUT  # seconds per check script
     # Owned-zone mode (flat names under one wildcard certificate):
@@ -109,6 +113,10 @@ class SetupOptions:
 
     @property
     def repo(self) -> str:
+        """The git track to pin, or "" when there is none to fetch: a lab's own chapters
+        (*chapters*) are built in place instead."""
+        if self.chapters:
+            return ""
         return self.track_repo or self.profile.track_repo
 
     @property
@@ -124,7 +132,15 @@ class SetupOptions:
             raise ValueError(f"{self.base!r} is not under --domain {self.domain!r}")
         if self.tls_pem:
             split_pem(self.tls_pem)
-        if self.repo:
+        if self.chapters:
+            if self.track_repo or self.track_ref:
+                raise ValueError("--chapters plays the lab's own chapters: drop --track-repo and --track-ref")
+            lab = Path(self.chapters)
+            if not lab.is_dir():
+                raise ValueError(f"--chapters is not a directory: {self.chapters}")
+            if not has_story(lab):
+                raise ValueError(f"{self.chapters} has no chapters: expected story/NN-<name>.md")
+        elif self.repo:
             if not _SHA_RE.match(self.track_ref):
                 raise ValueError("--track-ref must be a full 40-character commit SHA (pin the track)")
             if not self.repo.startswith("https://"):
@@ -168,6 +184,27 @@ def split_pem(bundle: str) -> tuple[str, str]:
     return "".join(certs), keys[0]
 
 
+def setup_command(lab: str, base: str = "", rodeo: str = "rodeo", *,
+                  domain: str = "", label: str = "") -> str:
+    """The ``rodeo player setup`` that installs the player for the lab at *lab*.
+
+    *lab* is the lab directory on the host the player will run on, *base* that lab's base
+    profile and *rodeo* the binary to call there. ``--profile`` is passed only when *base*
+    has a ``player.yaml``, since that authored file says what the student UI shows; without
+    one the player reads the lab itself (:mod:`rodeo.player.fromplan`).
+
+    *domain* and *label* name the lab in a zone a proxy serves (a hosted sandbox's service
+    tabs), so the names are flat and the proxy's own certificate is the one the student
+    meets; without them the player names itself after the host's own address.
+    """
+    profile = f"--profile {shlex.quote(base)} " if has_profile(base) else ""
+    names = ""
+    if domain:
+        names = (f"--domain {shlex.quote(domain)} --label {shlex.quote(label or 'player')} "
+                 "--behind-proxy ")
+    return f"{shlex.quote(rodeo)} player setup {profile}{names}--chapters {shlex.quote(lab)}"
+
+
 def domain_base(label: str, domain: str) -> str:
     """``k7q2mx`` + ``labs.example.com`` -> ``k7q2mx.labs.example.com``."""
     if not re.match(r"^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$", label):
@@ -192,6 +229,50 @@ def aws_public_ip(timeout: float = 3.0) -> str:
         "http://169.254.169.254/latest/meta-data/public-ipv4",
         headers={"X-aws-ec2-metadata-token": token})
     return urllib.request.urlopen(ip_req, timeout=timeout).read().decode().strip()
+
+
+def gce_public_ip(timeout: float = 3.0) -> str:
+    """The instance's public IPv4 from the Compute Engine metadata server.
+
+    The address is 1:1 NAT there, so the instance's own interface never carries it and
+    route_ipv4() would hand out a private one.
+    """
+    req = urllib.request.Request(
+        "http://metadata.google.internal/computeMetadata/v1/instance/"
+        "network-interfaces/0/access-configs/0/external-ip",
+        headers={"Metadata-Flavor": "Google"})
+    return urllib.request.urlopen(req, timeout=timeout).read().decode().strip()
+
+
+def route_ipv4() -> str:
+    """This host's IPv4 address on its default route. ValueError when there is none to read."""
+    try:
+        res = subprocess.run(["ip", "-4", "route", "get", "8.8.8.8"],
+                             capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"cannot read this host's own address: {exc}") from exc
+    parts = res.stdout.split()
+    if res.returncode == 0 and "src" in parts:
+        at = parts.index("src") + 1
+        if at < len(parts):
+            return parts[at]
+    raise ValueError("this host has no IPv4 default route to take an address from")
+
+
+def local_base() -> str:
+    """The base name this host's player links use without ``--base`` or ``--domain``: the
+    instance's public IPv4 where the cloud publishes one, else the host's default-route
+    address, as an sslip.io name. ValueError when there is neither to read.
+
+    A private address still works for a student on the same network, which is what a lab on a
+    bare-metal host has.
+    """
+    for published in (aws_public_ip, gce_public_ip):
+        try:
+            return sslip_base(published())
+        except (OSError, ValueError):
+            continue
+    return sslip_base(route_ipv4())
 
 
 # ---------------------------------------------------------------- rendered files
@@ -420,7 +501,10 @@ git -C {TRACK_DIR} fetch -q --depth 1 {q(opts.repo)} {q(opts.track_ref)}
 git -C {TRACK_DIR} -c advice.detachedHead=false checkout -q --force FETCH_HEAD
 [ "$(git -C {TRACK_DIR} rev-parse HEAD)" = {q(opts.track_ref)} ]
 chmod 700 {TRACK_DIR}
-""" if opts.repo else f"""# No track in this profile: an empty, root-only track directory (no chapters).
+""" if opts.repo else f"""# The lab's own chapters, written here before this script ran: keep them, root-only.
+install -d -m 700 {TRACK_DIR}
+chmod 700 {TRACK_DIR}
+""" if opts.chapters else f"""# No track in this profile: an empty, root-only track directory (no chapters).
 rm -rf {TRACK_DIR}
 install -d -m 700 {TRACK_DIR}
 """
@@ -705,6 +789,34 @@ def install_tls(bundle: str, tls_dir: Path = TLS_DIR) -> None:
         path.chmod(0o600)
 
 
+def install_local_track(lab: Path) -> list[str]:
+    """Write *lab*'s own chapters into the track directory, root-only; return the chapters.
+
+    The track directory holds the solve scripts, so it is 0700 before anything is written
+    to it. The lab's plan fills the chapters' deployment facts; without a readable plan the
+    chapters are written as authored, because facts are the plan's job and a lab may have none.
+    """
+    TRACK_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    TRACK_DIR.chmod(0o700)
+    return build_track(lab, TRACK_DIR, lab_plan(lab))
+
+
+def lab_plan(lab: Path) -> dict | None:
+    """*lab*'s plan, for the chapters' deployment facts, or None when it cannot be read.
+
+    Secrets stay out: a chapter's facts are topology, never credentials.
+    """
+    from ..config import ConfigError, load_config
+
+    plan = lab / "rodeo-plan.yaml"
+    if not plan.is_file():
+        return None
+    try:
+        return load_config(str(plan), config_dir=str(lab), secrets="off")
+    except (ConfigError, OSError):
+        return None
+
+
 def run_setup(opts: SetupOptions, *, sudo_user: str | None) -> dict:
     """Do the whole install. Returns URLs and the CA path, never a password."""
     opts.validate()
@@ -713,6 +825,8 @@ def run_setup(opts: SetupOptions, *, sudo_user: str | None) -> dict:
 
     # Before the units start: the player refuses to run without it.
     VAR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if opts.chapters:
+        install_local_track(Path(opts.chapters))
     kube = opts.profile.kubeconfig
     if kube:
         src = lab_kubeconfig(sudo_user, name=kube)
@@ -736,7 +850,8 @@ def run_setup(opts: SetupOptions, *, sudo_user: str | None) -> dict:
 
     from .runner import Runner
 
-    runner = Runner(TRACK_DIR, STATE_DIR, sandbox_id=opts.sandbox_id, allow_empty=not opts.repo)
+    runner = Runner(TRACK_DIR, STATE_DIR, sandbox_id=opts.sandbox_id,
+                    allow_empty=not (opts.repo or opts.chapters))
     seeded = []
     for key, value in lab_passwords(sudo_user, opts.profile.variables).items():
         runner.set_variable(key, value)

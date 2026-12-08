@@ -7,7 +7,10 @@ the ``rodeo builder`` server calls it per request.
 GET actions: ``engines``, ``workshops``, ``labinabox`` (the page's data, also
 embedded by the static build), ``server`` (what the live server can do) and
 ``story`` (rmstory and its engines on the server's host) and ``github`` (the GitHub
-login Publish would use, see :mod:`.publish`).
+login Publish would use, see :mod:`.publish`) and ``simplify`` (the step-by-step mode's
+workflows and, for a ``workflow`` with the ``answers`` so far, its questions: see
+:meth:`Api._simplify` and :mod:`.simplify`; not embedded by the static build, because that
+mode's own endings need the live server anyway).
 POST ``save`` writes a rodeo to ``~/.rodeo/profiles/<name>/``; POST ``validate``,
 ``translate``, ``retell`` and ``draft`` run rmstory (see :mod:`.storywork`); with
 ``"credential": {"id", "password"}`` the engine's key comes from that stored credential,
@@ -100,6 +103,8 @@ class Api:
         if action == "labinabox":
             return discovery.labinabox(self.labinabox_checkout, self.lab_builder_url,
                                        self.labinabox_version, self.labinabox_missing)
+        if action == "simplify":
+            return self._simplify(params)
         if action == "server":
             return self._server()
         if action == "story":
@@ -126,6 +131,42 @@ class Api:
                     "items": vault.list_items() + engine_credentials.list_items(),
                     "file_secrets": deploywork.file_secret_keys()}
         raise KeyError(action)
+
+    def _simplify(self, params: dict | None = None) -> dict[str, Any]:
+        """``{"workflows", "workflow", "steps"}``: the step-by-step mode's workflows
+        (:mod:`.simplify`), and the questions of the one a query names.
+
+        ``workflow=<name>`` picks it, ``answers=<JSON object>`` is what has been answered so
+        far (the later questions depend on it), and ``continuation=1`` asks for the steps a
+        ``workflow`` step hands over to, which carry no finish of their own. Every option
+        comes from what this installation has: its workshops and their chapters, the catalog,
+        every engine's labs, the deployment targets. Raises ValueError for a workflow that
+        does not exist or answers that are not an object.
+        """
+        from .. import catalog
+        from . import simplify
+
+        want = ((params or {}).get("workflow") or [""])[0]
+        raw = ((params or {}).get("answers") or ["{}"])[0]
+        try:
+            answers = json.loads(raw or "{}")
+        except ValueError as exc:
+            raise ValueError("answers is not JSON: {}".format(exc)) from exc
+        if not isinstance(answers, dict):
+            raise ValueError("answers must be a JSON object")
+        out: dict[str, Any] = {"workflows": simplify.workflows(), "workflow": want, "steps": []}
+        if not want:
+            return out
+        engines = discovery.engines()
+        labs = discovery.labinabox_imports()
+        if ((params or {}).get("continuation") or [""])[0]:
+            out["steps"] = simplify.continuation(want, answers, engines=engines["engines"], labs=labs)
+            return out
+        workshops = discovery.workshops(self.source_checkouts)["workshops"]
+        out["steps"] = simplify.steps(want, answers, workshops=workshops, catalog=catalog.entries(),
+                                      engines=engines["engines"], labs=labs, library=workshops,
+                                      targets=engines["targets"])
+        return out
 
     def _server(self) -> dict[str, Any]:
         from ..labseed import custom_profiles_root, list_profiles

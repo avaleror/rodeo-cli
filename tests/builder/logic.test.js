@@ -667,3 +667,78 @@ test("the remote target is offered only with a KVM host credential to deploy to"
   // Another engine's stored credential is not rodeo's to deploy with.
   assert.deepEqual(RB.kvmHostItems({ available: true, items: [{ type: "kvm-host", engine: "other" }] }), []);
 });
+
+// ── step-by-step mode (Simplify) ─────────────────────────────────────────
+
+const WIZ = [
+  { name: "__workflow", kind: "choice", title: "What would you like to make?",
+    options: [{ value: "workshop", label: "A workshop" }, { value: "lab", label: "A lab" }] },
+  { name: "start", kind: "choice", title: "Which workshop?", default: "first-ride",
+    options: [{ value: "first-ride", label: "First ride" }, { value: "new", label: "A new workshop" }] },
+  { name: "customize", kind: "confirm", title: "Change its instructions?", default: false },
+  { name: "library_chapters", kind: "multi", title: "Which chapters?", default: [],
+    options: [{ value: "a:1", label: "Welcome" }, { value: "a:2", label: "A cluster" }] },
+  { name: "new_story", kind: "text", title: "What should it be called?", pattern: "^[a-z0-9-]+$" },
+  { name: "lab", kind: "workflow", title: "Now the lab", workflow: "lab" },
+];
+
+test("an answer is coerced to what its step takes", () => {
+  assert.equal(RB.wizardAnswer(WIZ[2], "yes"), true);
+  assert.equal(RB.wizardAnswer(WIZ[2], false), false);
+  assert.deepEqual(RB.wizardAnswer(WIZ[3], ["a:1"]), ["a:1"]);
+  assert.deepEqual(RB.wizardAnswer(WIZ[3], "a:1"), [], "a multi takes a list, never one value");
+  assert.equal(RB.wizardAnswer(WIZ[4], "  first-ride  "), "first-ride");
+  assert.equal(RB.wizardAnswer(WIZ[4], null), "");
+  assert.equal(RB.wizardAnswer(null, "x"), "");
+});
+
+test("a step says why it cannot be answered yet, and an act step never does", () => {
+  assert.equal(RB.wizardError(WIZ[1], "first-ride"), "");
+  assert.equal(RB.wizardError(WIZ[1], ""), "Choose one");
+  assert.equal(RB.wizardError(WIZ[4], ""), "This one needs an answer");
+  assert.equal(RB.wizardError(WIZ[4], "Fancy Name"), "Not in the shape this field takes");
+  assert.equal(RB.wizardError(WIZ[4], "fancy-name"), "");
+  assert.equal(RB.wizardError(WIZ[3], []), "", "no chapter is a fair answer");
+  assert.equal(RB.wizardError(WIZ[5], ""), "");
+  assert.equal(RB.wizardError(null, ""), "");
+});
+
+test("an answer reads as its own label, and a multi as how many", () => {
+  assert.equal(RB.wizardAnswerLabel(WIZ[1], "first-ride"), "First ride");
+  assert.equal(RB.wizardAnswerLabel(WIZ[1], "gone"), "gone", "an option that is no longer offered");
+  assert.equal(RB.wizardAnswerLabel(WIZ[2], true), "Yes");
+  assert.equal(RB.wizardAnswerLabel(WIZ[2], false), "No");
+  assert.equal(RB.wizardAnswerLabel(WIZ[3], ["a:1"]), "1 chapter");
+  assert.equal(RB.wizardAnswerLabel(WIZ[3], ["a:1", "a:2"]), "2 chapters");
+  assert.equal(RB.wizardAnswerLabel(WIZ[3], undefined), "0 chapters");
+});
+
+test("the summary shows what is answered, what is being asked and what is to come", () => {
+  const rows = RB.wizardSummary(WIZ, { __workflow: "workshop", start: "first-ride" }, 2);
+  assert.deepEqual(rows.map((r) => r.name), ["__workflow", "start", "customize", "library_chapters", "new_story"],
+    "an act step is not a row");
+  assert.deepEqual(rows.map((r) => r.v), ["A workshop", "First ride", "", "", ""]);
+  assert.deepEqual(rows.map((r) => r.pending), [false, false, true, true, true]);
+  assert.deepEqual(rows.map((r) => r.now), [false, false, true, false, false]);
+});
+
+test("the step being asked is pending even when it already has an answer", () => {
+  const rows = RB.wizardSummary(WIZ, { __workflow: "workshop", start: "first-ride" }, 1);
+  assert.equal(rows[1].pending, true, "going back to a step puts its answer back in question");
+  assert.equal(rows[1].v, "");
+});
+
+test("answers to questions that are no longer asked are dropped", () => {
+  const answers = { __workflow: "workshop", start: "new", gone: "x", library_chapters: ["a:1"] };
+  assert.deepEqual(RB.wizardStale(WIZ, answers), ["gone"]);
+  assert.deepEqual(RB.wizardPrune(WIZ, answers),
+    { __workflow: "workshop", start: "new", library_chapters: ["a:1"] });
+  assert.deepEqual(RB.wizardStale([], {}), []);
+  assert.deepEqual(RB.wizardPrune(WIZ, {}), {});
+});
+
+test("a step the dialog acts on is not a question", () => {
+  assert.equal(RB.WIZARD_ACTS.workflow, true);
+  assert.equal(RB.WIZARD_ACTS.embed, true);
+  assert.equal(RB.WIZARD_ACTS.choice, undefined);
+});

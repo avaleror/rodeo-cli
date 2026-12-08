@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
 
 import pytest
@@ -22,6 +23,56 @@ def test_sslip_base():
     assert s.sslip_base("13.61.184.227") == "13-61-184-227.sslip.io"
     with pytest.raises(ValueError):
         s.sslip_base("example.com")
+
+
+def test_route_ipv4_reads_the_address_of_the_default_route(monkeypatch):
+    out = "8.8.8.8 via 192.168.1.1 dev eth0 src 192.168.1.20 uid 0 \ncache\n"
+    monkeypatch.setattr(s.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a[0], 0, out, ""))
+    assert s.route_ipv4() == "192.168.1.20"
+
+
+@pytest.mark.parametrize("result", [
+    subprocess.CompletedProcess([], 2, "", "connect: Network is unreachable"),
+    subprocess.CompletedProcess([], 0, "8.8.8.8 dev eth0 src\n", ""),
+])
+def test_route_ipv4_refuses_a_host_with_no_route_address(monkeypatch, result):
+    monkeypatch.setattr(s.subprocess, "run", lambda *a, **k: result)
+    with pytest.raises(ValueError, match="no IPv4 default route"):
+        s.route_ipv4()
+
+
+def test_route_ipv4_reports_a_host_where_ip_cannot_run(monkeypatch):
+    def boom(*a, **k):
+        raise FileNotFoundError("ip")
+
+    monkeypatch.setattr(s.subprocess, "run", boom)
+    with pytest.raises(ValueError, match="own address"):
+        s.route_ipv4()
+
+
+# A cloud that publishes an address 1:1 NAT keeps it off the instance's own interface, so
+# each metadata server is asked before the host's own routing table.
+@pytest.mark.parametrize("published", ["aws_public_ip", "gce_public_ip"])
+def test_local_base_takes_the_cloud_public_ip_when_there_is_one(monkeypatch, published):
+    def no_metadata():
+        raise OSError("no metadata")
+
+    for name in ("aws_public_ip", "gce_public_ip"):
+        monkeypatch.setattr(s, name, no_metadata)
+    monkeypatch.setattr(s, published, lambda: "13.49.73.246")
+    monkeypatch.setattr(s, "route_ipv4", lambda: "192.168.1.20")
+    assert s.local_base() == "13-49-73-246.sslip.io"
+
+
+@pytest.mark.parametrize("failure", [OSError("no metadata"), ValueError("not an IPv4 address")])
+def test_local_base_falls_back_to_this_hosts_own_address(monkeypatch, failure):
+    def no_metadata():
+        raise failure
+
+    monkeypatch.setattr(s, "aws_public_ip", no_metadata)
+    monkeypatch.setattr(s, "gce_public_ip", no_metadata)
+    monkeypatch.setattr(s, "route_ipv4", lambda: "192.168.1.20")
+    assert s.local_base() == "192-168-1-20.sslip.io"
 
 
 @pytest.mark.parametrize("kw,match", [
@@ -406,3 +457,212 @@ def test_credentials_also_come_from_the_lab_secrets(tmp_path, monkeypatch):
                                        {"label": "M", "user": "root", "password": "??mgmt_root_password"}]})
     assert s.lab_credentials(None, prof) == [{"label": "R", "user": "admin", "password": "r-pw"},
                                              {"label": "M", "user": "root", "password": "m-pw"}]
+
+
+# ── a lab's own chapters as the track (issue #204) ──────────────────────────
+# --chapters plays what the lab carries in story/, so a rodeo built in the
+# Rodeo Builder needs no git repository and nothing leaves the host.
+
+def _local(**kw) -> s.SetupOptions:
+    """Options with no git track: the lab's own chapters instead."""
+    return s.SetupOptions(base="13-61-184-227.sslip.io", track_ref="", **kw)
+
+
+def _lab(tmp_path, name="lab", *, plan=None):
+    lab = tmp_path / name
+    (lab / "story").mkdir(parents=True)
+    (lab / "story" / "01-welcome.md").write_text("# Welcome\n\nRide on.\n")
+    if plan is not None:
+        (lab / "rodeo-plan.yaml").write_text(plan)
+    return lab
+
+
+def test_chapters_replaces_the_git_track():
+    assert _local(chapters="/srv/lab").repo == "", "a local chapter source leaves nothing to fetch"
+
+
+def test_chapters_keeps_the_profiles_track_from_being_fetched():
+    prof = PlayerProfile("x", "X", "https://example.com/t.git",
+                         (PlayerUI("hv", "HV", "192.168.122.10:443", 8443),))
+    assert _local(chapters="/srv/lab", profile=prof).repo == ""
+
+
+def test_chapters_with_a_git_track_is_refused(tmp_path):
+    lab = _lab(tmp_path)
+    with pytest.raises(ValueError, match="drop --track-repo and --track-ref"):
+        _local(chapters=str(lab), track_repo="https://example.com/t.git").validate()
+    with pytest.raises(ValueError, match="drop --track-repo and --track-ref"):
+        _opts(chapters=str(lab)).validate()
+
+
+def test_chapters_must_be_a_directory_that_has_chapters(tmp_path):
+    with pytest.raises(ValueError, match="not a directory"):
+        _local(chapters=str(tmp_path / "nope")).validate()
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(ValueError, match="no chapters"):
+        _local(chapters=str(tmp_path / "empty")).validate()
+
+
+def test_a_lab_with_chapters_validates(tmp_path):
+    _local(chapters=str(_lab(tmp_path))).validate()
+
+
+def test_the_install_script_keeps_the_chapters_instead_of_fetching_or_wiping(tmp_path):
+    text = s.install_script(_local(chapters=str(_lab(tmp_path))), "/usr/local/bin/rodeo")
+    assert "git -C" not in text, "a local chapter source must not fetch a git track"
+    assert f"rm -rf {s.TRACK_DIR}" not in text, "the chapters were written before this script ran"
+    assert f"chmod 700 {s.TRACK_DIR}" in text, "the track holds solve scripts: root-only"
+
+
+def test_the_install_script_still_fetches_a_pinned_git_track():
+    text = s.install_script(_opts(track_repo="https://example.com/t.git"), "/usr/local/bin/rodeo")
+    assert f"git -C {s.TRACK_DIR} fetch -q --depth 1 https://example.com/t.git {SHA}" in text
+    assert f"rev-parse HEAD)\" = {SHA} ]" in text, "the fetched commit is still verified"
+
+
+def test_lab_plan_is_read_for_the_chapters_facts(tmp_path):
+    cfg = s.lab_plan(_lab(tmp_path, plan="name: my-rodeo\ntype: rancher\n"))
+    assert cfg is not None and cfg["name"] == "my-rodeo"
+
+
+def test_lab_plan_without_a_plan_is_none(tmp_path):
+    assert s.lab_plan(_lab(tmp_path)) is None
+
+
+def test_lab_plan_with_an_unreadable_plan_is_none(tmp_path):
+    assert s.lab_plan(_lab(tmp_path, plan=": not : yaml :\n")) is None
+
+
+def test_install_local_track_writes_a_root_only_track_the_player_can_load(tmp_path, monkeypatch):
+    """The track holds the solve scripts, so it is 0700; the player must be able to load it."""
+    from rodeo.player.runner import load_track
+
+    track = tmp_path / "track"
+    monkeypatch.setattr(s, "TRACK_DIR", track)
+    lab = _lab(tmp_path, plan="name: my-rodeo\ntype: rancher\n")
+    assert s.install_local_track(lab) == ["01-welcome"]
+    assert track.stat().st_mode & 0o777 == 0o700
+    assert [c.title for c in load_track(track)] == ["Welcome"]
+
+
+def test_install_local_track_replaces_what_an_earlier_run_left(tmp_path, monkeypatch):
+    track = tmp_path / "track"
+    monkeypatch.setattr(s, "TRACK_DIR", track)
+    lab = _lab(tmp_path)
+    s.install_local_track(lab)
+    (lab / "story" / "02-extra.md").write_text("# Extra\n\nMore.\n")
+    assert s.install_local_track(lab) == ["01-welcome", "02-extra"]
+    (lab / "story" / "01-welcome.md").unlink()
+    assert s.install_local_track(lab) == ["02-extra"]
+    assert not (track / "01-welcome").exists()
+
+
+# --- which player config a lab plays with: authored player.yaml, else the lab itself ---
+
+def _run_setup_opts(monkeypatch, lab, *extra):
+    """The SetupOptions the CLI builds for *lab*, with nothing installed."""
+    from rodeo.commands.player_cmd import player_cmd
+
+    seen = {}
+
+    def fake_run_setup(opts, sudo_user=None):
+        seen["opts"] = opts
+        return {}
+
+    monkeypatch.setattr("os.geteuid", lambda: 0)
+    monkeypatch.setattr(s, "run_setup", fake_run_setup)
+    res = CliRunner().invoke(player_cmd, ["setup", "--base", "a.example.com", "--json",
+                                          "--chapters", str(lab), *extra])
+    assert res.exit_code == 0, res.output
+    return seen["opts"]
+
+
+def test_setup_reads_the_lab_when_its_profile_has_no_player_yaml(tmp_path, monkeypatch):
+    lab = _lab(tmp_path, plan="name: ride\ntype: rancher\n")
+    prof = _run_setup_opts(monkeypatch, lab).profile
+    assert prof.name == "ride", "the lab's own plan, not virt-rodeo"
+    assert prof.uis[0].upstream == "192.168.122.9:30002"
+
+
+def test_setup_prefers_an_authored_player_yaml_over_the_lab(tmp_path, monkeypatch):
+    lab = _lab(tmp_path, plan="name: ride\ntype: rancher\n")
+    prof = _run_setup_opts(monkeypatch, lab, "--profile", "rancher").profile
+    assert prof.name == "rancher"
+    assert prof.uis[0].label == "SUSE Rancher Prime", "the authored label, not the firewall's"
+
+
+def test_setup_reads_the_player_yaml_the_lab_itself_carries(tmp_path, monkeypatch):
+    # A lab seeded from a profile keeps that profile's authored file and travels with it, so
+    # the lab's own player.yaml is read before its plan and without naming a profile.
+    lab = _lab(tmp_path, plan="name: ride\ntype: rancher\n")
+    (lab / "player.yaml").write_text(
+        "title: Ride along\nuis:\n  - key: hv\n    label: Harvester\n"
+        "    upstream: 192.168.122.10:443\n    tab_port: 8443\n")
+    prof = _run_setup_opts(monkeypatch, lab).profile
+    assert prof.title == "Ride along"
+    assert [u.key for u in prof.uis] == ["hv"], "the authored UI, not the one the plan exposes"
+
+
+# --- the install command a deploy runs, and the names it asks for -------------------
+
+def test_setup_command_installs_the_player_for_a_lab_on_the_host():
+    assert shlex.split(s.setup_command("/srv/lab")) == [
+        "rodeo", "player", "setup", "--chapters", "/srv/lab"]
+    assert shlex.split(s.setup_command("/srv/lab", "rancher", "/usr/local/bin/rodeo")) == [
+        "/usr/local/bin/rodeo", "player", "setup", "--profile", "rancher",
+        "--chapters", "/srv/lab"]
+
+
+def test_setup_command_asks_for_flat_names_when_a_proxy_serves_the_zone():
+    command = s.setup_command("/srv/lab", domain="a1.instruqt.io", label="ride")
+    assert shlex.split(command) == [
+        "rodeo", "player", "setup", "--domain", "a1.instruqt.io", "--label", "ride",
+        "--behind-proxy", "--chapters", "/srv/lab"]
+    # A zone with no label names the lab player, the same default the plan reader uses.
+    assert "--label player" in s.setup_command("/srv/lab", domain="a1.instruqt.io")
+
+
+def test_behind_proxy_keeps_caddys_own_ca_and_gives_every_name_its_own_label(tmp_path, monkeypatch):
+    """A lab reached only through a proxy that terminates TLS: an Instruqt track's service
+    tabs are flat labels in the sandbox zone, so no name may sit under another."""
+    from rodeo.commands.player_cmd import player_cmd
+
+    lab = _lab(tmp_path, plan="name: ride\ntype: rancher\n")
+    seen = {}
+    monkeypatch.setattr("os.geteuid", lambda: 0)
+    monkeypatch.setattr(s, "run_setup", lambda opts, sudo_user=None: seen.setdefault("opts", opts) and {})
+    res = CliRunner().invoke(player_cmd, ["setup", "--chapters", str(lab), "--json",
+                                          "--domain", "a1.instruqt.io", "--label", "ride",
+                                          "--behind-proxy"])
+    assert res.exit_code == 0, res.output
+    opts = seen["opts"]
+    assert opts.base == "ride.a1.instruqt.io"
+    assert opts.tls_pem == "" and opts.tls_directive == "tls internal", "the proxy's certificate"
+    names = opts.names
+    assert names["player"] == "ride.a1.instruqt.io"
+    assert len(names) > 1, "the lab's UI takes a name of its own"
+    for key, name in names.items():
+        assert name.endswith(".a1.instruqt.io")
+        others = [n for k, n in names.items() if k != key]
+        assert not any(n.endswith("." + name) for n in others), f"{name} is above another name"
+
+
+@pytest.mark.parametrize(("extra", "says"), [
+    (["--behind-proxy"], "pass --domain and --label"),
+    (["--domain", "a1.instruqt.io", "--label", "ride"], "--tls-stdin"),
+    (["--domain", "a1.instruqt.io", "--label", "ride", "--behind-proxy", "--tls-stdin"],
+     "two answers to the same question"),
+])
+def test_names_without_a_certificate_to_serve_them_are_refused(tmp_path, monkeypatch, extra, says):
+    from rodeo.commands.player_cmd import player_cmd
+
+    monkeypatch.setattr("os.geteuid", lambda: 0)
+    lab = _lab(tmp_path, plan="name: ride\ntype: rancher\n")
+    res = CliRunner().invoke(player_cmd, ["setup", "--chapters", str(lab), *extra])
+    assert res.exit_code != 0 and says in res.output
+
+
+def test_setup_prefers_a_named_profile_over_the_one_the_lab_carries(tmp_path, monkeypatch):
+    lab = _lab(tmp_path, plan="name: ride\ntype: rancher\n")
+    (lab / "player.yaml").write_text("title: Ride along\n")
+    assert _run_setup_opts(monkeypatch, lab, "--profile", "rancher").profile.name == "rancher"

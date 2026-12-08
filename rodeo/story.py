@@ -216,7 +216,7 @@ def render_story(
         else:
             text = "\n".join(Path(f).read_text() for f in files)
 
-    return _render_facts(text, cfg)
+    return render_facts(text, cfg)
 
 
 def _translate_files(
@@ -287,7 +287,7 @@ def render_success_story(cfg: dict) -> str | None:
         except ConfigError:
             pass  # degrade to the English source
 
-    return _strip_spans(_render_facts(text, cfg))
+    return _strip_spans(render_facts(text, cfg))
 
 
 def _strip_spans(text: str) -> str:
@@ -297,8 +297,9 @@ def _strip_spans(text: str) -> str:
     return re.sub(r"</?span[^>]*>", "", text)
 
 
-def _render_facts(text: str, cfg: dict) -> str:
-    """Substitute {{ fact }} placeholders; fail closed on unknown names."""
+def render_facts(text: str, cfg: dict) -> str:
+    """Substitute {{ fact }} placeholders in *text* with :func:`story_facts`; fail closed on
+    unknown names. Raises ConfigError when the sandbox blocks the template."""
     if "{{" not in text and "{%" not in text:
         return text
     import jinja2

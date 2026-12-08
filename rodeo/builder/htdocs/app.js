@@ -1093,11 +1093,13 @@ function closeEmbed() {
 }
 
 // Opens the lab-builder in the overlay and, once it has loaded, hands it this rodeo's lab.
-// Opens the embedded lab-builder with `lab` loaded (empty when there is none).
-function openEmbed(lab) {
+// Opens the embedded lab-builder with `lab` loaded (empty when there is none); `extra` adds query
+// parameters (the step-by-step mode asks for the lab-builder's own simplified view with them, which
+// a lab-builder that does not have one ignores).
+function openEmbed(lab, extra) {
   const frame = $("#embedFrame");
   frame.onload = lab ? () => frame.contentWindow.postMessage({ type: "labinabox:load", lab }, labBuilderBase().origin) : null;
-  frame.src = labBuilderUrl({ embed: "1", origin: location.origin }, false);
+  frame.src = labBuilderUrl({ embed: "1", origin: location.origin, ...(extra || {}) }, false);
   $("#embedNote").textContent = "Use this lab in the lab-builder hands the lab back here.";
   $("#embedOverlay").hidden = false;
 }
@@ -1109,6 +1111,260 @@ window.addEventListener("message", (ev) => {
   useLab(ev.data.lab, "the lab-builder");
   closeEmbed();
 });
+
+// ── step-by-step mode (Simplify) ────────────────────────────────────────
+// The questions come from the server (rodeo/builder/simplify.py), one at a time; the answers
+// are applied to this page when the steps end, so nothing happens until then and leaving them
+// early changes nothing. Needs the live server: a static page has no step to ask for.
+
+// The dialog's own first question, which picks the workflow the server then asks for.
+const WIZ_PICK = "__workflow";
+// {workflow, workflows, answers, steps, at, handed}: `steps` is the server's, `handed` the
+// names of the workflow steps whose continuation is already spliced in.
+let wiz = null;
+
+function wizSteps() {
+  if (!wiz) return [];
+  return [{ name: WIZ_PICK, kind: "choice", title: "What would you like to make?",
+            help: "Each one asks only what it needs. You can stop at any step and carry on in the panels.",
+            default: wiz.workflow || (wiz.workflows[0] || {}).name || "",
+            options: wiz.workflows.map((w) => ({ value: w.name, label: w.title, help: w.description })) },
+          ...wiz.steps];
+}
+
+async function openSimplify() {
+  if (window.RB_STATIC) { toast("The steps need the live builder: run rodeo builder", true); return; }
+  wiz = { workflow: "", workflows: [], answers: {}, steps: [], at: 0, handed: [], busy: false };
+  try {
+    wiz.workflows = (await apiGet("simplify")).workflows;
+  } catch (err) { wiz = null; toast("Cannot start the steps: " + err.message, true); return; }
+  $("#simplifyModal").hidden = false;
+  renderWizard();
+  $("#wizNext").focus();
+}
+
+function closeSimplify() {
+  wiz = null;
+  $("#simplifyModal").hidden = true;
+  $("#simplifyBtn").focus();
+}
+
+// Re-reads the questions for the answers so far: a later step can appear or go. A workflow step
+// already handed over is spliced in again, because the server answers with that step and not with
+// the questions behind it.
+async function wizLoad() {
+  if (!wiz.workflow) { wiz.steps = []; return; }
+  const answers = JSON.stringify(wiz.answers);
+  const body = await apiGet("simplify", { workflow: wiz.workflow, answers });
+  wiz.steps = body.steps;
+  wiz.handed = wiz.handed.filter((name) => wiz.steps.some((s) => s.name === name));
+  for (const name of wiz.handed) await wizSplice(wiz.steps.find((s) => s.name === name));
+  wiz.answers = RB.wizardPrune(wizSteps(), wiz.answers);
+  if (wiz.at >= wizSteps().length) wiz.at = wizSteps().length - 1;
+}
+
+// The questions of the workflow `step` hands over to, put right after it. That workflow keeps no
+// ending of its own, so the one this session started with has the last word.
+async function wizSplice(step) {
+  if (!step) return;
+  const body = await apiGet("simplify", { workflow: step.workflow, answers: JSON.stringify(wiz.answers),
+                                          continuation: "1" });
+  const at = wiz.steps.findIndex((s) => s.name === step.name);
+  wiz.steps.splice(at + 1, 0, ...body.steps);
+}
+
+function renderWizard() {
+  if (!wiz) return;
+  const steps = wizSteps(), step = steps[wiz.at] || null;
+  const asked = steps.filter((s) => !RB.WIZARD_ACTS[s.kind]);
+  $("#wizStrip").replaceChildren(...steps.map((s, index) => {
+    if (RB.WIZARD_ACTS[s.kind]) return null;
+    const done = Object.prototype.hasOwnProperty.call(wiz.answers, s.name) && index < wiz.at;
+    return el("button", { type: "button", class: "wiz-step" + (done ? " done" : "") + (index === wiz.at ? " now" : ""),
+      disabled: index > wiz.at ? true : null, "aria-current": index === wiz.at ? "step" : null,
+      onclick: () => { wiz.at = index; renderWizard(); } },
+      el("span", { class: "wiz-tick", text: done ? "\u2713" : String(asked.indexOf(s) + 1) }),
+      el("span", { text: wizLabel(s) }));
+  }).filter(Boolean));
+  $("#wizQuestion").textContent = step ? step.title : "";
+  $("#wizHelp").textContent = step ? step.help || "" : "";
+  $("#wizField").replaceChildren(...(step ? wizField(step) : []));
+  $("#wizError").hidden = true;
+  const rows = RB.wizardSummary(steps, wiz.answers, wiz.at);
+  $("#wizAside").hidden = rows.length < 2;
+  $("#wizSummary").replaceChildren(...rows.map((row) => el("li", { class: (row.pending ? "pending" : "") + (row.now ? " now" : "") },
+    el("span", { class: "k", text: wizLabel(row) }),
+    el("span", { class: "v", text: row.pending ? (row.now ? "this step" : "to come") : row.v }))));
+  $("#wizBack").disabled = wiz.at === 0;
+  $("#wizNext").textContent = step && step.name === "finish" ? "Do it" : "Next";
+  $("#wizWhere").textContent = step && !RB.WIZARD_ACTS[step.kind]
+    ? "Step " + (asked.indexOf(step) + 1) + " of " + asked.length : "";
+}
+
+// A step's name in the strip and the summary: its own short label, not the whole question.
+const WIZ_LABELS = {
+  __workflow: "What", start: "Workshop", customize: "Instructions", chapters_from: "Chapters",
+  chapter_title: "Chapter", library_chapters: "Chapters", import_url: "Repository",
+  language: "Language", new_language: "Language", story: "Story", new_story: "Story",
+  name: "Name", lab_source: "Lab", lab_customize: "Lab", target: "Where", finish: "Then",
+};
+
+function wizLabel(step) { return WIZ_LABELS[step.name] || step.k || step.title; }
+
+function wizField(step) {
+  const value = wiz.answers[step.name];
+  if (step.kind === "confirm") {
+    return [true, false].map((yes) => wizCard(yes ? "Yes" : "No", "", value === yes, false,
+      () => wizChoose(step, yes)));
+  }
+  if (step.kind === "choice") {
+    const current = value === undefined ? step.default : value;
+    return (step.options || []).map((o) => wizCard(o.label, o.help, o.value === current, false,
+      () => wizChoose(step, o.value)));
+  }
+  if (step.kind === "multi") {
+    const chosen = Array.isArray(value) ? value : [];
+    return (step.options || []).map((o) => wizCard(o.label, o.help, chosen.includes(o.value), true, () => {
+      wiz.answers[step.name] = chosen.includes(o.value) ? chosen.filter((v) => v !== o.value) : [...chosen, o.value];
+      renderWizard();
+    }));
+  }
+  if (step.kind === "text") {
+    const input = el("input", { class: "input mono", type: "text", value: value === undefined ? step.default || "" : value,
+      autocomplete: "off", spellcheck: "false", oninput: (ev) => { wiz.answers[step.name] = ev.target.value; },
+      onkeydown: (ev) => { if (ev.key === "Enter") { ev.preventDefault(); wizNext(); } } });
+    setTimeout(() => input.focus(), 0);
+    return [input];
+  }
+  return [el("p", { class: "wiz-act", text: step.help || "" }), ...wizActField(step)];
+}
+
+function wizCard(label, help, on, multi, onclick) {
+  return el("button", { type: "button", class: "wiz-card" + (multi ? " multi" : "") + (on ? " on" : ""), onclick },
+    el("span", { class: "wiz-mark", text: on ? "\u2713" : "" }),
+    el("span", {}, el("b", { text: label }), help ? el("span", { text: help }) : null));
+}
+
+// What an act step offers instead of a question: the engine's own UI for a lab.
+function wizActField(step) {
+  if (step.kind !== "embed") return [];
+  return [el("button", { class: "btn outline", type: "button", text: "Open the " + step.engine + " builder",
+    onclick: () => openEmbed(currentLab(), { simplify: "1" }) })];
+}
+
+// Reading the next questions is a round trip, so a click during it is ignored rather than
+// queued: two answers in flight would race, and the later render would show the wrong step.
+async function wizBusy(work) {
+  if (wiz.busy) return false;
+  wiz.busy = true;
+  $("#wizNext").disabled = true;
+  try {
+    await work();
+  } catch (err) {
+    wizSay(err.message);
+    return false;
+  } finally {
+    wiz.busy = false;
+    $("#wizNext").disabled = false;
+  }
+  return true;
+}
+
+async function wizChoose(step, value) {
+  await wizBusy(async () => {
+    wiz.answers[step.name] = RB.wizardAnswer(step, value);
+    if (step.name === WIZ_PICK) {
+      wiz.workflow = wiz.answers[step.name];
+      wiz.answers = { [WIZ_PICK]: wiz.workflow };
+    }
+    await wizLoad();
+    renderWizard();
+  });
+}
+
+function wizSay(message) {
+  $("#wizError").textContent = message;
+  $("#wizError").hidden = false;
+}
+
+async function wizNext() {
+  if (wiz.busy) return;
+  const step = wizSteps()[wiz.at] || null;
+  if (!step) { closeSimplify(); return; }
+  if (!RB.WIZARD_ACTS[step.kind]) {
+    const answer = RB.wizardAnswer(step, wiz.answers[step.name] === undefined ? step.default : wiz.answers[step.name]);
+    const bad = RB.wizardError(step, answer);
+    if (bad) { wizSay(bad); return; }
+    if (step.name === "finish") { await wizFinish(answer); return; }
+    const moved = await wizBusy(async () => {
+      wiz.answers[step.name] = answer;
+      if (step.name === WIZ_PICK) {
+        wiz.workflow = answer;
+        wiz.answers = { [WIZ_PICK]: answer };
+      }
+      await wizLoad();
+    });
+    if (!moved) return;
+  } else if (step.kind === "workflow" && !wiz.handed.includes(step.name)) {
+    if (!await wizBusy(() => wizHand(step))) return;
+  }
+  wiz.at = Math.min(wiz.at + 1, wizSteps().length - 1);
+  renderWizard();
+}
+
+async function wizHand(step) {
+  await wizSplice(step);
+  wiz.handed.push(step.name);
+}
+
+function wizBack() {
+  if (wiz.busy) return;
+  wiz.at = Math.max(wiz.at - 1, 0);
+  renderWizard();
+}
+
+// Every answer, applied to this page in one pass, and then the ending that was chosen. Nothing
+// is applied before this: a session left half way changes nothing.
+async function wizFinish(choice) {
+  const answers = wiz.answers, pick = String(answers.start || "");
+  const groups = libraryGroups();
+  closeSimplify();
+  if (pick && pick !== "new") {
+    const group = groups.find((g) => g.id === pick.replace(/^catalog:/, "catalog-"));
+    if (pick.startsWith("catalog:")) {
+      const res = await apiPost("workshop-rodeo", { source: pick.slice("catalog:".length) });
+      if (res.status !== 200) { toast("Could not fetch " + pick + ": " + (res.body.error || res.status), true); return; }
+      useRodeo(res.body.rodeo);
+    } else if (group) {
+      useGroup(group);
+    }
+  }
+  (Array.isArray(answers.library_chapters) ? answers.library_chapters : []).forEach((key) => {
+    const [groupId, chapterId] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+    const group = groups.find((g) => g.id === groupId);
+    const chapter = group && (group.chapters || []).find((c) => c.id === chapterId);
+    if (chapter) addChapter(group, chapter);
+  });
+  if (answers.name) { state.name = RB.slugify(answers.name); state.title = String(answers.name); }
+  if (answers.new_story) { state.variant = addStoryId(answers.new_story); }
+  else if (answers.story && answers.story !== "new") { state.variant = String(answers.story); }
+  if (answers.target) state.target = String(answers.target);
+  render();
+  wizHandOff(answers, choice);
+}
+
+// The steps that are a page of their own rather than a value: each opens the dialog that already
+// asks for what it needs, so the steps never ask twice.
+function wizHandOff(answers, choice) {
+  const from = String(answers.chapters_from || "");
+  if (answers.language === "new" || answers.new_language) { openNewLanguage(); return; }
+  if (from === "write") { openNewChapter(); return; }
+  if (from === "import") { openImport(); if (answers.import_url) $("#imUrl").value = answers.import_url; return; }
+  if (choice === "deploy") { openDeploy(); return; }
+  if (choice === "publish") { openPublish(); return; }
+  if (choice === "download") { download(); return; }
+  if (choice === "save") save(false);
+}
 
 // ── chapter list ────────────────────────────────────────────────────────
 
@@ -2888,6 +3144,7 @@ function openDialog() {
   if (!$("#langModal").hidden) return $("#langModal .modal");
   if (!$("#newModal").hidden) return $("#newModal .modal");
   if (!$("#importModal").hidden) return $("#importModal .modal");
+  if (!$("#simplifyModal").hidden) return $("#simplifyModal .modal");
   if (!$("#publishModal").hidden) return $("#publishModal .modal");
   if (!$("#deployModal").hidden) return $("#deployModal .modal");
   if (!$("#embedOverlay").hidden) return $("#embedOverlay .embed");
@@ -3092,6 +3349,11 @@ function bind() {
   $("#importForm").addEventListener("submit", importWorkshop);
   $("#imCancel").addEventListener("click", closeImport);
   $("#importModal").addEventListener("mousedown", (ev) => { if (ev.target === ev.currentTarget) closeImport(); });
+  $("#simplifyBtn").addEventListener("click", openSimplify);
+  $("#wizClose").addEventListener("click", closeSimplify);
+  $("#wizBack").addEventListener("click", wizBack);
+  $("#wizNext").addEventListener("click", wizNext);
+  $("#simplifyModal").addEventListener("mousedown", (ev) => { if (ev.target === ev.currentTarget) closeSimplify(); });
   $("#newForm").addEventListener("submit", createChapter);
   $("#ncCancel").addEventListener("click", closeNewChapter);
   const needInput = $("#ncNeedInput");
@@ -3112,6 +3374,7 @@ function bind() {
     else if (!$("#langModal").hidden) closeNewLanguage();
     else if (!$("#newModal").hidden) closeNewChapter();
     else if (!$("#importModal").hidden) closeImport();
+    else if (!$("#simplifyModal").hidden) closeSimplify();
     else if (!$("#publishModal").hidden) closePublish();
     else if (!$("#deployModal").hidden) closeDeploy();
     else if (!$("#embedOverlay").hidden) closeEmbed();
@@ -3138,6 +3401,8 @@ async function init() {
     state.contentFormats = engines.content_formats;
     state.workshops = workshops.workshops;
     state.liab = { ...state.liab, ...liab };
+    // The steps are asked for one at a time, which a page built without a server cannot do.
+    $("#simplifyBtn").hidden = !!window.RB_STATIC;
     if (!window.RB_STATIC) {
       state.story = await startupGet("story").catch((err) => ({ available: false, error: err.message, engines: [] }));
       state.server = await startupGet("server");

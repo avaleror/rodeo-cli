@@ -7,6 +7,10 @@ lab directory, ``~/rodeo-labs/<name>-unsaved-<UTC time>/``, never into
 in the background, its output in ``<lab>/.builder-deploy.log``. The lab
 directory is a copy: nothing on the page is saved by deploying.
 
+A deploy that succeeds ends by installing the lab player for the student, so the
+rodeo's own chapters play on the lab host: see :func:`player_step` for the cases
+that get no player.
+
 ``rodeo up`` needs root: :func:`capability` allows deploying only when the
 builder runs as root or ``sudo -n true`` works. The plan's operator secrets
 (values only the operator has) must already be in ``~/.rodeo/secrets.yaml`` or
@@ -35,6 +39,8 @@ from ..paths import invoking_home
 from ..privilege import find_rodeo_bin
 from ..profile_install import ProfileFile, check_files, check_name, write_rodeo
 from ..secretgen import _read_secrets, append_secret, ensure_plan_secrets, secrets_path
+from ..player import deploy as player_deploy
+from ..shellquote import q
 from . import remotehost
 
 LOG = ".builder-deploy.log"
@@ -125,6 +131,35 @@ def _read_log(path: Path, start: int = 0) -> tuple[int, str, int]:
     return begin, data.decode("utf-8", "replace"), begin + len(data)
 
 
+def player_step(lab: Path, plan: dict[str, Any], base: str, remote: dict[str, str], rodeo: str,
+                *, sudo: bool) -> str:
+    """The shell command that follows a successful ``rodeo up`` on this host: install the lab
+    player so the rodeo's own chapters play for the student
+    (:func:`rodeo.player.deploy.command`). "" when this deploy installs none here, and an
+    ``echo`` when there is a reason worth reading in the log.
+
+    *plan* is the rodeo's plan, which says whether it wants a player and under which names;
+    *base* is the deploy's base profile and *rodeo* the rodeo binary to call, through
+    ``sudo -n`` when *sudo*: ``player setup`` installs users and units and refuses to run
+    unprivileged, and unlike ``rodeo up`` it does not escalate by itself.
+
+    *remote* is the plan's ``remote_host:`` block, empty unless the rodeo builds the lab on
+    a KVM host over SSH. For one that does, nothing is added here: the lab is on that host
+    and ``rodeo up`` installs the player there itself, in the output this log already
+    carries (:func:`rodeo.providers.remote_host.execute_remote_up`).
+    """
+    from ..player import deploy as player_deploy
+
+    if remote:
+        return ""
+    if not player_deploy.wanted(plan):
+        return f"echo {q('player: not installed, this rodeo asks for none (player: false)')}"
+    command = player_deploy.command(plan, str(lab), lab, base=base, rodeo=rodeo)
+    if not command:
+        return f"echo {q('player: not installed, this rodeo carries no chapters to play')}"
+    return ("sudo -n " if sudo else "") + command
+
+
 class Deployer:
     """The builder's one deploy: start, status, stop."""
 
@@ -194,8 +229,11 @@ class Deployer:
             # The operator submitted these files and pressed deploy in the Builder:
             # that is the approval, recorded before anything else touches the lab.
             trust_lab(lab)
-            remotehost.apply(lab, lab / "rodeo-plan.yaml", req.get("remote_host"))
+            remote = remotehost.apply(lab, lab / "rodeo-plan.yaml", req.get("remote_host"))
             plan = yaml.safe_load((lab / "rodeo-plan.yaml").read_text()) or {}
+            # A player: block rodeo cannot serve is a bad request, answered before the lab
+            # directory outlives it, not a deploy that dies after its last phase.
+            player_deploy.block(plan)
             _, missing = ensure_plan_secrets(plan, lab_path=lab / LAB_SECRETS_FILE)
             lacking = [k for k in missing if not str(secrets.get(k) or "")]
             if lacking:
@@ -209,7 +247,16 @@ class Deployer:
 
         begin_operation(lab, "builder.deploy")
         log = (lab / LOG).open("w")
-        proc = popen([find_rodeo_bin(), "up", "--yes", "--no-tmux", "--dir", str(lab)], cwd=str(lab),
+        rodeo = find_rodeo_bin()
+        # One shell command, so the deploy keeps one log, one exit code and one status: the
+        # player belongs to the deploy, not to a second job the page would have to follow.
+        # stop() interrupts the whole group, so it reaches whichever step is running.
+        command = f"{q(rodeo)} up --yes --no-tmux --dir {q(str(lab))}"
+        step = player_step(lab, plan, str(req.get("base") or ""), remote, rodeo,
+                           sudo=cap["as"] != "root")
+        if step:
+            command += " && " + step
+        proc = popen(["/bin/sh", "-c", command], cwd=str(lab),
                      stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         log.close()
         with self._lock:

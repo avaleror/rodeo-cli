@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -1097,7 +1098,54 @@ def _deploy(lab: Path, assume_yes: bool, reconcile: bool = True) -> None:
     code = execute_deploy(cfg, root, reconcile=reconcile)
     if code == 0:
         _apply_content(cfg, lab)
+        _install_player(cfg, lab)
     raise SystemExit(code)
+
+
+def _install_player(cfg: dict, lab: Path) -> None:
+    """Install the lab player for a lab that carries its own chapters (``story/``).
+
+    The deploy's last step, as it already is in the Rodeo Builder and on a host deployed
+    over SSH: the chapters are on this host, so the player that serves them belongs here
+    too. A lab with no chapters of its own, and a plan with ``player: false``, get none
+    (:func:`rodeo.player.deploy.command`). Only warns: the lab is up either way and the
+    install is one idempotent command to re-run.
+    """
+    from ..player import deploy as player_deploy
+
+    try:
+        command = player_deploy.command(cfg, str(lab), lab, rodeo=find_rodeo_bin())
+    except ConfigError as exc:
+        console.print(f"[yellow]⚠  Lab player not installed: {escape(str(exc))}[/yellow]")
+        return
+    if not command:
+        return
+    console.print("\n[bold]Lab player[/bold] [dim](this lab's own chapters, for the student)[/dim]")
+    code = subprocess.call(shlex.split(command))
+    if code != 0:
+        console.print(f"[yellow]⚠  Lab player not installed (exit {code}). "
+                      f"Retry with:  {escape(command)}[/yellow]")
+        return
+    if cfg.get("deployment_target") == "instruqt":
+        console.print(_instruqt_player_note(cfg))
+
+
+def _instruqt_player_note(cfg: dict) -> str:
+    """What an Instruqt host still needs before the player's names answer.
+
+    A student there reaches nothing but the ports the track config declares as services, so
+    each of the player's names is one service on host port 443, with Instruqt's own proxy
+    terminating TLS for it. Without ``player.domain`` the names are this host's own address,
+    which no attendee can open.
+    """
+    from ..player import deploy as player_deploy
+
+    if player_deploy.block(cfg):
+        return ("[dim]Instruqt: declare one service per name above on host port 443 in the "
+                "track config; its proxy serves them under your sandbox.[/dim]")
+    return ("[yellow]⚠  Instruqt: those names are this host's own address, reachable from "
+            "inside the sandbox only. For an attendee, set player.domain in the plan to the "
+            "sandbox zone and declare one track service per name on host port 443.[/yellow]")
 
 
 def _apply_content(cfg: dict, lab: Path) -> None:

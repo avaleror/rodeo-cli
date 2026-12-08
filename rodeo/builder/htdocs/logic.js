@@ -1706,7 +1706,84 @@ const RB = (() => {
              at: Number(cur.log_next) || 0 };
   }
 
+  // ── the step-by-step mode (Simplify) ─────────────────────────────────────
+
+  // The server (rodeo/builder/simplify.py) decides which questions are asked and in which order;
+  // these turn one of its steps into what the dialog shows, and what is sent back as an answer.
+
+  // A step that is not a question: the dialog acts on it instead of asking.
+  const WIZARD_ACTS = { workflow: true, embed: true };
+
+  // `raw` from the dialog as the answer `step` takes: a bool for confirm, an array for multi,
+  // a trimmed string for anything else.
+  function wizardAnswer(step, raw) {
+    if (!step) return "";
+    if (step.kind === "confirm") return raw === true || raw === "true" || raw === "yes";
+    if (step.kind === "multi") return Array.isArray(raw) ? raw.map(String) : [];
+    return String(raw == null ? "" : raw).trim();
+  }
+
+  // Why `step` cannot be answered with `value` yet, or "" when it can. A choice always has a
+  // default, and a multi may be empty; text is required, and matched against its own pattern.
+  function wizardError(step, value) {
+    if (!step || WIZARD_ACTS[step.kind]) return "";
+    if (step.kind === "text") {
+      const text = String(value || "").trim();
+      if (!text) return "This one needs an answer";
+      if (step.pattern && !new RegExp(step.pattern).test(text)) return "Not in the shape this field takes";
+      return "";
+    }
+    if (step.kind === "choice" && !String(value || "")) return "Choose one";
+    return "";
+  }
+
+  // The label of what was answered for `step`, for the summary: an option's own label rather than
+  // its value, "Yes"/"No" for a confirm, a count for a multi.
+  function wizardAnswerLabel(step, value) {
+    if (step.kind === "confirm") return value === true ? "Yes" : "No";
+    if (step.kind === "multi") {
+      const chosen = Array.isArray(value) ? value : [];
+      return chosen.length === 1 ? "1 chapter" : chosen.length + " chapters";
+    }
+    const option = (step.options || []).find((o) => o.value === value);
+    return option ? option.label : String(value || "");
+  }
+
+  // The "so far" rows beside the question: one per step that asks something, the ones not yet
+  // answered marked pending. `at` is the step the dialog is on, so later steps read as to come.
+  function wizardSummary(steps, answers, at = 0) {
+    const rows = [];
+    (steps || []).forEach((step, index) => {
+      if (WIZARD_ACTS[step.kind]) return;
+      const has = Object.prototype.hasOwnProperty.call(answers || {}, step.name);
+      rows.push({
+        name: step.name,
+        k: step.title,
+        v: has && index < at ? wizardAnswerLabel(step, answers[step.name]) : "",
+        pending: !has || index >= at,
+        now: index === at,
+      });
+    });
+    return rows;
+  }
+
+  // Every answer that no longer belongs: a step the server stopped asking after an earlier answer
+  // changed (saying no to changing the instructions drops the chapters it asked about).
+  function wizardStale(steps, answers) {
+    const asked = new Set((steps || []).map((s) => s.name));
+    return Object.keys(answers || {}).filter((name) => !asked.has(name));
+  }
+
+  // `answers` with the stale ones dropped, so what is sent back is only what was asked.
+  function wizardPrune(steps, answers) {
+    const out = {};
+    const stale = new Set(wizardStale(steps, answers));
+    Object.keys(answers || {}).forEach((name) => { if (!stale.has(name)) out[name] = answers[name]; });
+    return out;
+  }
+
   return {
+    WIZARD_ACTS, wizardAnswer, wizardError, wizardAnswerLabel, wizardSummary, wizardStale, wizardPrune,
     DEPLOY_LOG_LINES, deployLog, kvmHostItems, targetChoices, targetsNeedingCredentials,
     MISSING_ADDON, SOURCE_LANGUAGE, LANGUAGE_TAG, availableLanguages, newLanguageError, slugify, uniqueId, parseSpans, parseAttrs, kind, needsId, openTag, inner,
     withKind, wrapTarget, nextId, wrap, retag, unwrap, idsIn, validate, warningsByChapter, engineNeeds, variantsIn, storyCounts, mainStory, renameStories, storyIndex,

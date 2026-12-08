@@ -26,6 +26,39 @@ it off, `--builder-host 127.0.0.1` keeps it local). With `--host 0.0.0.0` (or `:
 `rodeo builder` answers to the machine's own host names and interface addresses,
 read at each start, plus any `--allow-host`.
 
+## Step by step
+
+**Simplify**, in the top bar, asks a handful of questions instead of showing every field at
+once. It covers the shapes a session usually has:
+
+| Workflow | What it asks |
+|---|---|
+| A workshop | which workshop (or a new one), whether its instructions change, where the chapters come from, the language, the story, then the lab it runs on |
+| A lab | which lab, of any engine; one a lab-in-a-box engine runs can be changed in that engine's own UI |
+| A translation | which workshop, and the language to add |
+| Another story | which workshop, and the story to tell |
+| A deployment | which workshop, and where to build it |
+
+Every option is read from what this installation actually has: the workshops it ships or has
+checked out, the rodeo catalog, every engine's bundled profiles with their sizes, the
+deployment targets. A question is asked only when an earlier answer makes it worth asking,
+so a workshop whose instructions are left alone is never asked about its chapters.
+
+Nothing is applied until the last step. The ending offered is the one the workflow earns: a
+workshop can be saved, published or deployed; a lab on its own saved, downloaded or deployed;
+a translation or a story saved or published. The answers then land on this page, exactly as
+if they had been clicked in the panels, so leaving the steps early changes nothing and
+anything they do not ask about is still changed in the panels afterwards.
+
+The questions come from the server (`rodeo/builder/simplify.py`), one round trip per answer:
+the same sequence drives the page and anything else that can ask for it, and it is covered by
+tests rather than by clicking. A page built by `build-builder-static.py` has no server to ask,
+so it hides the button; `rodeo builder` is what the mode needs.
+
+A new lab, or changing one a lab-in-a-box engine runs, opens that engine's own builder in the
+embedded view, asking it for its simplified view (a lab-builder that has none ignores the
+request and opens as usual).
+
 ## What you compose
 
 - **Lab engine.** The engines are the rodeo types installed (a plugin's
@@ -373,6 +406,18 @@ hover.
   rodeo can generate go to the lab's `.rodeo-secrets.yaml`; ones only you have
   (`operator_secrets`) are asked for in the dialog and written to
   `~/.rodeo/secrets.yaml`, never shown again.
+- A deploy that succeeds ends by installing the lab player on this host, so the
+  rodeo's own chapters play for a student: `rodeo player setup --profile <base>
+  --chapters <lab>`, with the student's lab link in the log (see
+  [the lab player](player.md)). What the student UI shows comes from the base
+  profile's `player.yaml` when it has one, and from the rodeo's own plan and
+  definition when it does not, so a rodeo built on no profile still gets a
+  player. A rodeo that builds the lab on a KVM host over SSH gets its player on
+  that host, installed by the same `rodeo up` and logged here with the rest of
+  the deploy. A rodeo with no chapters gets none, and so does one whose plan says
+  `player: false`; the log says which. A plan that names a `player.domain` is
+  served under that zone instead of this host's own address, for a rodeo reached
+  only through a proxy (see [the plan reference](reference/plan.md#player)).
 - **Log** in the banner keeps the deploy's whole output as it runs, up to 100000
   lines, and follows the tail unless you scroll up. The page asks only for the
   bytes it has not seen yet, so a long deploy does not resend its log every poll;

@@ -23,6 +23,7 @@ from ..install_source import (
     resolve_install_source,
 )
 from ..paths import rodeo_secrets_path, rodeo_state_dir
+from ..player import deploy as player_deploy
 from ..ssh_key import resolve_ssh_identity
 from . import deadman
 from .base import SINGLE_HOST_ID, ProvisionedHost
@@ -30,10 +31,20 @@ from .registry import get_provider
 
 # install_url / ref resolution is shared with fleet deploy — see install_source.
 _DEFAULT_INSTALL = DEFAULT_INSTALL_URL
-_DEFAULT_LAB_DIR = "/root/rodeo-lab"
-# What the host needs to treat the lab as existing (up_cmd's lab_ready) rather
-# than seed a fresh one from the bundled example.
-_PLAN_FILES = ("rodeo-plan.yaml", "definition.yaml")
+# Where a lab lands on a host, unless the plan's lab_dir says otherwise. The lab player
+# reads the lab there too (rodeo.player.deploy.command).
+DEFAULT_LAB_DIR = "/root/rodeo-lab"
+# The lab's own files: the two the host needs to treat the lab as existing (up_cmd's
+# lab_ready) rather than seed a fresh one from the bundled example, and the authored
+# player.yaml a seeded lab keeps, when it has one, so the player installed on the host
+# shows what the lab says (rodeo.player.profile.load_lab). Missing ones are skipped.
+_PLAN_FILES = ("rodeo-plan.yaml", "definition.yaml", "player.yaml")
+# The rest of the rodeo: its chapters and their scripts, the two directories a rodeo may
+# carry (rodeo.profile_install). The host needs them to serve the lab player.
+_PLAN_DIRS = ("story", "checks")
+# Chapters are text. A story directory past this is a mistake (an image, a tarball) that
+# would otherwise travel as base64 on the SSH channel.
+_MAX_DIR_BYTES = 8 * 1024 * 1024
 # The laptop's values (global ~/.rodeo/secrets.yaml + the lab's own
 # .rodeo-secrets.yaml) for the secrets the plan references travel in the
 # same tar under this name and become the
@@ -239,7 +250,7 @@ def _fleet_inventory_for(
     ssh_user = str(ssh_user or provider_cfg.get("ssh_user") or default_ssh_user(provider_cfg["type"]))
     inv = FleetInventory(
         name=plan_name,
-        lab_dir=str(lab_dir or provider_cfg.get("lab_dir") or _DEFAULT_LAB_DIR),
+        lab_dir=str(lab_dir or provider_cfg.get("lab_dir") or DEFAULT_LAB_DIR),
         defaults={
             "ssh_user": ssh_user,
             "identity_file": identity,
@@ -269,6 +280,7 @@ def remote_up_script(
     detach: bool = False,
     target: str = "aws",
     log_name: str | None = None,
+    player: str = "",
 ) -> str:
     """Bootstrap + remote ``rodeo up --target aws`` (phases still run as baremetal).
 
@@ -306,6 +318,11 @@ def remote_up_script(
     detached job records itself (see _detached_job) and the script prints one
     ``started`` line with its pid. A deploy that is already running
     prints an ``running`` line before exit 75.
+
+    *player*: a command to run on the host after ``rodeo up`` succeeds, the lab player's
+    install (see rodeo.player.setup.setup_command). Both run as one job, so the host keeps
+    one log and the deploy one exit code; without it the job is ``rodeo up`` alone, byte for
+    byte as before.
     """
     lab = shlex.quote(lab_dir)
     remote_target = shlex.quote(target)
@@ -325,6 +342,10 @@ def remote_up_script(
     if profile:
         profile_bits = f"--profile {shlex.quote(profile)} "
     up = f"rodeo up --yes --no-tmux {profile_bits}--dir {lab} --target {remote_target}"
+    if player:
+        # One command for the job's redirections to apply to: the log and the exit code
+        # must cover both steps, not only the last.
+        up = "sh -c " + shlex.quote(f"{up} && {player}")
     # Fragments built in hostjob from the flattened log stem and fixed text.
     prelude_q = hostjob.pidfile_prelude(base, detach=detach)
     job_q = hostjob.detached_job(up, base) if detach else hostjob.followed_job(up)
@@ -396,8 +417,34 @@ def shipped_secrets(lab: Path) -> dict[str, Any]:
     return {k: v for k, v in local_secrets(lab).items() if k in keys}
 
 
+def plan_dir_files(lab: Path) -> list[Path]:
+    """The lab's chapter and check files, in a stable order.
+
+    Regular files only, never a symlink: a link in the lab would otherwise ship whatever it
+    points at on this machine. ConfigError when they weigh more than _MAX_DIR_BYTES.
+    """
+    found = []
+    total = 0
+    for name in _PLAN_DIRS:
+        for path in sorted((lab / name).rglob("*")):
+            if path.is_symlink() or not path.is_file():
+                continue
+            total += path.stat().st_size
+            found.append(path)
+    if total > _MAX_DIR_BYTES:
+        raise ConfigError(
+            f"{lab}: {'/ and '.join(_PLAN_DIRS)}/ weigh {total / (1024 * 1024):.1f} MiB, more than "
+            f"the {_MAX_DIR_BYTES // (1024 * 1024)} MiB a lab ships to a host: keep the "
+            "chapters text and fetch anything large on the host"
+        )
+    return found
+
+
 def pack_plan_files(lab: Path, *, with_secrets: bool = False) -> str:
     """Base64 tar of the lab's plan files (root-owned, 0600) for the remote.
+
+    The rodeo's own chapters and their scripts (``story/``, ``checks/``) travel with the
+    plan, so the host can serve the lab player; see plan_dir_files.
 
     *with_secrets* adds the laptop's values for the secrets the plan
     references (see shipped_secrets) so laptop and host share one set of
@@ -415,6 +462,8 @@ def pack_plan_files(lab: Path, *, with_secrets: bool = False) -> str:
             path = lab / name
             if path.is_file():
                 _add(name, path.read_bytes())
+        for path in plan_dir_files(lab):
+            _add(path.relative_to(lab).as_posix(), path.read_bytes())
         if with_secrets:
             secrets = shipped_secrets(lab)
             if secrets:
@@ -436,12 +485,15 @@ def run_remote_up(
     identity_file: str | None = None,
     lab_dir: str | None = None,
     detach: bool = False,
+    player: str = "",
 ) -> dict[str, Any] | None:
     """SSH to the provisioned host and run ``rodeo up`` as baremetal.
 
     With *plan_dir* the host deploys that lab's plan (see remote_up_script). *target*,
     *log_name*, *ssh_user*, *identity_file* and *lab_dir* serve a host that no provider
     created (``deployment_target: remote``); their defaults are the aws path unchanged.
+    *player* is the lab player's install for the host, which every target sends for a lab
+    that carries chapters (:func:`rodeo.player.deploy.command`).
     With *detach* it returns once the host has started the deploy:
     ``{"state": "started", "pid", "start", "log", "host"}``, or
     ``{"state": "already_running", ...}`` (raised as AlreadyRunning, exit 75).
@@ -450,7 +502,7 @@ def run_remote_up(
         cfg, host, ssh_user=ssh_user, identity_file=identity_file, lab_dir=lab_dir,
     )
     provider_cfg = _provider_cfg(cfg)
-    lab_dir = str(lab_dir or provider_cfg.get("lab_dir") or _DEFAULT_LAB_DIR)
+    lab_dir = str(lab_dir or provider_cfg.get("lab_dir") or DEFAULT_LAB_DIR)
     install_url, resolved_ref = resolve_install_source(provider_cfg, ref=ref)
     script = remote_up_script(
         lab_dir=lab_dir,
@@ -461,6 +513,7 @@ def run_remote_up(
         detach=detach,
         target=target,
         log_name=log_name,
+        player=player,
     )
     extra: dict[str, Any] = {}
     if plan_dir is not None:
@@ -660,10 +713,12 @@ def _provision_and_run(
     # i7i is already running and billing.
     resolve_install_source(_provider_cfg(cfg), ref=ref)
     host = provision_primary(cfg, get_provider_fn=get_provider_fn)
+    lab_dir = str(_provider_cfg(cfg).get("lab_dir") or DEFAULT_LAB_DIR)
     # The host runs `rodeo up --target <aws|gcp>`: it detects that it *is* that cloud's
     # VM (on_cloud_host), deploys locally, and keeps the cloud's host shaping.
     info = run_remote_up(
         cfg, host, profile=profile, ref=ref, timeout=remote_timeout, plan_dir=plan_dir,
         detach=detach, target=_cloud_target(cfg),
+        player=player_deploy.command(cfg, lab_dir, plan_dir, base=profile or ""),
     )
     return host, info

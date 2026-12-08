@@ -23,8 +23,9 @@ from pathlib import Path
 from typing import Any
 
 from ..config import ConfigError
+from ..player import deploy as player_deploy
 from .base import SINGLE_HOST_ID, ProvisionedHost
-from .remote_up import remote_up_status, run_remote_up
+from .remote_up import DEFAULT_LAB_DIR, remote_up_status, run_remote_up
 
 # The log the host writes, and the name of this target.
 TARGET = "remote"
@@ -96,11 +97,18 @@ def execute_remote_up(
 ) -> tuple[ProvisionedHost, dict[str, Any] | None]:
     """Ship the lab to the plan's KVM host and run ``rodeo up`` there as baremetal.
 
+    A lab that carries its own chapters also gets the lab player on that host, installed
+    right after ``rodeo up`` succeeds there: the lab is on the host, so the player that
+    serves it has to be too (:func:`rodeo.player.deploy.command`). The base profile is not
+    named: a lab shipped to a KVM host is deployed by name-less ``rodeo up``, so the player
+    reads the lab's own ``player.yaml``, or its plan.
+
     Returns the host and, with *detach*, the record of the started run
     (``pid``, ``start``, ``log``, ``host``) once the host has begun; without it, None
     after the deploy has ended. Raises AlreadyRunning when one is running there.
     """
     host = host_from_cfg(cfg)
+    lab_dir = host_block(cfg).get("lab_dir")
     info = run_remote_up(
         cfg,
         host,
@@ -112,8 +120,9 @@ def execute_remote_up(
         log_name=LOG_NAME,
         ssh_user=ssh_user(cfg),
         identity_file=identity_file(cfg),
-        lab_dir=host_block(cfg).get("lab_dir"),
+        lab_dir=lab_dir,
         detach=detach,
+        player=player_deploy.command(cfg, lab_dir or DEFAULT_LAB_DIR, plan_dir),
     )
     return host, info
 

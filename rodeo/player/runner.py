@@ -59,7 +59,8 @@ def check_timeout_ok(value: object) -> int:
         raise ValueError(f"check_timeout must be whole seconds from {low} to {high}, got {value!r}")
     return value
 
-_CHAPTER_DIR = re.compile(r"^\d+-[a-z0-9][a-z0-9-]*$")
+# A chapter directory of a track; fromstory.build_track() writes directories of this shape.
+CHAPTER_DIR = re.compile(r"^\d+-[a-z0-9][a-z0-9-]*$")
 _QUOTED_LINE = re.compile(r'^([A-Za-z_][\w-]*): "(.*)"\s*$')
 _UNICODE_ESC = re.compile(r"\\U([0-9a-fA-F]{8})|\\u([0-9a-fA-F]{4})")
 # The track's variable tag syntax, as the track files write it.
@@ -182,7 +183,7 @@ def load_track(track_dir: Path | str, host: str = DEFAULT_HOST, *,
     ``allow_empty``: a lab without a track (no chapters) is fine."""
     root = Path(track_dir)
     chapters: list[Chapter] = []
-    dirs = sorted(d for d in root.iterdir() if d.is_dir() and _CHAPTER_DIR.match(d.name)
+    dirs = sorted(d for d in root.iterdir() if d.is_dir() and CHAPTER_DIR.match(d.name)
                   and (d / "assignment.md").is_file())
     for i, d in enumerate(dirs):
         meta, body = parse_assignment((d / "assignment.md").read_text())

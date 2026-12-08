@@ -26,6 +26,39 @@ rodeo up --profile <name>     # 在 Save to profiles 之後
 `rodeo builder` 會回應這台機器自己的主機名稱與網路介面位址
 （每次啟動時讀取），以及任何 `--allow-host`。
 
+## 一步一步來 { #step-by-step }
+
+頂端工具列的 **Simplify** 不會一次攤開所有欄位，而是問你幾個問題。
+它涵蓋了一般工作時最常見的幾種形狀：
+
+| 工作流程 | 它會問什麼 |
+|---|---|
+| 一份 workshop | 要哪一份 workshop（或新建一份）、說明文件是否要改、章節從哪裡來、語言、story，最後是它執行所在的 lab |
+| 一個 lab | 要哪一個 lab，不限 engine；由 lab-in-a-box engine 執行的 lab 可以在該 engine 自己的介面裡修改 |
+| 一個翻譯 | 要哪一份 workshop，以及要新增哪個語言 |
+| 另一個 story | 要哪一份 workshop，以及要講哪一個 story |
+| 一次部署 | 要哪一份 workshop，以及要建在哪裡 |
+
+每個選項都讀自這套安裝實際擁有的東西：它內建或已取出的 workshop、rodeo catalog、
+每個 engine 的內建 profile 與其大小、以及部署目標。
+只有在先前的答案讓某個問題值得問時才會問它，
+所以一份說明文件維持原樣的 workshop，絕不會被問到它的章節。
+
+在最後一步之前，什麼都不會被套用。提供的結尾也依工作流程而定：
+workshop 可以儲存、發佈或部署；單獨的 lab 可以儲存、下載或部署；
+翻譯與 story 可以儲存或發佈。接著答案會落在這個頁面上，
+就跟在面板裡點選的結果一樣，所以中途離開這些步驟不會改變任何東西，
+而步驟沒問到的部分，之後仍然在面板裡修改。
+
+這些問題來自伺服器（`rodeo/builder/simplify.py`），每個答案一次往返：
+同一套流程既驅動頁面，也能給任何會去要它的程式使用，
+而且是由測試而不是由點擊來涵蓋。用 `build-builder-static.py` 建出來的頁面沒有伺服器可問，
+因此會隱藏這個按鈕；這個模式需要的是 `rodeo builder`。
+
+新建一個 lab，或修改由 lab-in-a-box engine 執行的 lab，
+會在內嵌檢視裡開啟該 engine 自己的 builder，並要求它的簡化檢視
+（沒有簡化檢視的 lab-builder 會忽略這個要求，照常開啟）。
+
 ## 你可以組出什麼 { #what-you-compose }
 
 - **Lab engine。** engine 就是已安裝的 rodeo 類型（包含外掛提供的）；

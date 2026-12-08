@@ -2084,11 +2084,21 @@ class AwsHostProvider:
             except Exception as exc:  # noqa: BLE001
                 if _aws_error_parts(exc)[0] != "InvalidInstanceID.NotFound":
                     raise
-                # Gone from the API: treat as terminated.
-                for iid in list(pending):
-                    states[iid] = "terminated"
-                    pending.discard(iid)
-                break
+                # One unknown id fails the whole batch: ask per id so only the
+                # ids EC2 really lost count as terminated.
+                instances: list[dict[str, Any]] = []
+                for iid in sorted(pending):
+                    try:
+                        one = ec2.describe_instances(InstanceIds=[iid])
+                    except Exception as one_exc:  # noqa: BLE001
+                        if _aws_error_parts(one_exc)[0] != "InvalidInstanceID.NotFound":
+                            raise
+                        states[iid] = "terminated"
+                        pending.discard(iid)
+                        continue
+                    for res in one.get("Reservations") or []:
+                        instances += res.get("Instances") or []
+                resp = {"Reservations": [{"Instances": instances}]}
             seen: set[str] = set()
             for res in resp.get("Reservations") or []:
                 for inst in res.get("Instances") or []:

@@ -35,8 +35,8 @@ once. It covers the shapes a session usually has:
 |---|---|
 | A workshop | which workshop (or a new one), whether its instructions change, where the chapters come from, the language, the story, then the lab it runs on |
 | A lab | which lab, of any engine; one a lab-in-a-box engine runs can be changed in that engine's own UI |
-| A translation | which workshop, and the language to add |
-| Another story | which workshop, and the story to tell |
+| A translation | which workshop, the language to add, and how it starts: by hand, a copy of one already there, or translated by an engine |
+| Another story | which workshop, the story to tell, what it is about, and the engine that retells it |
 | A deployment | which workshop, and where to build it |
 
 Every option is read from what this installation actually has: the workshops it ships or has
@@ -49,6 +49,21 @@ workshop can be saved, published or deployed; a lab on its own saved, downloaded
 a translation or a story saved or published. The answers then land on this page, exactly as
 if they had been clicked in the panels, so leaving the steps early changes nothing and
 anything they do not ask about is still changed in the panels afterwards.
+
+A translation and a story change are done, not only set up: the translation store is written
+with the fill that was asked for (an engine fills the spans that have none, as drafts to
+review), and a story change has rmstory retell the chapters' story spans about the theme,
+keeping exercise steps and fixed spans word for word. The chapters it retells become a
+library group, so the originals stay and the toast undoes the change. A story asked for by
+name is the story every retold span then tells. With no rmstory engine on the host the steps
+offer no engine: a translation is written by hand, and a story is picked rather than retold.
+Writing a chapter, importing one, and a deployment's host details stay with the dialogs that
+already ask for what they need.
+
+On a screen too narrow for the header, Simplify moves to the sticky bar at the foot of the
+page, beside Download, where the other actions the header drops already live. The dialog is
+then as tall as the screen: the questions scroll, while the step strip and Back and Next stay
+where they are.
 
 The questions come from the server (`rodeo/builder/simplify.py`), one round trip per answer:
 the same sequence drives the page and anything else that can ask for it, and it is covered by

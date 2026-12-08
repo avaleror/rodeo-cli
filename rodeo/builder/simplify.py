@@ -157,6 +157,36 @@ def _new_language_step() -> dict[str, Any]:
             "help": "A language code, as a page file names it: es, de, zh-TW."}
 
 
+FILL_EMPTY = "empty"
+
+
+def _engine_names(story_engines: Any, *, generate: bool = False) -> list[str]:
+    """The rmstory engines named by *story_engines* (:func:`rodeo.builder.storywork.info`'s
+    ``engines``), in the order it reports them. With *generate*, only the ones that write new
+    text as well as translate; an engine given as a bare name is taken to do both."""
+    out: list[str] = []
+    for engine in story_engines or ():
+        known = isinstance(engine, dict)
+        name = str(engine.get("name") or "") if known else str(engine or "")
+        if name and not (generate and known and not engine.get("generate")):
+            out.append(name)
+    return out
+
+
+def _fill_step(entry: dict[str, Any], story_engines: Any) -> dict[str, Any]:
+    """How a new translation starts: empty, a copy of one the workshop already has, or written
+    by an engine. The same three the full page's "Add a language" offers."""
+    options = [_option(FILL_EMPTY, "Write it by hand",
+                       "An empty translation, filled in a chapter's Translations tab")]
+    options += [_option("copy:" + code, "A copy of " + code, "Its text, kept as draft to review")
+                for code in sorted((entry.get("strings") or {}).keys())]
+    options += [_option("engine:" + name, "Translated with " + name, "Written now, as draft")
+                for name in _engine_names(story_engines)]
+    return {"name": "fill", "title": "How should the translation start?", "kind": "choice",
+            "default": FILL_EMPTY, "options": options,
+            "help": "Nothing here is final: a draft is written into the workshop, to edit or replace."}
+
+
 def _story_step(entry: dict[str, Any]) -> dict[str, Any]:
     stories = sorted((entry.get("variants") or {}).keys())
     options = [_option(name, name, "Already written") for name in stories]
@@ -172,6 +202,18 @@ def _new_story_step() -> dict[str, Any]:
             "help": "It names the file the chapter order is written to."}
 
 
+def _theme_step() -> dict[str, Any]:
+    return {"name": "theme", "title": "What should the story be about?", "kind": "text", "default": "",
+            "help": "The theme the chapters are retold around. Exercise steps and fixed spans are kept "
+                    "word for word; only the story spans are rewritten."}
+
+
+def _retell_engine_step(engines: list[str]) -> dict[str, Any]:
+    return {"name": "retell_engine", "title": "Which engine should retell it?", "kind": "choice",
+            "default": engines[0], "options": [_option(name, name) for name in engines],
+            "help": "rmstory runs where rodeo builder runs, and reads the engine's key there."}
+
+
 def _finish_step(*options: dict[str, str], help_text: str) -> dict[str, Any]:
     return {"name": "finish", "title": "What should happen with it?", "kind": "choice",
             "default": options[0]["value"], "options": list(options), "help": help_text}
@@ -183,7 +225,8 @@ _DOWNLOAD = _option("download", "Download it", "The files, to this browser")
 _DEPLOY = _option("deploy", "Deploy it", "Built now, with its log on this page")
 
 
-def _workshop_steps(answers: dict[str, Any], workshops: Any, catalog: Any, library: Any) -> list[dict[str, Any]]:
+def _workshop_steps(answers: dict[str, Any], workshops: Any, catalog: Any, library: Any,
+                    story_engines: Any) -> list[dict[str, Any]]:
     offered = _workshop_options(workshops, catalog)
     start = str(answers.get("start") or "")
     steps: list[dict[str, Any]] = [{
@@ -202,6 +245,7 @@ def _workshop_steps(answers: dict[str, Any], workshops: Any, catalog: Any, libra
     steps.append(_language_step(entry))
     if str(answers.get("language") or "") == NEW:
         steps.append(_new_language_step())
+        steps.append(_fill_step(entry, story_engines))
     steps.append(_story_step(entry))
     if str(answers.get("story") or "") == NEW:
         steps.append(_new_story_step())
@@ -278,22 +322,32 @@ def _pick_workshop_step(workshops: Any, catalog: Any, title: str) -> dict[str, A
                     else "This installation can read no workshop yet: import one, or write one in the full page."}
 
 
-def _translation_steps(answers: dict[str, Any], workshops: Any, catalog: Any) -> list[dict[str, Any]]:
+def _translation_steps(answers: dict[str, Any], workshops: Any, catalog: Any,
+                       story_engines: Any) -> list[dict[str, Any]]:
     steps = [_pick_workshop_step(workshops, catalog, "Which workshop needs the translation?")]
     entry = _find(workshops, str(answers.get("start") or ""))
     steps.append(_language_step(entry))
     if str(answers.get("language") or "") == NEW:
         steps.append(_new_language_step())
+        steps.append(_fill_step(entry, story_engines))
     steps.append(_finish_step(_SAVE, _PUBLISH, help_text="The translation is written into the workshop's strings."))
     return steps
 
 
-def _story_steps(answers: dict[str, Any], workshops: Any, catalog: Any) -> list[dict[str, Any]]:
+def _story_steps(answers: dict[str, Any], workshops: Any, catalog: Any,
+                 story_engines: Any) -> list[dict[str, Any]]:
+    """A story a workshop does not have yet: which telling it is, what it is about, and the
+    engine that retells the story spans. With no engine that can generate text, the workflow
+    picks the telling and leaves its text to the full page."""
     steps = [_pick_workshop_step(workshops, catalog, "Which workshop gets another story?")]
     entry = _find(workshops, str(answers.get("start") or ""))
     steps.append(_story_step(entry))
     if str(answers.get("story") or "") == NEW:
         steps.append(_new_story_step())
+    engines = _engine_names(story_engines, generate=True)
+    if engines:
+        steps.append(_theme_step())
+        steps.append(_retell_engine_step(engines))
     steps.append(_finish_step(_SAVE, _PUBLISH, help_text="The story is written beside the ones already there."))
     return steps
 
@@ -309,13 +363,15 @@ def _deployment_steps(answers: dict[str, Any], workshops: Any, catalog: Any, tar
 
 
 def steps(workflow: str, answers: dict[str, Any] | None = None, *, workshops: Any = (), catalog: Any = (),
-          engines: Any = (), labs: Any = (), library: Any = (), targets: Any = ()) -> list[dict[str, Any]]:
+          engines: Any = (), labs: Any = (), library: Any = (), targets: Any = (),
+          story_engines: Any = ()) -> list[dict[str, Any]]:
     """*workflow*'s questions, in order, for the answers given so far.
 
     *workshops* is :func:`rodeo.builder.discovery.workshops`'s list, *catalog*
     :func:`rodeo.catalog.entries`, *engines* :func:`~rodeo.builder.discovery.engines`'s list,
     *labs* :func:`~rodeo.builder.discovery.labinabox_imports`, *library* the workshops whose
-    chapters can be copied (the same shape as *workshops*), *targets* the deployment targets.
+    chapters can be copied (the same shape as *workshops*), *targets* the deployment targets,
+    *story_engines* :func:`rodeo.builder.storywork.info`'s ``engines``.
     Every one is optional: a step whose options are empty still asks, and says so in its help.
 
     Raises ValueError for a workflow that does not exist, so a caller never renders an empty
@@ -325,13 +381,13 @@ def steps(workflow: str, answers: dict[str, Any] | None = None, *, workshops: An
     if not known(workflow):
         raise ValueError("unknown workflow: {}".format(workflow))
     if workflow == "workshop":
-        return _workshop_steps(answers, workshops, catalog, library)
+        return _workshop_steps(answers, workshops, catalog, library, story_engines)
     if workflow == "lab":
         return _lab_steps(answers, engines, labs, standalone=True)
     if workflow == "translation":
-        return _translation_steps(answers, workshops, catalog)
+        return _translation_steps(answers, workshops, catalog, story_engines)
     if workflow == "story":
-        return _story_steps(answers, workshops, catalog)
+        return _story_steps(answers, workshops, catalog, story_engines)
     return _deployment_steps(answers, workshops, catalog, targets)
 
 

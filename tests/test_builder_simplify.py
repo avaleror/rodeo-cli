@@ -25,8 +25,11 @@ ENGINES = [{"name": "suse-virt", "base": "harvester",
            {"name": "rancher", "base": "rancher-test", "bases": [{"profile": "rancher-test", "resources": {}}]}]
 LABS = [{"profile": "smlm-workshop", "title": "Multi-Linux workshop", "addons": ["smlm"]}]
 TARGETS = ["aws", "baremetal", "instruqt"]
+# `engines` as storywork.info() reports them: one that can write new text, one that only translates.
+STORY_ENGINES = [{"name": "claude", "generate": True, "credential": "api-key", "env": True},
+                 {"name": "deepl", "generate": False, "credential": "api-key", "env": False}]
 DATA: dict[str, Any] = {"workshops": WORKSHOPS, "catalog": CATALOG, "engines": ENGINES, "labs": LABS,
-                        "library": WORKSHOPS, "targets": TARGETS}
+                        "library": WORKSHOPS, "targets": TARGETS, "story_engines": STORY_ENGINES}
 
 
 def names(steps: list[dict[str, Any]]) -> list[str]:
@@ -171,6 +174,53 @@ def test_a_new_translation_asks_for_a_language_code_a_page_file_can_be_named_aft
     assert not re.match(pattern, "Español") and not re.match(pattern, "e")
 
 
+@pytest.mark.parametrize("workflow", ["workshop", "translation"])
+def test_a_new_translation_asks_how_it_starts_wherever_it_is_asked_for(workflow: str):
+    """The three the full page's "Add a language" offers: by hand, a copy, or an engine."""
+    steps = simplify.steps(workflow, {"start": "first-ride", "language": simplify.NEW}, **DATA)
+    assert names(steps).index("fill") == names(steps).index("new_language") + 1
+    assert [o["value"] for o in step(steps, "fill")["options"]] \
+        == [simplify.FILL_EMPTY, "copy:es", "copy:zh-TW", "engine:claude", "engine:deepl"]
+    assert step(steps, "fill")["default"] == simplify.FILL_EMPTY
+
+
+@pytest.mark.parametrize("workflow", ["workshop", "translation"])
+def test_a_language_already_translated_is_chosen_rather_than_filled_again(workflow: str):
+    assert "fill" not in names(simplify.steps(workflow, {"start": "first-ride", "language": "es"}, **DATA))
+
+
+def test_a_translation_of_a_workshop_with_none_yet_is_written_by_hand_or_by_an_engine():
+    steps = simplify.steps("translation", {"start": "catalog-virt", "language": simplify.NEW}, **DATA)
+    assert [o["value"] for o in step(steps, "fill")["options"]] \
+        == [simplify.FILL_EMPTY, "engine:claude", "engine:deepl"]
+
+
+def test_with_no_engine_a_new_translation_is_still_asked_for_and_written_by_hand():
+    steps = simplify.steps("translation", {"start": "first-ride", "language": simplify.NEW},
+                           workshops=WORKSHOPS, story_engines=[])
+    assert [o["value"] for o in step(steps, "fill")["options"]] == [simplify.FILL_EMPTY, "copy:es", "copy:zh-TW"]
+
+
+def test_a_story_change_asks_what_it_is_about_and_which_engine_retells_it():
+    steps = simplify.steps("story", {"start": "first-ride", "story": simplify.NEW}, **DATA)
+    assert names(steps) == ["start", "story", "new_story", "theme", "retell_engine", "finish"]
+    assert step(steps, "theme")["kind"] == "text"
+    assert [o["value"] for o in step(steps, "retell_engine")["options"]] == ["claude"], \
+        "an engine that only translates cannot retell"
+
+
+def test_with_no_engine_that_writes_text_a_story_is_picked_and_its_text_left_to_the_full_page():
+    steps = simplify.steps("story", {"start": "first-ride"}, workshops=WORKSHOPS, story_engines=[])
+    assert names(steps) == ["start", "story", "finish"]
+    assert "theme" not in names(simplify.steps("story", {"start": "first-ride"}, workshops=WORKSHOPS,
+                                               story_engines=[STORY_ENGINES[1]]))
+
+
+def test_an_engine_given_as_a_bare_name_is_taken_to_do_both():
+    steps = simplify.steps("story", {"start": "first-ride"}, workshops=WORKSHOPS, story_engines=["rmstory-local"])
+    assert [o["value"] for o in step(steps, "retell_engine")["options"]] == ["rmstory-local"]
+
+
 def test_a_new_story_is_named_and_an_existing_one_is_not():
     answers = {"start": "first-ride"}
     assert [o["value"] for o in step(simplify.steps("workshop", answers, **DATA), "story")["options"]] \
@@ -252,11 +302,15 @@ def test_a_single_task_workflow_starts_by_picking_a_workshop_from_the_list(workf
     assert [o["value"] for o in steps[0]["options"]] == ["first-ride", "catalog-virt", "catalog:virt-rodeo"]
 
 
-@pytest.mark.parametrize("workflow", ["translation", "story", "deployment"])
-def test_a_single_task_workflow_asks_for_nothing_but_its_own_task(workflow: str):
-    asked = set(names(simplify.steps(workflow, {"start": "first-ride"}, **DATA)))
-    assert "lab" not in asked and "chapters_from" not in asked
-    assert len(asked) == 3
+@pytest.mark.parametrize(("workflow", "asked"), [
+    ("translation", ["start", "language", "finish"]),
+    ("story", ["start", "story", "theme", "retell_engine", "finish"]),
+    ("deployment", ["start", "target", "finish"]),
+])
+def test_a_single_task_workflow_asks_for_nothing_but_its_own_task(workflow: str, asked: list[str]):
+    steps = names(simplify.steps(workflow, {"start": "first-ride"}, **DATA))
+    assert steps == asked
+    assert "lab" not in steps and "chapters_from" not in steps
 
 
 def test_a_translation_ends_written_into_the_workshop_rather_than_deployed():
@@ -326,20 +380,69 @@ def test_the_mode_steps_aside_on_a_screen_too_narrow_for_the_header():
 
 def test_the_page_hides_the_mode_when_it_was_built_without_a_server_to_ask():
     app = (HTDOCS / "app.js").read_text()
-    assert '$("#simplifyBtn").hidden = !!window.RB_STATIC;' in app
+    assert '$(id).hidden = !!window.RB_STATIC;' in app
     assert 'apiGet("simplify"' in app
 
 
-@pytest.mark.parametrize("handler", ["openSimplify", "closeSimplify", "wizBack", "wizNext"])
-def test_every_control_of_the_dialog_is_wired(handler: str):
+@pytest.mark.parametrize(("handler", "wired"), [("openSimplify", 2), ("closeSimplify", 1),
+                                                ("wizBack", 1), ("wizNext", 1)])
+def test_every_control_of_the_dialog_is_wired(handler: str, wired: int):
+    """Two buttons open the mode: the header's on a wide screen, the sticky bar's on a narrow one."""
     app = (HTDOCS / "app.js").read_text()
-    assert app.count("addEventListener(\"click\", {})".format(handler)) == 1
+    assert app.count("addEventListener(\"click\", {})".format(handler)) == wired
+
+
+def test_a_screen_too_narrow_for_the_header_reaches_the_mode_from_the_sticky_bar():
+    html = (HTDOCS / "index.html").read_text()
+    bar = html[html.index('id="stickyBar"'):html.index("</div>", html.index('id="stickyBar"'))]
+    assert 'id="stickySimplify"' in bar
+    assert bar.index('id="stickySimplify"') < bar.index('id="stickyDownload"')
+    app = (HTDOCS / "app.js").read_text()
+    assert 'for (const id of ["#simplifyBtn", "#stickySimplify"]) $(id).hidden = !!window.RB_STATIC;' in app
+
+
+def test_the_questions_scroll_rather_than_the_dialog_so_back_and_next_stay_in_view():
+    css = (HTDOCS / "style.css").read_text()
+    wizard = css[css.index(".modal.wizard {"):]
+    assert "overflow: hidden;" in wizard[:wizard.index("\n")]
+    split = wizard[wizard.index(".wiz-split {"):]
+    assert "overflow: auto;" in split[:split.index("\n")]
+
+
+def test_the_step_strip_keeps_the_step_being_answered_in_view():
+    app = (HTDOCS / "app.js").read_text()
+    assert 'now.scrollIntoView({ block: "nearest", inline: "center" })' in app
 
 
 def test_the_engines_own_builder_is_asked_for_its_simplified_view():
     app = (HTDOCS / "app.js").read_text()
     assert 'openEmbed(currentLab(), { simplify: "1" })' in app
     assert "function openEmbed(lab, extra)" in app
+
+
+def test_a_translation_is_written_by_the_same_code_the_dialog_uses():
+    """The steps already asked for the code and the fill, so they do not reopen the dialog."""
+    app = (HTDOCS / "app.js").read_text()
+    assert "async function addLanguage(tag, from, use)" in app
+    assert app.count("await addLanguage(") == 2, "the dialog and the steps, and nothing else"
+    handoff = app[app.index("function wizHandOff"):]
+    assert "openNewLanguage" not in handoff[:handoff.index("\n}")]
+
+
+def test_a_story_change_retells_the_chapters_with_the_same_code_the_panel_uses():
+    app = (HTDOCS / "app.js").read_text()
+    assert "async function retell(theme, engineName)" in app
+    assert "await retell(" in app[app.index("async function retellStory"):]
+    retell = app[app.index("async function wizRetell"):]
+    body = retell[:retell.index("\n}")]
+    assert "await retell(" in body and "oneStory(named)" in body
+
+
+@pytest.mark.parametrize("name", ["fill", "theme", "retell_engine"])
+def test_every_question_has_a_short_label_for_the_strip_and_the_summary(name: str):
+    app = (HTDOCS / "app.js").read_text()
+    labels = app[app.index("const WIZ_LABELS"):]
+    assert name + ":" in labels[:labels.index("};")]
 
 
 def test_the_styles_use_the_pages_own_tokens_rather_than_colours_of_their_own():

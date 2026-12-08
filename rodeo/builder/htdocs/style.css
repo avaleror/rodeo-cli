@@ -556,8 +556,8 @@ div.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 2p
   .col.center { flex: none; }
   .tag { display: none; }
   .hdr { padding: 0 16px; }
-  /* The sticky bar carries Download and the warnings. Simplify needs a wider screen than this:
-     its steps put a question and a summary of the answers side by side. */
+  /* The header has no room for these at this width; the sticky bar carries Download, the
+     warnings and Simplify instead. */
   .hdr-right #downloadBtn, .hdr-right #warnBtn, .hdr-right #publishBtn, .hdr-right #deployWrap,
   .hdr-right #simplifyBtn { display: none; }
 }
@@ -566,9 +566,11 @@ div.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 2p
 }
 
 /* ── step-by-step mode (Simplify) ──────────────────────────────────────── */
-/* Two columns and a step strip need more width than the other dialogs; under 60rem
-   the summary goes below the question, which is also what a phone gets. */
-.modal.wizard { width: min(900px, calc(100vw - 32px)); padding: 0; display: flex; flex-direction: column; }
+/* Two columns and a step strip need more width than the other dialogs; under 60rem the
+   summary goes below the question, which is also what a phone gets. There the dialog is as
+   tall as the screen, so the questions scroll and the strip and Back/Next stay put: a Next
+   button that scrolls away leaves no way on. */
+.modal.wizard { width: min(900px, calc(100vw - 32px)); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 .wiz-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 22px; border-bottom: 1px solid var(--line); }
 .wiz-head h2 { margin: 0; font-size: 18px; }
 .wiz-strip { display: flex; gap: 4px; padding: 10px 18px; background: var(--lab); border-bottom: 1px solid var(--line); overflow-x: auto; }
@@ -584,7 +586,7 @@ div.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 2p
 .wiz-step.done .wiz-tick { background: var(--accent); border-color: var(--accent); color: var(--onaccent); }
 .wiz-step.now { color: var(--accent-ink); font-weight: 600; }
 .wiz-step.now .wiz-tick { border-color: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 3px var(--tint); }
-.wiz-split { display: grid; grid-template-columns: 1.6fr 1fr; min-height: 260px; }
+.wiz-split { display: grid; grid-template-columns: 1.6fr 1fr; min-height: 260px; flex: 1 1 auto; overflow: auto; }
 .wiz-main { padding: 20px 22px; }
 .wiz-q { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
 .wiz-help { margin: 0 0 16px; font-size: 13px; }

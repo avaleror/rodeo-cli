@@ -1186,6 +1186,9 @@ function renderWizard() {
       el("span", { class: "wiz-tick", text: done ? "\u2713" : String(asked.indexOf(s) + 1) }),
       el("span", { text: wizLabel(s) }));
   }).filter(Boolean));
+  // The strip scrolls sideways when it is wider than the dialog, which a phone always makes it.
+  const now = $("#wizStrip").querySelector(".wiz-step.now");
+  if (now) now.scrollIntoView({ block: "nearest", inline: "center" });
   $("#wizQuestion").textContent = step ? step.title : "";
   $("#wizHelp").textContent = step ? step.help || "" : "";
   $("#wizField").replaceChildren(...(step ? wizField(step) : []));
@@ -1205,7 +1208,8 @@ function renderWizard() {
 const WIZ_LABELS = {
   __workflow: "What", start: "Workshop", customize: "Instructions", chapters_from: "Chapters",
   chapter_title: "Chapter", library_chapters: "Chapters", import_url: "Repository",
-  language: "Language", new_language: "Language", story: "Story", new_story: "Story",
+  language: "Language", new_language: "Language", fill: "Translation",
+  story: "Story", new_story: "Story", theme: "Theme", retell_engine: "Engine",
   name: "Name", lab_source: "Lab", lab_customize: "Lab", target: "Where", finish: "Then",
 };
 
@@ -1346,18 +1350,42 @@ async function wizFinish(choice) {
     if (chapter) addChapter(group, chapter);
   });
   if (answers.name) { state.name = RB.slugify(answers.name); state.title = String(answers.name); }
+  const language = String(answers.language || "");
+  if (language === "source") state.lang = RB.SOURCE_LANGUAGE;
+  else if (language && language !== "new") state.lang = language;
   if (answers.new_story) { state.variant = addStoryId(answers.new_story); }
   else if (answers.story && answers.story !== "new") { state.variant = String(answers.story); }
   if (answers.target) state.target = String(answers.target);
   render();
+  await wizTranslate(answers);
+  await wizRetell(answers);
   wizHandOff(answers, choice);
+}
+
+// The translation the steps asked for, written here rather than in the Add-a-language dialog:
+// the code and the fill are already answered, and the dialog would ask them again.
+async function wizTranslate(answers) {
+  if (!answers.new_language) return;
+  const tag = String(answers.new_language).trim().toLowerCase();
+  const bad = RB.newLanguageError(tag, rodeoLanguages());
+  if (bad) { toast(bad, true); return; }
+  await addLanguage(tag, String(answers.fill || "empty"), true);
+}
+
+// The story change the steps asked for: rmstory retells the story spans about the theme and
+// the retold chapters replace the rodeo's, the originals kept in the library. A story asked
+// for by name is then the story every retold span tells, so the rodeo ships that one.
+async function wizRetell(answers) {
+  if (!answers.theme) return;
+  if (!await retell(String(answers.theme), String(answers.retell_engine || ""))) return;
+  const named = RB.slugify(String(answers.new_story || ""));
+  if (named) oneStory(named);
 }
 
 // The steps that are a page of their own rather than a value: each opens the dialog that already
 // asks for what it needs, so the steps never ask twice.
 function wizHandOff(answers, choice) {
   const from = String(answers.chapters_from || "");
-  if (answers.language === "new" || answers.new_language) { openNewLanguage(); return; }
   if (from === "write") { openNewChapter(); return; }
   if (from === "import") { openImport(); if (answers.import_url) $("#imUrl").value = answers.import_url; return; }
   if (choice === "deploy") { openDeploy(); return; }
@@ -1573,9 +1601,7 @@ function renderNewStory() {
   $("#newStory").hidden = !engines.length;
   select.replaceChildren(...engines.map((e) => engineOption(e, e === picked)));
   const parts = RB.storyParts(state.chapters), btn = $("#nsBtn");
-  const why = !state.chapters.length ? "Nothing to retell yet: add chapters to this rodeo first."
-    : "Nothing to retell yet: none of this rodeo's chapters has a story span. In a chapter's editor, select the "
-      + "story's text and tag it with a story id; only those spans are retold.";
+  const why = retellRefusal();
   $("#nsParts").textContent = parts.story
     ? "Retells " + plural(parts.story, "story span") + "; keeps " + plural(parts.exercise, "exercise span") + " and "
       + plural(parts.fixed, "fixed span") + " word for word."
@@ -1589,22 +1615,41 @@ function renderNewStory() {
   btn.textContent = state.busy === "retell" ? "Retelling…" : "Retell";
 }
 
+// Why this rodeo's chapters cannot be retold, or "" when they can: the panel says it instead
+// of offering the button, and the step-by-step mode says it as a message.
+function retellRefusal() {
+  if (!state.chapters.length) return "Nothing to retell yet: add chapters to this rodeo first.";
+  if (!RB.storyParts(state.chapters).story) {
+    return "Nothing to retell yet: none of this rodeo's chapters has a story span. In a chapter's editor, select the "
+      + "story's text and tag it with a story id; only those spans are retold.";
+  }
+  return "";
+}
+
+async function retellStory() {
+  const theme = $("#nsTheme").value.trim();
+  if (!theme) { toast("Say what the new story is about", true); $("#nsTheme").focus(); return; }
+  await retell(theme, $("#nsEngine").value);
+}
+
 // "New story": rmstory retells the rodeo's story spans about a theme (exercise spans never
 // reach the engine, see RB.maskExercises); the retold chapters become a library group and
-// replace the rodeo's chapters (Undo puts the originals back).
-async function retellStory() {
-  const theme = $("#nsTheme").value.trim(), engineName = $("#nsEngine").value;
-  if (!theme) { toast("Say what the new story is about", true); $("#nsTheme").focus(); return; }
-  if (!state.chapters.length) { toast("Add at least one chapter first.", true); return; }
+// replace the rodeo's chapters (Undo puts the originals back). Returns the name the retold
+// chapters and their story span ids carry, or "" when nothing was retold.
+async function retell(theme, engineName) {
+  const refusal = retellRefusal();
+  if (refusal) { toast(refusal, true); return ""; }
+  if (!theme) { toast("Say what the new story is about", true); return ""; }
   const used = new Set(libraryGroups().map((g) => g.id));
-  const slug = RB.slugify(theme).slice(0, 20).replace(/-+$/, "") || "story", id = RB.uniqueId("story-" + slug, used);
+  const slug = RB.slugify(theme).slice(0, 20).replace(/-+$/, "") || "story";
+  const id = RB.uniqueId("story-" + slug, used);
   const tagged = state.chapters.map((c) => ({ ...c, body: RB.nameMissing(c.body, c.id) }));
   const masked = Object.fromEntries(tagged.map((c) => [c.id, RB.maskExercises(c.body)]));
   state.busy = "retell";
   render();
   try {
     const res = await storyRun("retell", { chapters: tagged.map((c) => ({ id: c.id, body: masked[c.id].body })), theme, engine: engineName });
-    if (!res) { state.busy = ""; render(); return; }
+    if (!res) { state.busy = ""; render(); return ""; }
     const bodies = Object.fromEntries(res.chapters.map((c) => [c.id, c.body]));
     const kept = Object.fromEntries(tagged.map((c) => [c.id, masked[c.id].kept]));
     const retold = RB.retoldChapters(tagged, bodies, id.slice(6), kept);
@@ -1619,10 +1664,12 @@ async function retellStory() {
     render();
     toast("New story: " + plural(group.chapters.length, "chapter") + " retold, kept in this browser until you download, save or publish", false,
       () => { state.chapters = before.chapters; state.imported = before.imported; render(); });
+    return id.slice(6);
   } catch (err) {
     state.busy = "";
     render();
     toast("Retelling failed: " + err.message, true);
+    return "";
   }
 }
 
@@ -2199,18 +2246,27 @@ async function createLanguage(ev) {
   const tag = $("#nlCode").value.trim().toLowerCase(), bad = RB.newLanguageError(tag, rodeoLanguages());
   if (bad) { $("#nlName").textContent = bad; $("#nlName").classList.add("bad-text"); $("#nlCode").focus(); return; }
   const from = ($("#nlFrom input:checked") || { value: "empty" }).value;
-  const copy = from.startsWith("copy:") ? state.strings[from.slice(5)] || {} : {};
+  $("#langModal").hidden = true;
+  if (newLanguageFrom && newLanguageFrom.isConnected) newLanguageFrom.focus();
+  await addLanguage(tag, from, $("#nlUse").checked);
+}
+
+// A translation store for `tag`, filled as `from` says: "empty", "copy:<lang>" (that
+// language's text, as draft) or "engine:<name>" (rmstory fills the spans that have none).
+// `use` makes it the language the rodeo is read in. The dialog above and the step-by-step
+// mode both call this: they offer the same three fills.
+async function addLanguage(tag, from, use) {
+  const how = String(from || "empty");
+  const copy = how.startsWith("copy:") ? state.strings[how.slice(5)] || {} : {};
   const rows = Object.fromEntries(Object.entries(copy).map(([id, r]) => [id, { content: r.content, status: "draft", updated_by: "rodeo-builder" }]));
   state.strings = { ...state.strings, [tag]: rows };
-  if ($("#nlUse").checked) state.lang = tag;
+  if (use) state.lang = tag;
   state.trLang = tag;
-  $("#langModal").hidden = true;
   scheduleDraft();
   render();
   renderTranslations();
-  if (newLanguageFrom && newLanguageFrom.isConnected) newLanguageFrom.focus();
-  if (from.startsWith("engine:")) {
-    state.trEngine = from.slice(7);
+  if (how.startsWith("engine:")) {
+    state.trEngine = how.slice(7);
     await translateMissing();
     return;
   }
@@ -3350,6 +3406,7 @@ function bind() {
   $("#imCancel").addEventListener("click", closeImport);
   $("#importModal").addEventListener("mousedown", (ev) => { if (ev.target === ev.currentTarget) closeImport(); });
   $("#simplifyBtn").addEventListener("click", openSimplify);
+  $("#stickySimplify").addEventListener("click", openSimplify);
   $("#wizClose").addEventListener("click", closeSimplify);
   $("#wizBack").addEventListener("click", wizBack);
   $("#wizNext").addEventListener("click", wizNext);
@@ -3402,7 +3459,8 @@ async function init() {
     state.workshops = workshops.workshops;
     state.liab = { ...state.liab, ...liab };
     // The steps are asked for one at a time, which a page built without a server cannot do.
-    $("#simplifyBtn").hidden = !!window.RB_STATIC;
+    // The header's button and the sticky bar's are the same mode, on a wide screen and a narrow one.
+    for (const id of ["#simplifyBtn", "#stickySimplify"]) $(id).hidden = !!window.RB_STATIC;
     if (!window.RB_STATIC) {
       state.story = await startupGet("story").catch((err) => ({ available: false, error: err.message, engines: [] }));
       state.server = await startupGet("server");

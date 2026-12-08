@@ -1168,6 +1168,22 @@ def test_header_fits_a_phone(page):
     sync_api.expect(page.locator("#stickyDownload")).to_be_visible()
 
 
+@pytest.mark.parametrize("page", ["live"], indirect=True)
+def test_the_steps_are_reached_from_the_sticky_bar_on_a_phone(page):
+    """The header has no room for Simplify at this width, so the bar that exists for that
+    carries it, and the dialog keeps Back and Next in view while the questions scroll."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    sync_api.expect(page.locator("#simplifyBtn")).to_be_hidden()
+    sync_api.expect(page.locator("#stickySimplify")).to_be_visible()
+    page.click("#stickySimplify")
+    sync_api.expect(page.locator("#simplifyModal")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    for part in ["#wizStrip", "#wizQuestion", "#wizNext"]:
+        sync_api.expect(page.locator(part)).to_be_visible()
+    foot = page.locator("#wizNext").bounding_box()
+    assert foot["y"] + foot["height"] <= 844
+
+
 @pytest.mark.parametrize("width", [1000, 600])
 def test_narrow_layout_has_a_sticky_bar(page, width):
     page.set_viewport_size({"width": width, "height": 800})

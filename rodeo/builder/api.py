@@ -140,8 +140,8 @@ class Api:
         far (the later questions depend on it), and ``continuation=1`` asks for the steps a
         ``workflow`` step hands over to, which carry no finish of their own. Every option
         comes from what this installation has: its workshops and their chapters, the catalog,
-        every engine's labs, the deployment targets. Raises ValueError for a workflow that
-        does not exist or answers that are not an object.
+        every engine's labs, the deployment targets, and the rmstory engines this host can run.
+        Raises ValueError for a workflow that does not exist or answers that are not an object.
         """
         from .. import catalog
         from . import simplify
@@ -163,9 +163,11 @@ class Api:
             out["steps"] = simplify.continuation(want, answers, engines=engines["engines"], labs=labs)
             return out
         workshops = discovery.workshops(self.source_checkouts)["workshops"]
+        # rmstory is a subprocess, asked for by the workflows whose steps offer one of its engines.
+        story_engines = storywork.info()["engines"] if want in ("workshop", "translation", "story") else []
         out["steps"] = simplify.steps(want, answers, workshops=workshops, catalog=catalog.entries(),
                                       engines=engines["engines"], labs=labs, library=workshops,
-                                      targets=engines["targets"])
+                                      targets=engines["targets"], story_engines=story_engines)
         return out
 
     def _server(self) -> dict[str, Any]:

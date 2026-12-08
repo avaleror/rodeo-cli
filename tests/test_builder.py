@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from rodeo.builder import discovery
+from rodeo.builder import discovery, storywork
 from rodeo.builder.api import Api
 from tests.conftest import make_labinabox
 
@@ -243,6 +243,24 @@ def test_simplify_asks_the_next_questions_for_the_answers_given_so_far():
     _, body = Api().dispatch("simplify", params={"workflow": ["workshop"], "answers": [answers]})
     assert "import_url" in [s["name"] for s in body["steps"]]
     assert "customize" not in [s["name"] for s in body["steps"]]
+
+
+def test_simplify_offers_the_engines_this_host_can_run_to_the_workflows_that_use_them(monkeypatch):
+    """A step that offers an rmstory engine asks storywork for it; the others never run it."""
+    asked = []
+
+    def info():
+        asked.append(True)
+        return {"available": True, "error": "", "engines": [{"name": "claude", "generate": True}]}
+
+    monkeypatch.setattr(storywork, "info", info)
+    answers = json.dumps({"start": "first-ride", "story": "new"})
+    _, body = Api().dispatch("simplify", params={"workflow": ["story"], "answers": [answers]})
+    assert [s["name"] for s in body["steps"]][-3:] == ["theme", "retell_engine", "finish"]
+    assert [o["value"] for o in body["steps"][-2]["options"]] == ["claude"]
+    assert len(asked) == 1
+    Api().dispatch("simplify", params={"workflow": ["lab"]})
+    assert len(asked) == 1, "a lab offers no engine of rmstory's, so it is not asked for"
 
 
 def test_simplify_hands_the_lab_over_without_the_finish_that_belongs_to_the_workshop():

@@ -100,3 +100,68 @@ lab `rodeo:plan=` marker and its apply code were not taken, for the reasons in d
 Loading the XML into libvirt (PR 3 uses `test:///default` in CI), plan, apply, the per-host
 collision check, the pool XML, seed ISO building, `autostart` (a libvirt flag, not XML) and any
 CLI. The v0.2 schemas are unchanged. `rodeo up` and `rodeo/inventory.py` do not use any of this.
+
+## Phase 1 PR 3: read-only plan against libvirt
+
+### What ships
+
+- `rodeo.lever.backend`: a `Backend` protocol with four read methods (`domain_names`,
+  `domain_xml(name, inactive)`, `network_names`, `network_xml(name, inactive)`, empty string when
+  the object is absent) and `LibvirtBackend(uri)`. It opens the connection with
+  `libvirt.openReadOnly`, so it cannot write, and asks for `VIR_DOMAIN_XML_INACTIVE` or
+  `VIR_NETWORK_XML_INACTIVE` when `inactive=True`. `libvirt` is imported on first use; without it
+  the error names `libvirt-python`.
+- `rodeo.lever.plan.plan(stack, backend)` returns a plan document valid against the v0.2 plan
+  schema: one row per rendered domain and NAT network, plus `delete` rows.
+  - `create`: no object with that name on the host.
+  - `conflict`: the name is held by an unmarked object (`holder: unmarked`) or by another stack
+    (`holder: <its id>`).
+  - `update`: the rendered `spec_hash` differs from `lever:spec-hash` in the inactive XML. The
+    diff lists the managed fields that differ; when none do, one `spec-hash: old -> new` line.
+  - `drift`: hashes equal, managed fields of the rendered XML and the INACTIVE XML differ (E1).
+  - `ok`: hashes and managed fields equal.
+  - `delete`: on the host, marked with our id, not in the stack. Foreign leftovers are not listed.
+  - Domain rows that exist carry `reboot_needed`: true when live and inactive managed fields differ.
+  - Diff lines read `field: host value -> rendered value`, for example
+    `memory: 8192 MiB -> 4096 MiB` (what apply would change it to).
+  - In-stack UUID, MAC or domain name collisions stop the plan with an error.
+- `managed(xml)` is the one normaliser both sides go through (docs/13 Managed fields, schema 1).
+  Domains keep name, uuid, memory and currentMemory (converted to KiB, shown in MiB;
+  currentMemory defaults to memory), vcpu, machine type (`pc-q35-*` is `q35`, `pc-i440fx-*` is
+  `pc`), firmware (`efi` from `firmware='efi'` or a pflash loader, else `bios`), cpu mode, disks by
+  target dev (device, bus, source, boot order, cache, io, readonly), NICs by MAC (type, source
+  network or bridge, model, boot order, vlan), graphics types, serial types, tpm model and the
+  mark's id, name, owner and host. Everything else is dropped: addresses, aliases, ids, emulator,
+  auto controllers, NIC target and link, seclabel, loader and nvram paths (E5), generation and
+  spec-hash. Networks keep name, forward mode, bridge name, IPs, DHCP range and hosts, dnsmasq
+  options and the mark. libvirt's uuid, bridge MAC, stp and delay and `connections` are dropped.
+- `python -m rodeo.lever plan STACK [--uri URI]` (default `qemu:///system`) prints the plan JSON
+  and exits 0 when every row is ok, 2 when something would change, 1 on error. Internal only: no
+  `rodeo lever` Click group until phase 4 (D7).
+- Tests: `tests/test_lever_plan.py` (acceptance, fake backend that returns XML shaped the way
+  libvirt reports it), `tests/test_lever_plan_extra.py` (normaliser, owner update, network delete)
+  and `tests/test_lever_libvirt.py`, which skips without `libvirt-python`. It defines a small
+  rendered stack on `test:///default`, stamps generation and spec-hash with `setMetadata` the way
+  apply will, starts the domains, and expects only `ok` rows through `LibvirtBackend`.
+- CI: one new job, `lever-libvirt`, on Ubuntu with `libvirt-dev` and `libvirt-python`. It fails
+  if `libvirt` does not import, so the real-libvirt test cannot be skipped silently there.
+
+### What the test driver needed
+
+The test driver only knows domain type `test`, so the libvirt test swaps `type='kvm'` for
+`type='test'` before define. The hash still comes from the rendered bytes and domain type is not a
+managed field. Volume disks and `firmware='efi'` are defined as rendered. This was written without
+a local libvirt: the CI job is the first real run, and anything else the driver refuses gets
+written down here.
+
+### What stays out
+
+Apply, destroy, pools and volumes rows, the per-host UUID and MAC collision check, desired power
+state per row, the `live | config | reboot` column and "seed changed" notes. Plan never writes to
+libvirt: no define, undefine, create, destroy or setMetadata in `plan.py` or `backend.py`.
+
+### Verified on libvirt (CI, `test:///default`)
+
+- The rendered domain and NAT network XML defines without changes, apart from the domain type the test driver needs (`test`).
+- `virDomainSetMetadata` and `virNetworkSetMetadata` take the mark element without a prefix or `xmlns` declaration (`<stack><id>...</id></stack>`) and add the namespace from the `key` and `uri` arguments. An element that declares the namespace itself fails with "failed to create a new XML namespace". Phase 3 apply must write the mark this way.
+

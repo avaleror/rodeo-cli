@@ -1,7 +1,6 @@
 """DeployRunner event flow, state integration, guard, and vars file."""
 from __future__ import annotations
 
-import logging
 import stat
 
 import pytest
@@ -360,18 +359,16 @@ def test_write_vars_file_uses_rancher_vm_password_when_set_directly(fake_profile
     assert data["rancher_vm_password"] == "EdgeSecret123"
 
 
-def test_write_vars_file_warns_on_unexpected_inventory_error(
-    fake_profile, fake_cfg, tmp_path, monkeypatch, caplog,
+def test_write_vars_file_fails_on_unexpected_inventory_error(
+    fake_profile, fake_cfg, tmp_path, monkeypatch,
 ):
+    # G8: a broken definition stops the deploy instead of using role defaults.
     def _raise(_cfg):
         raise RuntimeError("transient render failure")
 
     monkeypatch.setattr("rodeo.inventory.build_inventory", _raise)
-    with caplog.at_level(logging.WARNING):
-        vars_file = DeployRunner(fake_cfg, tmp_path)._write_vars_file()
-    assert "using role defaults" in caplog.text
-    data = load_vars_file(vars_file)
-    assert "vm_nodes" not in data
+    with pytest.raises(ConfigError, match="transient render failure"):
+        DeployRunner(fake_cfg, tmp_path)._write_vars_file()
 
 
 def test_disk_driver_defaults_baremetal(fake_profile, fake_cfg, tmp_path):

@@ -1,0 +1,50 @@
+<!-- lever schema 1 -->
+<domain type='kvm'>
+  <name>custom-node2</name>
+  <uuid>11111111-2222-4333-8444-555555555555</uuid>
+  <metadata>
+    <lever:stack xmlns:lever='https://lever.example/ns/stack/1'>
+      <lever:id>5b0c1a2f-3d4e-4f60-8a71-92b3c4d5e6f7</lever:id>
+      <lever:name>demo</lever:name>
+      <lever:owner>team-a</lever:owner>
+      <lever:host>kvm01</lever:host>
+    </lever:stack>
+  </metadata>
+  <memory unit='MiB'>2048</memory>
+  <vcpu placement='static'>1</vcpu>
+  <os>
+    <type arch='x86_64' machine='q35'>hvm</type>
+  </os>
+  <features>
+    <acpi/>
+    <apic/>
+  </features>
+  <cpu mode='host-passthrough' check='none' migratable='on'/>
+  <clock offset='utc'/>
+  <on_poweroff>destroy</on_poweroff>
+  <on_reboot>restart</on_reboot>
+  <on_crash>destroy</on_crash>
+  <devices>
+    <disk type='volume' device='disk'>
+      <driver name='qemu' type='qcow2'/>
+      <source pool='lever' volume='5b0c1a2f-node2-root.qcow2'/>
+      <target dev='vda' bus='virtio'/>
+      <boot order='1'/>
+    </disk>
+    <interface type='network'>
+      <mac address='0e:da:ee:11:66:10'/>
+      <source network='demo-lab'/>
+      <model type='virtio'/>
+    </interface>
+    <serial type='pty'>
+      <target port='0'/>
+    </serial>
+    <console type='pty'>
+      <target type='serial' port='0'/>
+    </console>
+    <graphics type='vnc' autoport='yes' listen='127.0.0.1'/>
+    <rng model='virtio'>
+      <backend model='random'>/dev/urandom</backend>
+    </rng>
+  </devices>
+</domain>

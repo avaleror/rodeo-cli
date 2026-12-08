@@ -1,0 +1,25 @@
+<!-- lever schema 1 -->
+<network xmlns:dnsmasq='http://libvirt.org/schemas/network/dnsmasq/1.0'>
+  <name>virt-mgmt</name>
+  <metadata>
+    <lever:stack xmlns:lever='https://lever.example/ns/stack/1'>
+      <lever:id>9d3e7c1a-2b4f-4a6e-9c8d-0f1e2d3c4b5a</lever:id>
+      <lever:name>virt</lever:name>
+      <lever:owner>workshop</lever:owner>
+      <lever:host>kvm02</lever:host>
+    </lever:stack>
+  </metadata>
+  <forward mode='nat'/>
+  <bridge name='lv742e23c99f' stp='on' delay='0'/>
+  <ip address='10.20.0.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='10.20.0.128' end='10.20.0.254'/>
+      <host mac='0e:d4:ae:34:33:bd' name='harvester1' ip='10.20.0.11'/>
+    </dhcp>
+  </ip>
+  <dnsmasq:options>
+    <dnsmasq:option value='enable-tftp'/>
+    <dnsmasq:option value='tftp-root=/srv/tftp'/>
+    <dnsmasq:option value='dhcp-boot=ipxe.efi'/>
+  </dnsmasq:options>
+</network>

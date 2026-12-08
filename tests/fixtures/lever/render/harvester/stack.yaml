@@ -1,0 +1,35 @@
+# One node shaped like a suse-virt Harvester node: UEFI, boots disk, then the ISO, then PXE,
+# three disks, five NICs (mgmt, storage, migration, service1, service2).
+v: "0.2"
+id: 9d3e7c1a-2b4f-4a6e-9c8d-0f1e2d3c4b5a
+name: virt
+owner: workshop
+host: kvm02
+networks:
+  - name: mgmt
+    kind: nat
+    cidr: 10.20.0.0/24
+    pxe: {tftp_root: /srv/tftp, boot_file: ipxe.efi}
+  - {name: storage, kind: nat, cidr: 10.20.1.0/24}
+  - {name: migration, kind: bridge, bridge: br1}
+  - {name: svc1, kind: vlan, parent: br1, tag: 201}
+  - {name: svc2, kind: vlan, parent: br1, tag: 202}
+vms:
+  - name: harvester1
+    memory_mib: 32768
+    vcpus: 8
+    firmware: efi
+    disks:
+      - {name: os, size_gib: 250}
+      - {name: data1, size_gib: 200}
+      - {name: data2, size_gib: 200}
+    cdrom:
+      url: https://example.org/harvester-amd64.iso
+      sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    nics:
+      - {name: mgmt, network: mgmt, ip: 10.20.0.11, boot: 3}
+      - {name: storage, network: storage, ip: 10.20.1.11}
+      - {name: migration, network: migration}
+      - {name: service1, network: svc1}
+      - {name: service2, network: svc2}
+    user_data: seeds/harvester1.yaml

@@ -41,6 +41,14 @@ needed; GET ``deploy`` answers ``login: true`` then too. GET ``deploy`` takes a
 polling it appends instead of refetching the whole log (see :meth:`.deploywork.Deployer.status`). Its ``file_secrets`` lists the keys of
 ``~/.rodeo/secrets.yaml`` (never their values) that POST ``deploy`` can name in
 ``secret_refs``; ``[]`` without ``can_deploy=True``.
+
+GET ``fleet`` with POST ``fleet`` and ``fleet-stop`` (a whole workshop of labs on cloud
+hosts, see :mod:`.fleetwork`) need the same ``can_deploy=True`` and login as a deploy.
+GET ``fleet`` reads ``log_from`` the way GET ``deploy`` does, carries one state per lab in
+its ``current``, answers the ``profile`` param's ``track`` (the commit a profile playing a
+track must be pinned to) and the ``limits`` the answers are checked against. POST ``fleet``
+must carry ``confirm`` equal to the workshop's name: a fleet spends money, so the page asks
+the operator to type it.
 """
 from __future__ import annotations
 
@@ -50,7 +58,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import deploywork, discovery, imports, login, publish, storywork
+from . import deploywork, discovery, fleetwork, imports, login, publish, storywork
 
 try:
     from . import engine_credentials, vault
@@ -62,8 +70,10 @@ PAGE_ACTIONS = ("engines", "workshops", "labinabox")
 STORY_ACTIONS = ("validate", "translate", "draft", "retell")
 GITHUB_ACTIONS = ("publish", "github-login")
 DEPLOY_ACTIONS = ("deploy", "deploy-stop")
+FLEET_ACTIONS = ("fleet", "fleet-stop")
 VAULT_ACTIONS = ("vault-add", "vault-delete", "vault-open")
-LIVE_ACTIONS = ("save", "import", "workshop-rodeo", *STORY_ACTIONS, *GITHUB_ACTIONS, *DEPLOY_ACTIONS, *VAULT_ACTIONS)
+LIVE_ACTIONS = ("save", "import", "workshop-rodeo", *STORY_ACTIONS, *GITHUB_ACTIONS, *DEPLOY_ACTIONS,
+                *FLEET_ACTIONS, *VAULT_ACTIONS)
 LOOPBACK_ONLY = "needs a rodeo builder that listens on this machine only"
 LOGIN_TTL = 300.0
 NO_CRYPTOGRAPHY = "stored credentials need the Python package cryptography (pip install cryptography)"
@@ -92,6 +102,7 @@ class Api:
         self.need_login = need_login
         self._logins: dict[str, float] = {}
         self.deployer = deploywork.Deployer()
+        self.fleeter = fleetwork.Fleeter()
         self.vault_limiter = vault.OpenLimiter() if vault is not None else None
         self.login_limiter = vault.OpenLimiter() if vault is not None else None
 
@@ -115,6 +126,8 @@ class Api:
             if self.need_login and self._login(auth) is not None:
                 return {"available": True, "reason": "", "as": "", "current": None, "login": True}
             return {**deploywork.capability(), "current": self.deployer.status(_log_from(params))}
+        if action == "fleet":
+            return self._fleet_status(params, auth)
         if action == "github":
             return {**publish.status(), "available": True} if self.can_publish else {"available": False}
         if action == "vault":
@@ -228,6 +241,40 @@ class Api:
             return 200, {"current": self.deployer.start(json.loads(body.decode("utf-8")))}
         except deploywork.NeedSecrets as exc:
             return 200, {"current": None, "secrets": exc.keys, "message": str(exc)}
+        except PermissionError as exc:
+            return 403, {"error": str(exc)}
+        except RuntimeError as exc:
+            return 409, {"error": str(exc), "running": True}
+        except (ValueError, FileNotFoundError) as exc:
+            return 400, {"error": str(exc)}
+        except OSError as exc:
+            return 500, {"error": str(exc)}
+
+    def _fleet_status(self, params: dict | None, auth: str) -> dict[str, Any]:
+        """What the page needs to ask for a fleet and to follow one: this host's ability, the
+        running fleet (log from ``log_from``, one state per lab), the track the ``profile``
+        param pins when it has one, and the limits the answers are checked against."""
+        limits = {"labs": fleetwork.MAX_LABS, "ttl_hours": [fleetwork.MIN_TTL_HOURS, fleetwork.MAX_TTL_HOURS]}
+        profile = ((params or {}).get("profile") or [""])[0]
+        if not self.can_deploy:
+            return {"available": False, "reason": "starting a fleet " + LOOPBACK_ONLY, "current": None,
+                    "track": "", "limits": limits}
+        if self.need_login and self._login(auth) is not None:
+            return {"available": True, "reason": "", "current": None, "track": "", "limits": limits,
+                    "login": True}
+        return {**fleetwork.capability(), "current": self.fleeter.status(_log_from(params)),
+                "track": fleetwork.profile_track(profile) if profile else "", "limits": limits}
+
+    def _fleet(self, action: str, body: bytes, auth: str = "") -> tuple[int, dict[str, Any]]:
+        if not self.can_deploy:
+            return 403, {"error": "starting a fleet " + LOOPBACK_ONLY}
+        refused = self._login(auth) if self.need_login else None
+        if refused is not None:
+            return refused
+        if action == "fleet-stop":
+            return 200, {"current": self.fleeter.stop()}
+        try:
+            return 200, {"current": self.fleeter.start(json.loads(body.decode("utf-8")))}
         except PermissionError as exc:
             return 403, {"error": str(exc)}
         except RuntimeError as exc:
@@ -384,14 +431,16 @@ class Api:
             if not self.can_save:
                 what = {"save": "saving", "import": "importing a workshop",
                         "workshop-rodeo": "starting from a published rodeo", "deploy": "deploying",
-                        "deploy-stop": "deploying", "publish": "publishing to GitHub",
+                        "deploy-stop": "deploying", "fleet": "starting a fleet",
+                        "fleet-stop": "starting a fleet", "publish": "publishing to GitHub",
                         "github-login": "publishing to GitHub", "vault-add": "storing credentials",
                         "vault-delete": "storing credentials",
                         "vault-open": "using stored credentials"}.get(action, "rmstory " + action)
                 return 403, {"error": "{} needs the rodeo builder server".format(what)}
             # Exposed builders (--expose / non-loopback): every mutating POST needs a login.
             # Deploy/vault already checked below; save/import/workshop-rodeo/story/github must too.
-            if self.need_login and action not in DEPLOY_ACTIONS and action not in VAULT_ACTIONS:
+            if (self.need_login and action not in DEPLOY_ACTIONS and action not in FLEET_ACTIONS
+                    and action not in VAULT_ACTIONS):
                 refused = self._login(auth)
                 if refused is not None:
                     return refused
@@ -399,6 +448,8 @@ class Api:
                 return self._github(action, body)
             if action in DEPLOY_ACTIONS:
                 return self._deploy(action, body, auth)
+            if action in FLEET_ACTIONS:
+                return self._fleet(action, body, auth)
             if action in VAULT_ACTIONS:
                 return self._vault(action, body, auth)
             if action in STORY_ACTIONS:

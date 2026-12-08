@@ -742,3 +742,57 @@ test("a step the dialog acts on is not a question", () => {
   assert.equal(RB.WIZARD_ACTS.embed, true);
   assert.equal(RB.WIZARD_ACTS.choice, undefined);
 });
+
+// ── a fleet of labs ──────────────────────────────────────────────────────────
+
+const FLEET = { name: "spring-workshop", count: 4, ttl_hours: 6, profile: "rancher",
+  confirm: "spring-workshop", content: "profile" };
+const LIMITS = { labs: 100, ttl_hours: [1, 168] };
+
+test("a fleet starts only once its answers hold together", () => {
+  assert.equal(RB.fleetError(FLEET, LIMITS), "");
+  assert.match(RB.fleetError({ ...FLEET, name: "Spring Workshop" }, LIMITS), /Workshop name/);
+  assert.match(RB.fleetError({ ...FLEET, count: 0 }, LIMITS), /between 1 and 100/);
+  assert.match(RB.fleetError({ ...FLEET, count: 101 }, LIMITS), /between 1 and 100/);
+  assert.match(RB.fleetError({ ...FLEET, count: 2.5 }, LIMITS), /between 1 and 100/);
+  assert.match(RB.fleetError({ ...FLEET, ttl_hours: 0 }, LIMITS), /between 1 and 168/);
+  assert.match(RB.fleetError({ ...FLEET, ttl_hours: 169 }, LIMITS), /between 1 and 168/);
+  assert.match(RB.fleetError({ ...FLEET, profile: "" }, LIMITS), /sizes the labs/);
+});
+
+test("the workshop's name is typed before anything is paid for", () => {
+  assert.match(RB.fleetError({ ...FLEET, confirm: "" }, LIMITS), /spring-workshop/);
+  assert.match(RB.fleetError({ ...FLEET, confirm: "spring" }, LIMITS), /Type the workshop's name/);
+  assert.equal(RB.fleetError({ ...FLEET, confirm: "spring-workshop" }, LIMITS), "");
+});
+
+test("the hosts can only clone a repository over https", () => {
+  const git = { ...FLEET, content: "rodeo" };
+  assert.equal(RB.fleetError({ ...git, lab_source: "https://github.com/me/x" }, LIMITS), "");
+  assert.match(RB.fleetError({ ...git, lab_source: "git@github.com:me/x.git" }, LIMITS), /https URL/);
+  assert.match(RB.fleetError({ ...git, lab_source: "http://github.com/me/x" }, LIMITS), /https URL/);
+  assert.match(RB.fleetError(git, LIMITS), /Publish this rodeo first/);
+});
+
+test("a profile that plays a track is pinned, and a cloned lab is not", () => {
+  const tracked = { ...FLEET, track_needed: true };
+  assert.match(RB.fleetError(tracked, LIMITS), /40 hex/);
+  assert.match(RB.fleetError({ ...tracked, track_ref: "abc" }, LIMITS), /40 hex/);
+  assert.equal(RB.fleetError({ ...tracked, track_ref: "a".repeat(40) }, LIMITS), "");
+  assert.equal(RB.fleetError({ ...FLEET, content: "rodeo", lab_source: "https://github.com/me/x",
+    track_needed: false }, LIMITS), "");
+});
+
+test("the limits come from the server, with a fallback the page can state", () => {
+  assert.match(RB.fleetError({ ...FLEET, count: 9 }, { labs: 5, ttl_hours: [1, 24] }), /between 1 and 5/);
+  assert.match(RB.fleetError({ ...FLEET, ttl_hours: 48 }, { labs: 5, ttl_hours: [1, 24] }), /between 1 and 24/);
+  assert.equal(RB.fleetError(FLEET, null), "", "no limits yet: the server checks them again");
+});
+
+test("the banner counts the labs rather than the fleet", () => {
+  assert.deepEqual(RB.fleetTally([{ state: "ok" }, { state: "ok" }, { state: "failed" },
+    { state: "running" }, { state: "pending" }, { state: "skipped" }]),
+    { labs: 6, ok: 2, failed: 1, running: 1, pending: 2 });
+  assert.deepEqual(RB.fleetTally([]), { labs: 0, ok: 0, failed: 0, running: 0, pending: 0 });
+  assert.deepEqual(RB.fleetTally(null), { labs: 0, ok: 0, failed: 0, running: 0, pending: 0 });
+});

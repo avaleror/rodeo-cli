@@ -59,6 +59,7 @@ const state = {
   strings: {}, story: null, trLang: "", trEngine: "", trEdit: null, busy: "", rmCheck: null, imported: [],
   contentUrl: "", contentFormat: "rmstory", contentPick: "", contentStash: "",
   deploy: null, deployLogOpen: false, deployLog: { text: "", at: 0 }, savedAs: "", vault: null,
+  fleet: null, fleetLogOpen: false, fleetLog: { text: "", at: 0 }, publishedRepo: "",
 };
 
 let toastTimer = 0;
@@ -1349,6 +1350,7 @@ async function wizFinish(choice) {
     const chapter = group && (group.chapters || []).find((c) => c.id === chapterId);
     if (chapter) addChapter(group, chapter);
   });
+  await wizImport(answers);
   if (answers.name) { state.name = RB.slugify(answers.name); state.title = String(answers.name); }
   const language = String(answers.language || "");
   if (language === "source") state.lang = RB.SOURCE_LANGUAGE;
@@ -1372,6 +1374,16 @@ async function wizTranslate(answers) {
   await addLanguage(tag, String(answers.fill || "empty"), true);
 }
 
+// The import the steps asked for, run here rather than in the Import dialog: the URL is
+// answered already. Its chapters join the rodeo, as the chapters picked from the library do,
+// because that is what the question they answer asks.
+async function wizImport(answers) {
+  const url = String(answers.import_url || "").trim();
+  if (!url) return;
+  const group = await doImport(url);
+  if (group) (group.chapters || []).forEach((chapter) => addChapter(group, chapter));
+}
+
 // The story change the steps asked for: rmstory retells the story spans about the theme and
 // the retold chapters replace the rodeo's, the originals kept in the library. A story asked
 // for by name is then the story every retold span tells, so the rodeo ships that one.
@@ -1382,12 +1394,15 @@ async function wizRetell(answers) {
   if (named) oneStory(named);
 }
 
-// The steps that are a page of their own rather than a value: each opens the dialog that already
-// asks for what it needs, so the steps never ask twice.
+// A written chapter is a page of its own rather than a value, so it keeps the dialog that holds
+// the editor; the title the steps asked for is carried over, and the ending waits for the body.
+// Every other answer is applied before this, which leaves the ending the steps chose.
 function wizHandOff(answers, choice) {
-  const from = String(answers.chapters_from || "");
-  if (from === "write") { openNewChapter(); return; }
-  if (from === "import") { openImport(); if (answers.import_url) $("#imUrl").value = answers.import_url; return; }
+  if (String(answers.chapters_from || "") === "write") {
+    openNewChapter();
+    if (answers.chapter_title) $("#ncTitle").value = String(answers.chapter_title);
+    return;
+  }
   if (choice === "deploy") { openDeploy(); return; }
   if (choice === "publish") { openPublish(); return; }
   if (choice === "download") { download(); return; }
@@ -1747,6 +1762,7 @@ function renderFiles() {
 
 function render() {
   renderDeploy();
+  renderFleet();
   renderStart();
   renderLibrary();
   renderEngines();
@@ -1821,12 +1837,9 @@ async function importFromGitHub(url) {
     format, engine: "", profile: "", plan: "", chapters, variants, imported: true };
 }
 
-async function importWorkshop(ev) {
-  ev.preventDefault();
-  const url = $("#imUrl").value.trim(), btn = $("#imSubmit");
-  if (!url) return;
-  btn.disabled = true;
-  btn.textContent = "Importing…";
+// Reads a git repository into the library. Returns the workshop it added, or null when the
+// import failed, having said why. The dialog and the steps both go through here.
+async function doImport(url) {
   try {
     let group;
     if (window.RB_STATIC) group = await importFromGitHub(url);
@@ -1837,10 +1850,19 @@ async function importWorkshop(ev) {
     }
     state.imported = [...state.imported.filter((g) => g.id !== group.id), group];
     state.open[group.id] = true;
-    closeImport();
     render();
     toast("Imported " + plural(group.chapters.length, "chapter") + " (" + group.format + ") from " + group.title);
-  } catch (err) { toast("Import failed: " + err.message, true); }
+    return group;
+  } catch (err) { toast("Import failed: " + err.message, true); return null; }
+}
+
+async function importWorkshop(ev) {
+  ev.preventDefault();
+  const url = $("#imUrl").value.trim(), btn = $("#imSubmit");
+  if (!url) return;
+  btn.disabled = true;
+  btn.textContent = "Importing…";
+  if (await doImport(url)) closeImport();
   btn.disabled = false;
   btn.textContent = "Import";
 }
@@ -2815,6 +2837,18 @@ async function openDeploy() {
   $("#dpSecretFields").replaceChildren();
   $("#dpResult").textContent = "";
   $("#dpSaveDeploy").hidden = !(state.server && state.server.save);
+  $("#dpCount").max = String(fleetLimits().labs);
+  $("#flName").value = name;
+  $("#flConfirm").value = "";
+  $("#flSource").value = state.publishedRepo || "";
+  $("#flContent").replaceChildren(
+    el("option", { value: "rodeo", text: "This rodeo, from its repository" }),
+    el("option", { value: "profile", text: "The bundled profile " + baseProfile() }));
+  // Both are offered whatever this browser has done: a rodeo published yesterday, or from
+  // another machine, is a repository the hosts can clone just the same.
+  $("#flContent").value = state.publishedRepo ? "rodeo" : "profile";
+  await refreshFleet(baseProfile());
+  renderFleetFields();
   $("#deployModal").hidden = false;
   $("#dpSubmit").focus();
 }
@@ -2882,6 +2916,154 @@ async function stopDeploy() {
   takeDeploy({ ...state.deploy, current: res.body.current });
   renderDeploy();
   pollDeploy();
+}
+
+// ── a fleet of labs (GET fleet, POST fleet and fleet-stop) ───────────────────────
+// The deploy dialog asks for one lab or for many. Many is a fleet: that many cloud hosts, each
+// running its own copy of the same workshop, provisioned and deployed by rodeo fleet up. The
+// hosts take their content from the rodeo published to git, or from the bundled profile it is
+// based on: nothing copies this page's draft to them (rodeo/fleet/sync.py).
+
+let fleetPoll = 0;
+
+function fleetCount() { return Number($("#dpCount").value) || 1; }
+
+function fleetLimits() {
+  return (state.fleet && state.fleet.limits) || { labs: 100, ttl_hours: [1, 168] };
+}
+
+// Read again whenever the profile changes: the server answers the track that profile pins.
+async function refreshFleet(profile) {
+  const params = { log_from: state.fleetLog.at };
+  if (profile) params.profile = profile;
+  takeFleet(await apiGet("fleet", params).catch((err) => ({ available: false, reason: err.message, current: null })));
+}
+
+function takeFleet(next) {
+  if (!next) return;
+  state.fleet = next;
+  state.fleetLog = RB.deployLog(state.fleetLog, next && next.current);
+}
+
+// The dialog's fleet half: shown for more than one lab, and told what this host can do.
+function renderFleetFields() {
+  const many = fleetCount() > 1, profile = baseProfile();
+  $("#dpFleet").hidden = !many;
+  $("#dpHostRow").hidden = many || state.target !== "remote";
+  const reason = state.fleet && !state.fleet.available ? state.fleet.reason : "";
+  $("#dpCountNote").textContent = many
+    ? (reason ? "A fleet is not available here: " + reason
+              : fleetCount() + " cloud hosts, provisioned by rodeo fleet up, each running its own copy.")
+    : "One lab, built on this host by rodeo up.";
+  $("#flContentNote").textContent = $("#flContent").value === "rodeo"
+    ? "Every host clones the repository and runs it, so the workshop on this page is what the students get."
+    : "Every host seeds the lab from the profile " + profile + ", which ships with rodeo on the host.";
+  $("#flSourceRow").hidden = $("#flContent").value !== "rodeo";
+  $("#flTrackRow").hidden = $("#flContent").value === "rodeo" || !(state.fleet && state.fleet.track);
+  $("#flCost").textContent = "These are paid cloud hosts. They destroy themselves after "
+    + (Number($("#flTtl").value) || 0) + " hours; stopping the fleet does not give the money back.";
+  $("#dpSubmit").textContent = many ? "Provision and deploy " + fleetCount() + " labs" : "Deploy without saving";
+  $("#dpSaveDeploy").hidden = many || !(state.server && state.server.save);
+}
+
+// What the page sends, and what it checks before sending: RB.fleetError holds the rules the
+// server checks again (rodeo/builder/fleetwork.py), so a mistake costs no round trip.
+function fleetAnswers() {
+  const fromGit = $("#flContent").value === "rodeo";
+  return {
+    name: RB.slugify($("#flName").value), count: fleetCount(),
+    profile: baseProfile(), ttl_hours: Number($("#flTtl").value) || 0,
+    region: $("#flRegion").value.trim(), player_domain: $("#flPlayerDomain").value.trim(),
+    lab_source: fromGit ? $("#flSource").value.trim() : "",
+    lab_branch: fromGit ? $("#flBranch").value.trim() : "",
+    track_ref: $("#flTrack").value.trim(), confirm: $("#flConfirm").value.trim(),
+    content: fromGit ? "rodeo" : "profile",
+    track_needed: !fromGit && !!(state.fleet && state.fleet.track),
+  };
+}
+
+async function startFleet() {
+  const answers = fleetAnswers();
+  const bad = RB.fleetError(answers, fleetLimits());
+  if (bad) { $("#dpResult").textContent = bad; return; }
+  delete answers.content;
+  delete answers.track_needed;
+  $("#dpSubmit").disabled = true;
+  const res = await apiPost("fleet", answers).catch((err) => ({ status: 0, body: { error: err.message } }));
+  $("#dpSubmit").disabled = false;
+  if (res.status !== 200) {
+    $("#dpResult").textContent = "The fleet did not start: " + (res.body.error || res.status);
+    return;
+  }
+  takeFleet({ ...state.fleet, current: res.body.current });
+  closeDeploy();
+  renderFleet();
+  pollFleet();
+}
+
+function fleetMsgKey(cur) { return "fleet:" + cur.started + ":" + cur.status; }
+
+function renderFleet() {
+  const cur = state.fleet && state.fleet.current, banner = $("#fleetBanner");
+  banner.hidden = !cur;
+  if (!cur) return;
+  const over = cur.status === "succeeded" || cur.status === "failed" || cur.status === "stopped";
+  if (over && closedMsgs.has(fleetMsgKey(cur))) { banner.hidden = true; return; }
+  const tally = RB.fleetTally(cur.labs);
+  const counts = tally.labs ? " " + tally.ok + " of " + tally.labs + " labs ready"
+    + (tally.failed ? ", " + tally.failed + " failed" : "") + "." : "";
+  $("#fleetText").textContent = {
+    running: "Building the fleet " + cur.name + "…",
+    stopping: "Stopping the fleet " + cur.name + "…",
+    succeeded: "The fleet " + cur.name + " is up.",
+    failed: "The fleet " + cur.name + " failed (exit " + cur.rc + "). Its hosts are still paid for: "
+      + "rodeo fleet status -f " + cur.inventory + ", and rodeo fleet deprovision to stop them.",
+    stopped: "The fleet " + cur.name + " was stopped. Resume it: rodeo fleet up -f " + cur.inventory,
+  }[cur.status] || cur.status;
+  $("#fleetText").textContent += counts;
+  banner.classList.toggle("ok", cur.status === "succeeded");
+  banner.classList.toggle("bad", cur.status === "failed" || cur.status === "stopped");
+  $("#fleetStop").hidden = cur.status !== "running";
+  $("#fleetClose").hidden = !over;
+  $("#fleetLogBtn").setAttribute("aria-expanded", String(state.fleetLogOpen));
+  $("#fleetLog").hidden = !state.fleetLogOpen;
+  // One row per lab: a fleet does not end the same way for all of them.
+  $("#fleetLabs").replaceChildren(...(cur.labs || []).map((lab) => el("li", { class: "fleet-lab " + lab.state },
+    el("span", { class: "k", text: lab.id }),
+    el("span", { class: "v", text: lab.state + (lab.address ? " · " + lab.address : "") + (lab.error ? " · " + lab.error : "") }))));
+  renderFleetLog();
+}
+
+function renderFleetLog() {
+  const box = $("#fleetLog"), text = state.fleetLog.text || "(no output yet)";
+  if (box.textContent === text) return;
+  const bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 4;
+  box.textContent = text;
+  if (bottom) box.scrollTop = box.scrollHeight;
+}
+
+function pollFleet() {
+  clearTimeout(fleetPoll);
+  fleetPoll = setTimeout(async () => {
+    await refreshFleet();
+    renderFleet();
+    const cur = state.fleet.current;
+    if (cur && (cur.status === "running" || cur.status === "stopping")) pollFleet();
+    else if (cur) {
+      toast(cur.status === "succeeded" ? "The fleet " + cur.name + " is up" : "Fleet " + cur.status + ": see the banner",
+            cur.status !== "succeeded");
+    }
+  }, 5000);
+}
+
+async function stopFleet() {
+  if (!window.confirm("Stop the running fleet? rodeo fleet up is interrupted like Ctrl-C. The hosts it has "
+      + "already provisioned stay up and keep costing: stop them with rodeo fleet deprovision.")) return;
+  const res = await apiPost("fleet-stop", {}).catch((err) => ({ status: 0, body: { error: err.message } }));
+  if (res.status !== 200) { toast("Stop failed: " + (res.body.error || res.status), true); return; }
+  takeFleet({ ...state.fleet, current: res.body.current });
+  renderFleet();
+  pollFleet();
 }
 
 // ── stored credentials (live server, after a login on an exposed one; GET vault) ──
@@ -3136,6 +3318,8 @@ async function publishRodeo(ev) {
         ...(Object.keys(res.body.branches || {}).length ? [" Translations: " + Object.entries(res.body.branches)
           .map(([lang, what]) => lang + " branch " + (what || "unchanged")).join(", ") + "."] : []),
         ...((res.body.warnings || []).length ? [el("ul", { class: "pub-warnings" }, res.body.warnings.map((w) => el("li", { text: w })))] : []));
+      // Kept so a fleet can name it: its hosts clone the rodeo, they cannot be handed this page.
+      state.publishedRepo = String(res.body.repo || "");
       toast("Published " + res.body.repo);
     }
   } catch (err) { $("#pubResult").textContent = "Publish failed: " + err.message; }
@@ -3381,7 +3565,22 @@ function bind() {
   $("#nsBtn").addEventListener("click", retellStory);
   $("#publishBtn").addEventListener("click", openPublish);
   $("#deployBtn").addEventListener("click", openDeploy);
-  $("#deployForm").addEventListener("submit", (ev) => { ev.preventDefault(); startDeploy(false); });
+  // One dialog, two deploys: the count says which. A fleet never saves to profiles first,
+  // because what its hosts run comes from git or from a profile they already have.
+  $("#deployForm").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (fleetCount() > 1) startFleet(); else startDeploy(false);
+  });
+  for (const id of ["#dpCount", "#flTtl", "#flContent"]) {
+    $(id).addEventListener("input", renderFleetFields);
+  }
+  $("#fleetStop").addEventListener("click", stopFleet);
+  $("#fleetLogBtn").addEventListener("click", () => { state.fleetLogOpen = !state.fleetLogOpen; renderFleet(); });
+  $("#fleetClose").addEventListener("click", () => {
+    const cur = state.fleet && state.fleet.current;
+    if (cur) closedMsgs.add(fleetMsgKey(cur));
+    renderFleet();
+  });
   $("#dpSaveDeploy").addEventListener("click", () => startDeploy(true));
   $("#dpCancel").addEventListener("click", closeDeploy);
   $("#deployModal").addEventListener("mousedown", (ev) => { if (ev.target === ev.currentTarget) closeDeploy(); });
@@ -3467,6 +3666,8 @@ async function init() {
       $("#saveBtn").hidden = !state.server.save;
       takeDeploy(await startupGet("deploy").catch((err) => ({ available: false, reason: err.message, current: null })));
       if (state.deploy.current && state.deploy.current.status === "running") pollDeploy();
+      takeFleet(await startupGet("fleet").catch((err) => ({ available: false, reason: err.message, current: null })));
+      if (state.fleet.current && state.fleet.current.status === "running") pollFleet();
       state.vault = await startupGet("vault").catch((err) => ({ available: false, reason: err.message, types: [], items: [] }));
       $("#settingsBtn").hidden = false;
       setTip($("#saveBtn"), "Writes this rodeo to " + state.server.profiles_dir + "/<name>/ on this host, "

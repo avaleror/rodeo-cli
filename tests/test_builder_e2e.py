@@ -112,6 +112,39 @@ def _deploy_server(labinabox_checkout, markdown_source, tmp_path, monkeypatch, n
 
 
 @pytest.fixture()
+def live_fleet(labinabox_checkout, markdown_source, tmp_path, monkeypatch):
+    """The live server allowed to start a fleet, with a fake rodeo that writes the per-lab states
+    `rodeo fleet` keeps and a build_inventory that asks no cloud provider anything."""
+    from rodeo.builder import fleetwork
+    from rodeo.builder.api import Api
+    from rodeo.builder.server import make_server
+    from rodeo.commands import fleet_up_cmd
+
+    fake = tmp_path / "fake-rodeo"
+    fake.write_text("#!{}\nimport pathlib, sys, time\nargs = sys.argv[1:]\n"
+                    "print('rodeo', *args, flush=True)\n"
+                    "inv = pathlib.Path(args[args.index('-f') + 1])\n"
+                    "inv.with_suffix('.job.yaml').write_text('hosts:\\n  lab-01:\\n    state: ok\\n"
+                    "  lab-02:\\n    state: failed\\n    last_error: no capacity\\n')\n"
+                    "for i in range(3):\n    print('step', i, flush=True)\n    time.sleep(0.3)\n".format(sys.executable))
+    fake.chmod(0o755)
+    monkeypatch.setattr(fleetwork, "find_rodeo_bin", lambda: str(fake))
+    monkeypatch.setattr(fleetwork, "capability", lambda session=None: {"available": True, "reason": ""})
+    monkeypatch.setattr(fleetwork, "fleets_root", lambda: tmp_path / "fleets")
+    monkeypatch.setattr(fleet_up_cmd, "build_inventory", lambda **kw: {
+        "name": kw["name"], "lab": {"profile": kw["profile"]},
+        "provider": {"type": "aws", "count": kw["count"], "ttl_hours": kw["ttl_hours"]},
+        "hosts": [{"id": "lab-01", "public_ip": "1.2.3.4"}, {"id": "lab-02", "public_ip": "5.6.7.8"}]})
+    api = Api(labinabox_checkout, "http://127.0.0.1:9/lab-builder/", "1.0.0", {"virt-workshop": markdown_source},
+              can_save=True, can_deploy=True)
+    server = make_server(api, "127.0.0.1", 0, "0.0.0-test")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield "http://127.0.0.1:{}/".format(server.server_address[1])
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture()
 def live_github(labinabox_checkout, markdown_source):
     """The live server listening on loopback only, so Publish uses the host's GitHub login."""
     from rodeo.builder.api import Api
@@ -1438,6 +1471,116 @@ def test_live_imports_through_the_server(page, monkeypatch, tmp_path):
     sync_api.expect(page.locator("#toastText")).to_have_text("Imported 1 chapter (rmstory) from ws")
     assert seen == ["https://git.example.com/team/ws"]
     sync_api.expect(page.locator(".group", has_text="git.example.com/team/ws")).to_contain_text("Hello there")
+
+
+@pytest.mark.parametrize("page", ["live_fleet"], indirect=True)
+def test_many_labs_in_the_deploy_dialog_is_a_fleet(page):
+    """One dialog, two deploys: the count decides. A fleet asks for what it spends and will
+    not start until the workshop's name is typed, then reports one state per lab."""
+    page.click(".card >> text=Welcome to the rodeo")
+    page.click("#deployBtn")
+    sync_api.expect(page.locator("#deployModal")).to_be_visible()
+    assert page.locator("#dpFleet").is_hidden(), "one lab is the local deploy"
+    assert "deploy without saving" in page.locator("#dpSubmit").inner_text().lower()
+
+    page.fill("#dpCount", "2")
+    sync_api.expect(page.locator("#dpFleet")).to_be_visible()
+    assert "provision and deploy 2 labs" in page.locator("#dpSubmit").inner_text().lower()
+    assert page.locator("#dpSaveDeploy").is_hidden(), "a fleet's hosts run git or a profile"
+    assert "paid cloud hosts" in page.locator("#flCost").inner_text()
+    assert page.locator("#flContent").input_value() == "profile", "nothing published yet"
+    assert page.locator("#flSourceRow").is_hidden()
+
+    page.fill("#flName", "spring-workshop")
+    page.fill("#flConfirm", "spring")
+    page.click("#dpSubmit")
+    sync_api.expect(page.locator("#dpResult")).to_contain_text("Type the workshop's name")
+    assert page.locator("#deployModal").is_visible(), "nothing started"
+
+    page.fill("#flConfirm", "spring-workshop")
+    page.click("#dpSubmit")
+    sync_api.expect(page.locator("#deployModal")).to_be_hidden()
+    banner = page.locator("#fleetBanner")
+    sync_api.expect(banner).to_be_visible()
+    sync_api.expect(banner).to_contain_text("spring-workshop")
+    sync_api.expect(page.locator("#fleetLabs")).to_contain_text("lab-01")
+    # The page polls the fleet every 5 s, so the first states arrive after the first poll.
+    sync_api.expect(page.locator("#fleetLabs")).to_contain_text("no capacity", timeout=15000)
+    sync_api.expect(banner).to_contain_text("1 of 2 labs ready, 1 failed", timeout=15000)
+    page.click("#fleetLogBtn")
+    sync_api.expect(page.locator("#fleetLog")).to_contain_text("fleet up -f")
+
+
+@pytest.mark.parametrize("page", ["live_fleet"], indirect=True)
+def test_a_fleet_can_run_the_rodeo_from_the_repository_it_was_published_to(page):
+    """The hosts clone the rodeo, so the page asks for the repository; the profile it is based
+    on then only sizes the instances. A URL the hosts could not clone is refused."""
+    page.click(".card >> text=Welcome to the rodeo")
+    page.click("#deployBtn")
+    page.fill("#dpCount", "3")
+    assert page.locator("#flContent").input_value() == "profile", "nothing published from this page"
+    assert "seeds the lab from the profile" in page.locator("#flContentNote").inner_text()
+    page.select_option("#flContent", "rodeo")
+    sync_api.expect(page.locator("#flSourceRow")).to_be_visible()
+    assert "clones the repository" in page.locator("#flContentNote").inner_text()
+    page.fill("#flName", "spring-workshop")
+    page.fill("#flConfirm", "spring-workshop")
+    page.fill("#flSource", "git@github.com:octocat/my-rodeo.git")
+    page.click("#dpSubmit")
+    sync_api.expect(page.locator("#dpResult")).to_contain_text("https URL")
+    page.fill("#flSource", "https://github.com/octocat/my-rodeo")
+    page.click("#dpSubmit")
+    sync_api.expect(page.locator("#deployModal")).to_be_hidden()
+    sync_api.expect(page.locator("#fleetBanner")).to_contain_text("spring-workshop")
+
+
+def _wiz_walk(page, pick, limit=25):
+    """Click through the steps until the finish, answering the questions named in *pick* (by
+    their own text) and taking the default for every other one."""
+    for _ in range(limit):
+        question = page.locator("#wizQuestion").inner_text()
+        answer = pick.get(question)
+        if callable(answer):
+            answer()
+        elif answer:
+            page.click("#wizField .wiz-card:has-text('{}')".format(answer))
+        page.click("#wizNext")
+        if page.locator("#simplifyModal").is_hidden():
+            return  # the finish step closes the dialog and applies the answers
+        # The next questions are a round trip, so the step on screen is stale until it changes.
+        sync_api.expect(page.locator("#wizQuestion")).not_to_have_text(question)
+    raise AssertionError("the steps never reached the finish")
+
+
+@pytest.mark.parametrize("page", ["live"], indirect=True)
+def test_the_steps_import_the_repository_they_asked_for(page, monkeypatch, tmp_path):
+    """"Import them" is run by the steps: no dialog asks for the URL a second time, the
+    chapters join the rodeo as the ones picked from the library do, and the ending still runs."""
+    from rodeo.builder import imports
+
+    (tmp_path / "ws" / "story").mkdir(parents=True)
+    (tmp_path / "ws" / "story" / "01-hello.md").write_text('# Hello there\n<span lang="en" id="hello.1">Hi</span>\n')
+    seen = []
+
+    def fake(url):
+        seen.append(url)
+        return imports.read_group({"repo": "https://git.example.com/team/ws", "ref": "", "path": "ws"}, tmp_path)
+
+    monkeypatch.setattr(imports, "import_source", fake)
+    page.click("#simplifyBtn")
+    sync_api.expect(page.locator("#simplifyModal")).to_be_visible()
+    _wiz_walk(page, {
+        "Which workshop?": "A new workshop",
+        "Where do the chapters come from?": "Import them",
+        "Which repository?": lambda: page.fill("#wizField input", "https://git.example.com/team/ws"),
+        "What should this workshop be called?": lambda: page.fill("#wizField input", "imported-walk"),
+        "What should the new story be called?": lambda: page.fill("#wizField input", "imported-story"),
+        "What should happen with it?": "Publish it",
+    })
+    sync_api.expect(page.locator("#chapterList")).to_contain_text("Hello there")
+    assert seen == ["https://git.example.com/team/ws"], "imported once, by the steps"
+    assert page.locator("#importModal").is_hidden(), "the steps asked for the URL already"
+    sync_api.expect(page.locator("#publishModal")).to_be_visible()
 
 
 @pytest.mark.parametrize("page", ["live_rmstory"], indirect=True)

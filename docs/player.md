@@ -174,12 +174,15 @@ address for is refused, because a tab that cannot answer is worse than no tab.
 on the internet. `fleet open-access` opens 443 only, the UIs sit behind the
 player's lab login, and the portal hands out one "Open your lab" link per lab.
 
+The portal publishes player links only, never the UI URLs or admin passwords, so a
+fleet with a portal and no player is refused before provisioning.
+
 What decides it, for each fleet:
 
 | Fleet | Player |
 |---|---|
 | AWS, lab profile with a `player.yaml` | yes, by default |
-| `player: false` in workshop.yaml, or `fleet up --no-player` | no: students get the UI URLs and passwords |
+| `player: false` in workshop.yaml, or `fleet up --no-player` | no, and then no portal either: add `--no-portal` and hand out access yourself |
 | `kvm-hosts` profile | no: KVM clusters for operators, not students |
 | a profile with no `player.yaml` (custom, lab-in-a-box) | no, unless asked for, and then an error |
 | GCP (and any cloud whose provider has `supports_player = False`) | no, for now |

@@ -240,7 +240,8 @@ def _edited(tmp_path, **changes):
 
 @pytest.mark.parametrize("change", [{"player": False}, {"profile": "smlm-workshop"}])
 def test_up_without_the_player_ignores_the_player_steps(tmp_path, steps, change):
-    path = _edited(tmp_path, **change)
+    # A portal needs the player (it never publishes admin passwords): no portal here.
+    path = _edited(tmp_path, portal={"enabled": False}, **change)
     r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path)])
     assert r.exit_code == 0, r.output
     assert not {"fleet_dns_cmd", "fleet_cert_cmd", "fleet_player_setup_cmd"} & set(steps)
@@ -272,7 +273,7 @@ def test_up_flags_write_the_player_choice(tmp_path, steps, monkeypatch):
     assert yaml.safe_load(on.read_text())["player"] == {"domain": "example.org"}
     off = tmp_path / "off.yaml"
     r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(off), "--profile", "virt-workshop",
-                                                 "--count", "1", "--no-player"])
+                                                 "--count", "1", "--no-player", "--no-portal"])
     assert r.exit_code == 0, r.output
     assert yaml.safe_load(off.read_text())["player"] is False
 

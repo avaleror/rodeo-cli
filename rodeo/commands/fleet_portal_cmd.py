@@ -19,6 +19,7 @@ from ..fleet.portal import (
     portal_up,
     portal_url,
     portal_watch,
+    require_player_for_portal,
 )
 
 console = Console()
@@ -58,6 +59,7 @@ def portal_up_cmd(inventory_path: Path, no_wait: bool) -> None:
     labs; otherwise ``portal-<ip>.sslip.io``."""
     try:
         inventory = load_inventory(inventory_path)
+        require_player_for_portal(inventory)
         portal = inventory.portal
         if inventory.player is not None and portal and portal.enabled and not portal.hostname:
             from ..fleet import dns
@@ -88,7 +90,7 @@ def portal_up_cmd(inventory_path: Path, no_wait: bool) -> None:
 @_file
 def portal_publish_cmd(inventory_path: Path, concurrency: int, output_fmt: str,
                        watch: bool, interval: int) -> None:
-    """Push every lab (its player link, or URLs and credentials) to the portal. Safe to re-run.
+    """Push every lab's player link to the portal (never admin URLs or passwords). Safe to re-run.
 
     Labs that are not ready yet are published as "building" and cannot be claimed.
     With --watch, run it right after `fleet deploy` and follow the deploy on the

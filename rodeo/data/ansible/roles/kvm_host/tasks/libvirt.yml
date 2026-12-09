@@ -52,7 +52,9 @@
 # Write the libvirt-guests config now so it is ready when phase 5 enables the service.
 # ON_SHUTDOWN=shutdown — send ACPI to all running VMs on host stop; prevents filesystem
 # and etcd corruption from hard-kills. PARALLEL_SHUTDOWN=4 sends ACPI to all 4 VMs at
-# once so the full fleet shuts down within GCP's ~90s ACPI window.
+# once. SHUTDOWN_TIMEOUT=300 gives an etcd control-plane node time to stop cleanly on
+# bare metal and AWS; GCP stops the host after its own window whatever this value is.
+# The cost is at most a slower reboot when a VM hangs.
 # ON_BOOT=start — on host restart, start all domains with autostart=yes (set by phase 5).
 - name: Configure libvirt-guests shutdown and startup behavior
   ansible.builtin.copy:
@@ -61,7 +63,7 @@
       ON_SHUTDOWN=shutdown
       ON_BOOT=start
       PARALLEL_SHUTDOWN=4
-      SHUTDOWN_TIMEOUT=90
+      SHUTDOWN_TIMEOUT=300
     owner: root
     group: root
     mode: '0644'

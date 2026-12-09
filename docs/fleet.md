@@ -264,7 +264,10 @@ must not exist yet): AWS, with the labs spread over the regions of your geo
 It waits up to `--wait-minutes` (default 90) and stops at the first failed lab
 with the `diagnose` / `retry --failed-only` commands to run. Running
 `rodeo fleet up -f workshop.yaml` again resumes: hosts are reused and finished
-labs are skipped. Tear down with `rodeo fleet deprovision -f workshop.yaml --yes`.
+labs are skipped. While it waits, the instructor page lists every lab still
+building and shows its deploy progress, updated on every poll; labs become
+claimable only at the `portal publish` step. Outside `fleet up`, `rodeo fleet
+portal publish --watch` gives the same view. Tear down with `rodeo fleet deprovision -f workshop.yaml --yes`.
 
 ## Hundreds of labs: spread over regions (`--placement auto`)
 

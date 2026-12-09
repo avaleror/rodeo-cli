@@ -552,6 +552,21 @@ class WatchTick:
     done: bool
 
 
+def building_records(inventory: FleetInventory, lab_ids: Any) -> list[dict[str, Any]]:
+    """Portal records that list these labs as building (not claimable)."""
+    wanted = set(lab_ids)
+    return [{"id": h.id, "ready": False, "data": {}, "ord": i}
+            for i, h in enumerate(inventory.hosts) if h.id in wanted]
+
+
+def push_progress(inventory: FleetInventory, progress: dict[str, Any],
+                  records: list[dict[str, Any]] | None = None) -> None:
+    """Import ``records`` (if any), then push every lab's deploy progress."""
+    if records:
+        portal_admin(inventory, ["import"], stdin=json.dumps(records))
+    portal_admin(inventory, ["progress"], stdin=json.dumps(progress))
+
+
 def portal_watch(
     inventory: FleetInventory,
     inventory_path: Path,
@@ -606,13 +621,11 @@ def portal_watch(
                     published.add(rec["id"])
                     records.append({**rec, "ord": order[rec["id"]]})
         if first:  # every lab appears on the portal (as building) from the first tick
-            records += [{"id": h.id, "ready": False, "data": {}, "ord": order[h.id]}
-                        for h in inventory.hosts
-                        if h.id not in published and h.id not in {r["id"] for r in records}]
+            records += building_records(
+                inventory, [h.id for h in inventory.hosts
+                            if h.id not in published and h.id not in {r["id"] for r in records}])
             first = False
-        if records:
-            portal_admin(inventory, ["import"], stdin=json.dumps(records))
-        portal_admin(inventory, ["progress"], stdin=json.dumps(progress))
+        push_progress(inventory, progress, records)
         ticks += 1
         tick = WatchTick(
             ready=sorted(published),

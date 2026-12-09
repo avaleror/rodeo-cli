@@ -10,6 +10,7 @@ _write_vars_file today (see inventory problem in P1 list / ROADMAP Phase C).
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -23,11 +24,13 @@ _ANSIBLE = Path(rodeo.__file__).parent / "data" / "ansible"
 
 @pytest.fixture(scope="module")
 def ansible_text() -> str:
-    """All Ansible sources except role defaults (defaults define, not consume)."""
+    """All Ansible sources except role defaults (defaults define, not consume)
+    and comment lines (a comment must not make a dead key look used)."""
     chunks = []
     for path in _ANSIBLE.rglob("*"):
         if path.is_file() and "defaults" not in path.parts:
-            chunks.append(path.read_text(errors="replace"))
+            lines = path.read_text(errors="replace").splitlines()
+            chunks += [ln for ln in lines if not ln.lstrip().startswith("#")]
     return "\n".join(chunks)
 
 
@@ -46,7 +49,7 @@ def _vars_keys(tmp_path) -> dict:
 
 def test_every_vars_key_is_consumed_by_ansible(tmp_path, ansible_text):
     data = _vars_keys(tmp_path)
-    dead = [key for key in data if key not in ansible_text]
+    dead = [key for key in data if not re.search(rf"\b{re.escape(key)}\b", ansible_text)]
     assert not dead, (
         f"vars-file keys not referenced anywhere in rodeo/data/ansible "
         f"(outside defaults): {dead} — either wire them into the roles "

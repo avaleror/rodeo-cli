@@ -719,7 +719,7 @@ then `deprovision` warns and leaves claiming closed.
 |--------------------|------|
 | `portal publish [--watch] [--interval 60]` | Push labs to the portal. With `--watch`: deploy progress per lab (phases done, current phase, elapsed, failures) on the instructor page, and each lab becomes claimable as soon as it is ready. Keep the laptop awake ([install.md](install.md#differences-and-things-to-know)) |
 | `portal status` / `export [-o file.csv]` | Claims: lab, name, email, how, when claimed, first opened |
-| `portal admin-link` | New secret link to the instructor page: every claim plus every lab's player link and SSH key (the previous link stops working) |
+| `portal admin-link` | New secret link to the instructor page: every claim plus every lab's player link (the previous link stops working) |
 | `portal open` / `close` / `rotate-code` | Claim window; a new workshop code (logs everyone out of the board; personal lab links keep working) |
 | `portal release LAB` / `revoke EMAIL` / `reassign EMAIL LAB` / `unlock EMAIL` | Fix mistakes during the workshop |
 | `portal invite [--rotate]` | Roster mode: reserve labs, write `<workshop>-invites.csv` (0600) with personal links |

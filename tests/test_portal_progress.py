@@ -165,3 +165,15 @@ def test_v1_database_is_migrated_without_losing_claims(tmp_path):
     prog, at = claims.progress(c)
     assert prog == {"s1": {"state": "ok"}} and at
     c.close()
+
+
+def test_no_stale_warning_once_every_lab_is_ready():
+    from datetime import datetime, timezone
+
+    from rodeo.portal.web import progress_section
+
+    ok = {"state": "ok", "done": 6, "total": 6, "current": None, "phases": [],
+          "started_at": None, "finished_at": None, "error": None}
+    html = progress_section({"a": ok, "b": ok}, "2026-12-09T18:00:00+00:00", ["a", "b"],
+                            now=datetime(2026, 12, 9, 19, 0, tzinfo=timezone.utc))
+    assert "No update" not in html and "Every lab is ready" in html

@@ -783,13 +783,13 @@ class DeployRunner:
             return
 
         r = subprocess.run(
-            ["systemctl", "enable", "libvirt-guests"],
+            ["systemctl", "enable", "--now", "libvirt-guests"],
             capture_output=True, text=True,
         )
         if r.returncode != 0:
-            yield LogLine(f"  ⚠  libvirt-guests enable: {r.stderr.strip()}")
+            yield LogLine(f"  ⚠  libvirt-guests enable --now: {r.stderr.strip()}")
         else:
-            yield LogLine("  libvirt-guests enabled")
+            yield LogLine("  libvirt-guests enabled and started")
 
         yield from self._start_firewalld()
 

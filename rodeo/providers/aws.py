@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import calendar
-import dataclasses
 import math
 import os
 import sys
@@ -1110,16 +1109,13 @@ class AwsHostProvider:
             sg_id = self._find_managed_sg(ec2, vpc_id=vpc_id, identity=identity)
             if not sg_id:
                 return None
-            result = self._delete_sg_retrying(
+            return self._delete_sg_retrying(
                 ec2,
                 sg_id,
                 attempts=31,  # 30 waits of 10 s: about 5 minutes
                 still_attached="still attached (instance ENIs still detaching after ~5 min): "
                 "re-run destroy, or it'll be caught by a tag-based sweep",
             )
-            if result.detail.startswith("cleanup skipped"):
-                result = dataclasses.replace(result, detail=result.detail + " — safe to ignore")
-            return result
         except Exception:  # noqa: BLE001 — cleanup must never fail the destroy call
             return None
 

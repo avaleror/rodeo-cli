@@ -394,4 +394,4 @@ def test_sg_cleanup_skipped_on_other_error_is_reported(managed_ssh, monkeypatch)
 
     fake.delete_security_group = _denied
     sg = next(r for r in p.deprovision(spec, _provider()) if r.id == "security-group")
-    assert sg.ok and sg.detail == "cleanup skipped (UnauthorizedOperation) — safe to ignore"
+    assert sg.ok and sg.detail == "cleanup skipped (UnauthorizedOperation)"

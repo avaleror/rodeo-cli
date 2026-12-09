@@ -381,7 +381,9 @@ def progress_section(progress: dict[str, dict[str, Any]], progress_at: str | Non
     now = now or datetime.now(timezone.utc)
     pushed = _parse_ts(progress_at)
     age = (now - pushed).total_seconds() if pushed else None
-    if age is None or age > STALE_AFTER:
+    if all(p.get("state") == "ok" for p in progress.values()):
+        fresh = "<p class=note>Every lab is ready.</p>"  # no more pushes expected
+    elif age is None or age > STALE_AFTER:
         fresh = (f"<p class=err role=alert>No update for {_dur(age)}: is "
                  "<code>rodeo fleet portal publish --watch</code> still running?</p>"
                  if age is not None else "")
@@ -419,7 +421,7 @@ def progress_section(progress: dict[str, dict[str, Any]], progress_at: str | Non
 def admin_page(s: dict[str, Any], rows: list[dict[str, Any]], labs: dict[str, dict[str, Any]],
                token: str, *, progress: dict[str, dict[str, Any]] | None = None,
                progress_at: str | None = None) -> bytes:
-    """Instructor-only (secret link): who has which lab plus every lab's credentials."""
+    """Instructor-only (secret link): who has which lab plus every lab's player link."""
     n = len(rows)
     claimed = sum(1 for r in rows if r["state"] == "claimed")
     free = sum(1 for r in rows if r["state"] == "free")
@@ -462,11 +464,11 @@ def admin_page(s: dict[str, Any], rows: list[dict[str, Any]], labs: dict[str, di
         + progress_section(progress or {}, progress_at, [r["lab"] for r in rows])
         + f"<h2 class=h2x>Lab details</h2>{details}",
         heading=f"{_e(s['title'] or 'Workshop')}: instructor view", badge="Instructors only",
-        sub="This page shows every lab's credentials. Do not project it. Changes go through "
+        sub="This page shows every lab's player link, which opens the lab. Do not project it. Changes go through "
             "rodeo fleet portal; rodeo fleet portal admin-link revokes this link.",
         product=s["title"], tag="Instructor", wide=True,
         # Follow the deploy live; stop refreshing once every lab is ready so open
-        # detail panels (passwords) do not collapse under the instructor.
+        # detail panels do not collapse under the instructor.
         refresh=30 if any(r["state"] == "building" for r in rows) else None,
     )
 

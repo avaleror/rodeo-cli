@@ -347,7 +347,7 @@ Answers to section 12 and deliberate deviations, all from Andrés unless noted.
   key the pre-created VMs trust), and the guide takes kubectl's kubeconfig from the
   Harvester UI instead of `sudo`.
 - **Open question 3 (instructor web view):** yes, in addition to the CLI. A read-only
-  page at `/admin/<token>` with every claim and every lab's credentials and SSH key;
+  page at `/admin/<token>` with every claim and every lab's player link;
   `rodeo fleet portal admin-link` issues a new token and revokes the previous one. No
   write actions on the web, so no admin password.
 - **Public claim board:** the front page lists every lab with its state and the

@@ -345,13 +345,13 @@ def test_open_when_all_ready_opens_the_player_port_only(tmp_path, fake_provider,
     assert fake_provider.calls == [("demo", (443,))]
 
 
-def test_open_without_the_player_opens_component_ports(tmp_path, fake_provider, monkeypatch):
+def test_open_without_the_player_opens_nothing(tmp_path, fake_provider, monkeypatch):
     _ready(monkeypatch)
     inv = load_inventory(_inventory(tmp_path, "  student_access: open", lab_extra="  components: [harvester]",
                                     top_extra="player: false"))
-    result = sa.fleet_open_access(inv)
-    assert result.action == "opened"
-    assert fake_provider.calls == [("demo", (8443,))]
+    with pytest.raises(ConfigError, match="player"):
+        sa.fleet_open_access(inv)
+    assert fake_provider.calls == []
 
 
 def test_close_works_without_student_access_and_skips_checks(tmp_path, fake_provider, monkeypatch):

@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 
+import pytest
 import yaml
 
+from rodeo.config import ConfigError
 from rodeo.fleet import portal as fp
 from rodeo.fleet.inventory import load_inventory
 from rodeo.fleet.ssh_exec import RemoteResult
@@ -57,9 +59,6 @@ def _publish(tmp_path, monkeypatch, *, player: bool, link_out: str = LINK + "\n"
         if host.id == "portal":
             pushed["stdin"] = stdin
             return RemoteResult(host.id, 0, '{"imported": 1}\n', "")
-        if argv[:2] == ["python3", "-c"]:
-            return RemoteResult(host.id, 0, json.dumps({"harvester_admin_password": "x" * 16,
-                                                        "rancher_admin_password": "x" * 16}), "")
         if argv == ["bash", "-c", fp.PLAYER_LINK_SCRIPT]:
             return RemoteResult(host.id, 0, link_out, "")
         raise AssertionError(argv)
@@ -77,23 +76,17 @@ def test_inventory_reads_the_opt_out(tmp_path):
     assert runs_player(_inv(tmp_path, False)) is False
 
 
-def test_publish_without_the_player_never_probes_it(tmp_path, monkeypatch):
-    data, calls = _publish(tmp_path, monkeypatch, player=False)
-    assert "player_url" not in data
-    assert ["bash", "-c", fp.PLAYER_LINK_SCRIPT] not in calls
+def test_publish_without_the_player_is_refused_before_any_remote_call(tmp_path, monkeypatch):
+    monkeypatch.setattr(fp, "run_remote", lambda *a, **k: (_ for _ in ()).throw(AssertionError(a)))
+    with pytest.raises(ConfigError, match="--no-portal"):
+        fp.portal_publish(_inv(tmp_path, False))
 
 
 def test_publish_with_the_player_adds_the_link_and_drops_the_raw_lab(tmp_path, monkeypatch):
     data, _ = _publish(tmp_path, monkeypatch, player=True)
     assert data["player_url"] == LINK
     # No UI URLs, no admin passwords: the player is the only way in.
-    assert "components" not in data
-    assert "x" * 16 not in json.dumps(data)
-
-
-def test_publish_without_the_player_keeps_the_cards(tmp_path, monkeypatch):
-    data, _ = _publish(tmp_path, monkeypatch, player=False)
-    assert data["components"] and "player_url" not in data
+    assert data == {"player_url": LINK}
 
 
 def test_card_page_with_a_player_shows_no_credentials():

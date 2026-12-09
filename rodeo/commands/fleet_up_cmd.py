@@ -4,12 +4,12 @@
     rodeo fleet up -f workshop.yaml                            # an existing inventory
 
 Runs the instructor flow in order: provision, deploy, portal up, wait until every
-lab is complete, open the UI ports, publish the labs on the portal and print what
+lab is complete, open the player port (only with the player), publish the labs on the portal and print what
 the students need. Every fleet is a workshop and runs the student UI (the rodeo
 player), except ``player: false``, kvm-hosts fleets and clouds without it (see
 ``rodeo.fleet.inventory.runs_player``). Once the labs are ready it also gets:
 lab images (``--images-bucket``), lab names in DNS and the event certificate
-(``player.domain``), then the player itself (``--track-ref`` for a profile
+(``player.domain``, rodeocli.com by default; sslip.io only with ``--test-mode``), then the player itself (``--track-ref`` for a profile
 with a track). Every step is the existing ``rodeo fleet`` command, so a
 failed run is resumed with the same ``rodeo fleet up -f workshop.yaml``.
 """
@@ -31,6 +31,8 @@ from ..config import ConfigError
 from ..fleet.inventory import FleetInventory, load_inventory
 
 LAB_DIR = "/root/rodeo-lab"
+# Student UI zone when --player-domain is not given (Route 53, in the AWS account).
+DEFAULT_PLAYER_DOMAIN = "rodeocli.com"
 POLL_SECONDS = 120
 
 # Flags that describe the workshop; with -f pointing at an existing file they are refused.
@@ -45,7 +47,7 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
                     ttl_hours: float | str = 6, portal: bool = True, title: str | None = None,
                     guide_url: str | None = None, default_subnet: Any = None,
                     player_domain: str | None = None, player: bool = True,
-                    placement: str | None = None, geo: str | None = None,
+                    test_mode: bool = False, placement: str | None = None, geo: str | None = None,
                     allow_other_geo: bool = False, nearest_region: Any = None,
                     lab_source: str | None = None, lab_branch: str | None = None) -> dict[str, Any]:
     """The workshop.yaml mapping for *count* AWS hosts running *profile*.
@@ -62,12 +64,19 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
     (``default_subnet(provider, instance_type=...)``, an AWS call), so the file
     names a concrete subnet and every later ``fleet`` command uses the same one.
     """
+    from ..player.profile import has_profile
     from ..providers.aws import AwsHostProvider, default_region
     from ..providers.instance_catalog import resolve_instance_type
 
     from ..fleet.inventory import profile_plan_type
 
     kvm_cluster = profile_plan_type(profile) == "kvm-hosts"
+    if portal and not player and not kvm_cluster:
+        # Same rule as fleet.portal.require_player_for_portal, before the file is written.
+        raise ConfigError(
+            "the student portal needs the lab player: it publishes player links only, never "
+            "admin URLs or passwords. Use --no-portal (the instructor then hands out access) "
+            "or drop --no-player")
     if placement not in (None, "auto", "single"):
         raise ConfigError("--placement takes 'auto' or 'single'")
     if placement == "auto" and kvm_cluster:
@@ -94,7 +103,8 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
         "type": "aws",
         "count": count,
         "region": region or default_region(),
-        "student_access": "operator" if kvm_cluster else "open",
+        # Students reach a lab only through the player: without it, operator-only.
+        "student_access": "operator" if kvm_cluster or not player else "open",
         "ttl_hours": ttl_hours,
     }
     if placement == "auto":
@@ -142,8 +152,10 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
         provider["per_host_ssh_key"] = True
         if not player:
             out["player"] = False
-        elif player_domain:
-            out["player"] = {"domain": player_domain}
+        elif player_domain or (not test_mode and has_profile(profile)):
+            # A player: block asks for the student UI (runs_player), so the
+            # default domain only goes to profiles that have one to show.
+            out["player"] = {"domain": player_domain or DEFAULT_PLAYER_DOMAIN}
     out["hosts"] = []
     return out
 
@@ -240,8 +252,11 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
 @click.option("--title", default=None, help="Portal title (default: '<profile> workshop').")
 @click.option("--guide-url", default=None, help="Workshop guide the portal links to.")
 @click.option("--player-domain", default=None, metavar="ZONE",
-              help="DNS zone you own in Route 53 for the student UI names and certificate. "
-                   "Without it the UI runs in test mode (sslip.io, untrusted certificate).")
+              help="DNS zone in Route 53 for the student UI names and certificate "
+                   f"(default: {DEFAULT_PLAYER_DOMAIN}; the zone must be in the AWS account).")
+@click.option("--test-mode", is_flag=True, default=False,
+              help="Student UI without a domain: sslip.io names and a certificate browsers do not "
+                   "trust. For testing only, never for students.")
 @click.option("--no-player", "no_player", is_flag=True, default=False,
               help="No student UI on this fleet (students get the UI URLs and passwords instead).")
 @click.option("-j", "--concurrency", default=None, type=click.IntRange(1, 64),
@@ -266,13 +281,15 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                  track_ref: str | None = None, images_bucket: str | None = None,
                  trust_source_flag: bool = False, player_domain: str | None = None,
                  no_player: bool = False, placement: str | None = None, geo: str | None = None,
-                 allow_other_geo: bool = False) -> None:
+                 allow_other_geo: bool = False, test_mode: bool = False) -> None:
     """Provision, deploy and open a whole workshop: one command, start to finish."""
     from .fleet_cmd import (_approve_source, console, fleet_access_cmd, fleet_cert_cmd, fleet_deploy_cmd,
                             fleet_dns_cmd, fleet_lab_images_cmd, fleet_open_access_cmd,
                             fleet_player_setup_cmd, fleet_provision_cmd)
     from .fleet_portal_cmd import portal_info_cmd, portal_publish_cmd, portal_up_cmd
 
+    if test_mode and player_domain:
+        raise click.UsageError("--player-domain and --test-mode exclude each other")
     given = {k: v for k, v in ctx.params.items() if k in _BUILD_FLAGS and v not in (None, False)}
     if inventory_path.exists():
         if given:
@@ -304,6 +321,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                                    subnet_id=subnet_id, ttl_hours=ttl,
                                    portal=portal, title=title, guide_url=guide_url,
                                    player_domain=player_domain, player=not no_player,
+                                   test_mode=test_mode,
                                    placement=placement, geo=geo, allow_other_geo=allow_other_geo)
         except ConfigError as exc:
             console.print(f"[red]✗  {escape(str(exc))}[/red]")
@@ -334,6 +352,14 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
     with_player = uses_player(inventory)
     # Before provisioning, not after an hour of deploy: the profile must say
     # what the student UI shows, and a track must be pinned.
+    if with_portal:
+        from ..fleet.portal import require_player_for_portal
+
+        try:
+            require_player_for_portal(inventory)
+        except ConfigError as exc:
+            console.print(f"[red]✗  {escape(str(exc))}[/red]")
+            raise SystemExit(1)
     if with_player:
         from ..fleet.player import require_safe_student_access, require_track_ref
 
@@ -344,9 +370,29 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
             console.print(f"[red]✗  {escape(str(exc))}[/red]")
             raise SystemExit(1)
         if inventory.player is None:
-            console.print("[yellow]⚠  no player.domain: the student UI runs in test mode (sslip.io names, "
-                          "a certificate browsers do not trust, so the lab tabs stay blank until each "
-                          "name is accepted). For students, set player.domain to a zone you own.[/yellow]")
+            if not test_mode:
+                console.print("[red]✗  this workshop has no player.domain: set it (or --player-domain "
+                              "<zone> for a new workshop), or run in sslip.io test mode with "
+                              "--test-mode[/red]")
+                raise SystemExit(1)
+            console.print("[yellow]⚠  --test-mode: the student UI runs in test mode (sslip.io names, a "
+                          "certificate browsers do not trust), so the lab tabs stay blank until each "
+                          "name is accepted. Not for students.[/yellow]")
+        else:
+            from ..fleet import dns
+
+            domain = inventory.player.domain
+            if test_mode:
+                console.print(f"[red]✗  --test-mode, but {inventory_path} sets player.domain {domain}: "
+                              "remove it from the file to run in test mode[/red]")
+                raise SystemExit(1)
+            try:
+                dns.find_zone(dns.route53_client(), domain)
+            except ConfigError as exc:
+                console.print(f"[red]✗  {escape(str(exc))}[/red]")
+                console.print(f"  Set player.domain in {inventory_path} to a zone in this account, or "
+                              f"delete {inventory_path} and rerun with --player-domain <zone> or --test-mode.")
+                raise SystemExit(1)
     elif inventory.provider and not inventory.player_disabled:
         console.print("[dim]  No student UI on this fleet (kvm-hosts, or a cloud without it yet).[/dim]")
     from ..fleet.lab_images import stages_before_deploy
@@ -397,7 +443,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                    concurrency=8, output_fmt="text")
         inventory = load_inventory(inventory_path)
 
-    if inventory.student_access == "open":
+    if with_player and inventory.student_access == "open":
         step("Open the lab UIs to students")
         ctx.invoke(fleet_open_access_cmd, inventory_path=inventory_path, close=False,
                    concurrency=8, output_fmt="text")

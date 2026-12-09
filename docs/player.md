@@ -174,12 +174,15 @@ address for is refused, because a tab that cannot answer is worse than no tab.
 on the internet. `fleet open-access` opens 443 only, the UIs sit behind the
 player's lab login, and the portal hands out one "Open your lab" link per lab.
 
+The portal publishes player links only, never the UI URLs or admin passwords, so a
+fleet with a portal and no player is refused before provisioning.
+
 What decides it, for each fleet:
 
 | Fleet | Player |
 |---|---|
 | AWS, lab profile with a `player.yaml` | yes, by default |
-| `player: false` in workshop.yaml, or `fleet up --no-player` | no: students get the UI URLs and passwords |
+| `player: false` in workshop.yaml, or `fleet up --no-player` | no, and then no portal either: add `--no-portal` and hand out access yourself |
 | `kvm-hosts` profile | no: KVM clusters for operators, not students |
 | a profile with no `player.yaml` (custom, lab-in-a-box) | no, unless asked for, and then an error |
 | GCP (and any cloud whose provider has `supports_player = False`) | no, for now |
@@ -276,11 +279,14 @@ The value lands in the player config (`/etc/rodeo-player/config.json`,
 
 ## A fleet with your own domain
 
-For students, use a DNS zone you own in Route 53 (not on the Public Suffix
-List) and one wildcard certificate per event. Without one, `fleet up` warns
-and runs in test mode: browsers do not trust Caddy's own CA, so the lab tabs
-stay blank. Add a `player:` block to `workshop.yaml` (or pass
-`fleet up --player-domain <zone>` when it writes a new one):
+For students, use a DNS zone in Route 53 (not on the Public Suffix List) and
+one wildcard certificate per event. A new workshop written by `fleet up` on AWS
+uses `rodeocli.com` unless `--player-domain <zone>` is given, and `fleet up`
+checks that the zone is in the AWS account before it provisions anything.
+Without a domain, `fleet up` refuses to run unless `--test-mode` is given:
+test mode uses sslip.io names and Caddy's own CA, which browsers do not trust,
+so the lab tabs stay blank. For an existing workshop, the `player:` block in
+`workshop.yaml` sets the domain:
 
 ```yaml
 player:

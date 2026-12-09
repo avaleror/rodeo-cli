@@ -241,7 +241,7 @@ rodeo fleet operator down  -f workshop.yaml
 ## One command: `rodeo fleet up`
 
 `rodeo fleet up` runs the whole instructor flow below in order: `provision`,
-`deploy`, `portal up`, wait until every lab is complete, `open-access`,
+`deploy`, `portal up`, wait until every lab is complete, `open-access` (with the player only),
 `portal publish` and `portal info` (or `access` without a portal).
 
 ```bash
@@ -260,6 +260,14 @@ must not exist yet): AWS, with the labs spread over the regions of your geo
 `--instance-type` is given, the region's default VPC public subnet unless
 `--subnet-id` is given, `--ttl-hours` (default 6) and the claim portal unless
 `--no-portal`. Every later `rodeo fleet` command uses that same file.
+
+The student UI gets its names and certificate under `--player-domain` (default
+`rodeocli.com`). Before provisioning, `fleet up` checks that the zone is a public
+Route 53 hosted zone in the AWS account and stops if it is not. `--test-mode`
+runs the student UI without a domain (sslip.io names, a certificate browsers do
+not trust): for testing only, never for students. An inventory whose player has
+no `player.domain` is refused unless `--test-mode` is given. kvm-hosts fleets and
+`--no-player` fleets have no student UI and need neither.
 
 It waits up to `--wait-minutes` (default 90) and stops at the first failed lab
 with the `diagnose` / `retry --failed-only` commands to run. Running
@@ -497,7 +505,7 @@ provider:
 rodeo fleet provision -f workshop.yaml     # ports stay operator-only
 rodeo fleet deploy -f workshop.yaml
 rodeo fleet status -f workshop.yaml        # wait until every host is complete
-rodeo fleet open-access -f workshop.yaml   # 8443/30002 open to 0.0.0.0/0
+rodeo fleet open-access -f workshop.yaml   # the player port (443) open to 0.0.0.0/0
 rodeo fleet open-access --close -f workshop.yaml
 ```
 
@@ -505,8 +513,10 @@ rodeo fleet open-access --close -f workshop.yaml
 and Rancher admin passwords are strong (16+ characters with upper, lower and digit).
 The check runs on each host and reports only strong / weak / missing; passwords never
 leave the host. The security group is shared by the whole workshop, so one host that
-is not ready blocks opening for all. Ports follow `lab.components`; SSH (`22`) always
-stays operator-only. Any later `fleet provision` closes the ports again. With
+is not ready blocks opening for all. Students reach a lab only through the player: `open-access`
+opens 443 and nothing else, the Rancher and SUSE Virtualization UI ports (8443/30002) and SSH (`22`)
+always stay operator-only. A fleet without the player is refused and stays reachable from the
+operator's address only; `fleet up` without the player opens nothing to students. Any later `fleet provision` closes the ports again. With
 `provider.security_group_ids` (BYO) rodeo changes nothing and asks you to open the
 ports yourself.
 
@@ -630,8 +640,9 @@ Students open one HTTPS page and enter the **workshop code** you give them (from
 `portal info`, e.g. `RODEO-XVFD-20260930`; case, spaces and dashes do not matter).
 Only then do they see the lab board and the claim form: name, email and a 6-digit
 PIN of their choice (obvious ones such as 123456 or 111111 are refused). They get
-their own lab: Harvester and Rancher URLs with the admin passwords and, optionally,
-an SSH key for their lab host. You see who has which lab. Design:
+their own lab: an "Open your lab" link to its player and, optionally, an SSH key for
+their lab host. The portal never publishes the Harvester or Rancher URLs or admin
+passwords, so it needs the player: `fleet up --no-player` without `--no-portal` is refused. You see who has which lab. Design:
 [claim-portal.md](claim-portal.md).
 
 Getting back to a lab:
@@ -673,12 +684,12 @@ rodeo fleet provision -f workshop.yaml     # labs + a small portal VM (own SG: 4
 rodeo fleet portal up -f workshop.yaml     # portal service + Caddy with a real TLS certificate
 rodeo fleet deploy -f workshop.yaml
 rodeo fleet player-setup -f workshop.yaml  # the student UI (docs/player.md); fleet up does all of this
-rodeo fleet open-access -f workshop.yaml   # once every lab is complete: 443 only with the player
+rodeo fleet open-access -f workshop.yaml   # once every lab is complete: 443 (needs the player)
 rodeo fleet portal publish --watch -f workshop.yaml  # follow the deploy on the instructor page;
                                            # each lab is published the moment it is ready
 rodeo fleet portal info -f workshop.yaml   # URL + workshop code for the slide
 rodeo fleet portal status -f workshop.yaml # who has which lab
-rodeo fleet portal admin-link -f workshop.yaml  # instructor page (all lab credentials; do not project)
+rodeo fleet portal admin-link -f workshop.yaml  # instructor page (claims and emails; do not project)
 rodeo fleet deprovision --yes -f workshop.yaml  # labs + portal (--keep-portal to keep it)
 ```
 
@@ -708,7 +719,7 @@ then `deprovision` warns and leaves claiming closed.
 |--------------------|------|
 | `portal publish [--watch] [--interval 60]` | Push labs to the portal. With `--watch`: deploy progress per lab (phases done, current phase, elapsed, failures) on the instructor page, and each lab becomes claimable as soon as it is ready. Keep the laptop awake ([install.md](install.md#differences-and-things-to-know)) |
 | `portal status` / `export [-o file.csv]` | Claims: lab, name, email, how, when claimed, first opened |
-| `portal admin-link` | New secret link to the instructor page: every claim plus every lab's URLs, passwords and SSH key (the previous link stops working) |
+| `portal admin-link` | New secret link to the instructor page: every claim plus every lab's player link (the previous link stops working) |
 | `portal open` / `close` / `rotate-code` | Claim window; a new workshop code (logs everyone out of the board; personal lab links keep working) |
 | `portal release LAB` / `revoke EMAIL` / `reassign EMAIL LAB` / `unlock EMAIL` | Fix mistakes during the workshop |
 | `portal invite [--rotate]` | Roster mode: reserve labs, write `<workshop>-invites.csv` (0600) with personal links |
@@ -735,7 +746,7 @@ What protects what:
   by default because the portal is destroyed with the fleet, and students keep the guide
   after the workshop. Change it with `portal up` at any time; claims are kept.
 - **The instructor page**, behind a secret link, shows emails, deploy progress and
-  every lab's credentials.
+  every lab's player link.
 - **Claims:** personal links are 24 random bytes stored as SHA-256, PINs as scrypt,
   5 wrong PINs lock an email, CSRF on every form, no-store and CSP headers. Only
   *failed* attempts (wrong code or PIN, unknown links) count against a limit of 30 per

@@ -322,3 +322,18 @@ def test_one_region_when_asked_for_given_a_subnet_or_for_a_kvm_cluster():
     assert "placement" not in build_inventory(profile="virt-rodeo", count=3, subnet_id="subnet-1")["provider"]
     assert "placement" not in build_inventory(profile="kvm-hosts", count=3, region="eu-west-1",
                                               default_subnet=sub)["provider"]
+
+
+def test_a_profile_without_a_player_gets_no_default_domain(tmp_path, steps, monkeypatch):
+    # No player.yaml: no player: block (it would ask for the UI), so fleet up runs without one.
+    data = up.build_inventory(profile="smlm-workshop", count=2, portal=False, default_subnet=_subnet,
+                              nearest_region=lambda geo: "eu-north-1")
+    assert "player" not in data
+    monkeypatch.setattr("rodeo.providers.aws.AwsHostProvider.default_subnet", lambda self, p, **k: "subnet-d")
+    monkeypatch.setattr("rodeo.fleet.placement.nearest_home_region", lambda geo=None: "eu-west-3")
+    path = tmp_path / "smlm" / "workshop.yaml"
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--profile", "smlm-workshop",
+                                                 "--count", "2", "--no-portal"])
+    assert r.exit_code == 0, r.output
+    assert "player" not in yaml.safe_load(path.read_text())
+    assert not {"fleet_dns_cmd", "fleet_cert_cmd", "fleet_player_setup_cmd"} & set(steps)

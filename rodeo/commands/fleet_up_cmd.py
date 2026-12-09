@@ -64,6 +64,7 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
     (``default_subnet(provider, instance_type=...)``, an AWS call), so the file
     names a concrete subnet and every later ``fleet`` command uses the same one.
     """
+    from ..player.profile import has_profile
     from ..providers.aws import AwsHostProvider, default_region
     from ..providers.instance_catalog import resolve_instance_type
 
@@ -144,7 +145,9 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
         provider["per_host_ssh_key"] = True
         if not player:
             out["player"] = False
-        elif not test_mode:
+        elif player_domain or (not test_mode and has_profile(profile)):
+            # A player: block asks for the student UI (runs_player), so the
+            # default domain only goes to profiles that have one to show.
             out["player"] = {"domain": player_domain or DEFAULT_PLAYER_DOMAIN}
     out["hosts"] = []
     return out

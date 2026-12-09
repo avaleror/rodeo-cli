@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.43.1](https://github.com/avaleror/rodeo-cli/compare/v0.43.0...v0.43.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **aws:** destroy waits for the instance to let go of the lab security group ([a93aa70](https://github.com/avaleror/rodeo-cli/commit/a93aa709527b1252833cdfb19684c5c54be25e2f))
+* **aws:** destroy waits for the instance to let go of the lab security group ([328e79c](https://github.com/avaleror/rodeo-cli/commit/328e79c0f732ba6f09588eabb4f90c8daa68fdad))
+* **engine:** the cluster and telco phases stop on a broken definition (G8 follow-up) ([02a193a](https://github.com/avaleror/rodeo-cli/commit/02a193ab40e6279ec76f02ba0129d07957906540))
+* **kvm-host:** give lab VMs 300 s to shut down cleanly on a host reboot ([8818acc](https://github.com/avaleror/rodeo-cli/commit/8818acccd1cfdd93c74efd7cc7b5e02494397d6a))
+* **runner:** start libvirt-guests in finalise so the first host reboot shuts VMs down cleanly ([5016d04](https://github.com/avaleror/rodeo-cli/commit/5016d04e7e8d4ea67c05e13e567daa30db29467f))
+* **runner:** start libvirt-guests in finalise so the first host reboot shuts VMs down cleanly ([7d277ca](https://github.com/avaleror/rodeo-cli/commit/7d277caedf0a3e40fe22206093117e9d8c895113))
+* **runner:** stop writing Ansible vars no role reads ([29249dd](https://github.com/avaleror/rodeo-cli/commit/29249ddcd1bf132f91d013f2a794bce943deac65))
+
+
+### Refactoring
+
+* **aws:** drop the extra suffix on a skipped SG cleanup ([5099ddf](https://github.com/avaleror/rodeo-cli/commit/5099ddf39c0e8d894beecb27f5226c23a6c63ee1))
+
 ## [0.43.0](https://github.com/avaleror/rodeo-cli/compare/v0.42.1...v0.43.0) (2026-12-09)
 
 

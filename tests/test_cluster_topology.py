@@ -1,7 +1,6 @@
 """ClusterPhase derives start order / ready count / etcd gap from the definition."""
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 
 import pytest
@@ -91,15 +90,13 @@ def test_load_topology_raises_on_config_error(monkeypatch):
         ClusterPhase(_cfg(vms={"harvester1": {}}))
 
 
-def test_load_topology_warns_on_unexpected_inventory_error(monkeypatch, caplog):
+def test_load_topology_raises_config_error_on_unexpected_inventory_error(monkeypatch):
     cfg = _cfg(vms={"harvester1": {}, "harvester2": {}})
+    cfg["name"] = "lab"
 
     def _raise(_cfg):
         raise RuntimeError("transient render failure")
 
     monkeypatch.setattr("rodeo.inventory.build_inventory", _raise)
-    with caplog.at_level(logging.WARNING):
-        cp = ClusterPhase(cfg)
-    assert "using cfg fallback" in caplog.text
-    assert cp.harvester_nodes == ["harvester1", "harvester2"]
-    assert cp.ready_count == 2
+    with pytest.raises(ConfigError, match=r"plan 'lab'.*cluster phase.*transient render failure"):
+        ClusterPhase(cfg)

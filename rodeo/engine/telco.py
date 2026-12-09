@@ -854,5 +854,11 @@ def _inventory_nodes(cfg: dict) -> list[dict]:
 
     try:
         return inventory.build_inventory(cfg).get("vm_nodes", [])
-    except Exception:
-        return []
+    except ConfigError:
+        raise
+    except Exception as exc:
+        # An empty node list would only fail much later; stop now (gap G8).
+        raise ConfigError(
+            f"plan '{cfg.get('name', '?')}': cannot build the inventory "
+            f"for the telco phase ({type(exc).__name__}: {exc})"
+        ) from exc

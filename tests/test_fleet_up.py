@@ -30,7 +30,7 @@ def test_build_inventory_is_a_valid_workshop(tmp_path):
                                 "ttl_hours": 6, "placement": "auto", "geo": "emea",
                                 "instance_tier": "recommended", "subnet_id": "subnet-default",
                                 "per_host_ssh_key": True}
-    assert "player" not in data  # on by default; no domain given: test mode
+    assert data["player"] == {"domain": up.DEFAULT_PLAYER_DOMAIN}  # on by default, rodeocli.com
     assert inv.portal.enabled and inv.portal.title == "virt-workshop workshop"
     assert data["portal"]["guide_url"] == "https://example.test/guide/"
 
@@ -52,7 +52,8 @@ def _ok(hid, done=True):
 
 
 def _inventory_file(tmp_path, portal=True):
-    data = up.build_inventory(profile="harvester", count=2, name="demo", subnet_id="subnet-1", portal=portal)
+    data = up.build_inventory(profile="harvester", count=2, name="demo", subnet_id="subnet-1", portal=portal,
+                              test_mode=True)
     data["hosts"] = [{"id": "s1", "ssh": "198.51.100.1"}, {"id": "s2", "ssh": "198.51.100.2"}]
     path = tmp_path / "workshop.yaml"
     path.write_text(yaml.safe_dump(data))
@@ -91,12 +92,15 @@ def steps(monkeypatch):
         for name in names:
             monkeypatch.setattr(module, name, lambda _n=name, **kw: seen.append(_n))
     monkeypatch.setattr(up, "wait_for_labs", lambda *a, **k: seen.append("wait") or ("ok", []))
+    # The player's Route 53 zone exists (fleet up checks it before provisioning).
+    monkeypatch.setattr("rodeo.fleet.dns.route53_client", lambda: object())
+    monkeypatch.setattr("rodeo.fleet.dns.find_zone", lambda client, domain: "Z123")
     return seen
 
 
 def test_up_runs_the_instructor_flow_in_order(tmp_path, steps):
     path = _inventory_file(tmp_path)
-    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path)])
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--test-mode"])
     assert r.exit_code == 0, r.output
     # Every workshop fleet runs the student UI: harvester has a player.yaml
     # without a track, so no --track-ref and, without a domain, no DNS or cert.
@@ -108,7 +112,7 @@ def test_up_runs_the_instructor_flow_in_order(tmp_path, steps):
 
 def test_up_without_portal_prints_the_access_sheet(tmp_path, steps):
     path = _inventory_file(tmp_path, portal=False)
-    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path)])
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--test-mode"])
     assert r.exit_code == 0, r.output
     assert steps == ["fleet_provision_cmd", "fleet_deploy_cmd", "wait", "fleet_player_setup_cmd",
                      "fleet_open_access_cmd", "fleet_access_cmd"]
@@ -130,7 +134,7 @@ def test_up_writes_the_inventory_from_flags(tmp_path, steps, monkeypatch):
 def test_up_stops_and_says_how_to_resume_when_a_lab_fails(tmp_path, steps, monkeypatch):
     monkeypatch.setattr(up, "wait_for_labs", lambda *a, **k: ("failed", ["s2"]))
     path = _inventory_file(tmp_path)
-    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path)])
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--test-mode"])
     assert r.exit_code == 1
     assert "s2: failed" in r.output and "--failed-only" in r.output
     assert "fleet_open_access_cmd" not in steps and "portal_publish_cmd" not in steps
@@ -199,7 +203,7 @@ def test_up_stages_telco_images_before_the_deploy_and_not_after(tmp_path, steps)
     data = yaml.safe_load(path.read_text())
     data["lab"]["profile"] = "suse-telco"
     path.write_text(yaml.safe_dump(data))
-    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--track-ref", SHA,
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--track-ref", SHA, "--test-mode",
                                                  "--images-bucket", "my-images"])
     assert r.exit_code == 0, r.output
     assert steps[:3] == ["fleet_provision_cmd", "fleet_lab_images_cmd", "fleet_deploy_cmd"]
@@ -208,7 +212,7 @@ def test_up_stages_telco_images_before_the_deploy_and_not_after(tmp_path, steps)
 
 def test_up_with_portal_player_but_no_domain_skips_dns_and_cert(tmp_path, steps):
     path = _player_file(tmp_path, domain=False)
-    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--track-ref", SHA])
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--track-ref", SHA, "--test-mode"])
     assert r.exit_code == 0, r.output
     assert "fleet_dns_cmd" not in steps and "fleet_cert_cmd" not in steps
     assert "fleet_lab_images_cmd" not in steps  # no bucket given
@@ -318,3 +322,32 @@ def test_one_region_when_asked_for_given_a_subnet_or_for_a_kvm_cluster():
     assert "placement" not in build_inventory(profile="virt-rodeo", count=3, subnet_id="subnet-1")["provider"]
     assert "placement" not in build_inventory(profile="kvm-hosts", count=3, region="eu-west-1",
                                               default_subnet=sub)["provider"]
+
+
+def test_a_profile_without_a_player_gets_no_default_domain(tmp_path, steps, monkeypatch):
+    # No player.yaml: no player: block (it would ask for the UI), so fleet up runs without one.
+    data = up.build_inventory(profile="smlm-workshop", count=2, portal=False, default_subnet=_subnet,
+                              nearest_region=lambda geo: "eu-north-1")
+    assert "player" not in data
+    monkeypatch.setattr("rodeo.providers.aws.AwsHostProvider.default_subnet", lambda self, p, **k: "subnet-d")
+    monkeypatch.setattr("rodeo.fleet.placement.nearest_home_region", lambda geo=None: "eu-west-3")
+    path = tmp_path / "smlm" / "workshop.yaml"
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--profile", "smlm-workshop",
+                                                 "--count", "2", "--no-portal"])
+    assert r.exit_code == 0, r.output
+    assert "player" not in yaml.safe_load(path.read_text())
+    assert not {"fleet_dns_cmd", "fleet_cert_cmd", "fleet_player_setup_cmd"} & set(steps)
+
+
+def test_test_mode_on_an_inventory_with_a_domain_says_what_to_edit(tmp_path, steps, monkeypatch):
+    monkeypatch.setattr("rodeo.fleet.dns.route53_client", lambda: object())
+    monkeypatch.setattr("rodeo.fleet.dns.find_zone", lambda c, d: (_ for _ in ()).throw(
+        up.ConfigError(f"no public Route 53 hosted zone named {d} in this AWS account")))
+    path = _inventory_file(tmp_path)
+    data = yaml.safe_load(path.read_text())
+    data["player"] = {"domain": "rodeocli.com"}
+    path.write_text(yaml.safe_dump(data))
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path)])
+    assert r.exit_code == 1 and steps == [] and f"delete {path}" in r.output.replace("\n", "")
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--test-mode"])
+    assert r.exit_code == 1 and steps == [] and "remove it from the file" in r.output.replace("\n", "")

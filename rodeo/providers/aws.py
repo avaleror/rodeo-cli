@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import calendar
+import dataclasses
 import math
 import os
 import sys
@@ -1094,9 +1095,11 @@ class AwsHostProvider:
 
         Only called when ``provider.security_group_ids`` was unset (rodeo
         owns the SG). SG deletion fails with DependencyViolation while any
-        ENI is still attached, which is normal for a few dozen seconds after
-        ``terminate_instances`` — retried with backoff, but never allowed to
-        fail the destroy call: the SG costs nothing left behind, and a later
+        ENI is still attached. After ``terminate_instances`` that lasts until the
+        instance is fully terminated, one to two minutes on large types such as
+        i7i.4xlarge, so this retries every 10 s for about 5 minutes (counted
+        through ``self._sleep``). It is never allowed to fail the destroy
+        call: the SG costs nothing left behind, and a later
         `rodeo destroy` re-run or the tag-based sweep script will catch it.
         """
         try:
@@ -1107,30 +1110,16 @@ class AwsHostProvider:
             sg_id = self._find_managed_sg(ec2, vpc_id=vpc_id, identity=identity)
             if not sg_id:
                 return None
-            for attempt in range(6):
-                try:
-                    ec2.delete_security_group(GroupId=sg_id)
-                    return DeprovisionResult(
-                        id="security-group", ok=True, provider_id=sg_id, detail="deleted"
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    code, _ = _aws_error_parts(exc)
-                    if code != "DependencyViolation":
-                        return DeprovisionResult(
-                            id="security-group",
-                            ok=True,
-                            provider_id=sg_id,
-                            detail=f"cleanup skipped ({code or 'error'}) — safe to ignore",
-                        )
-                    if attempt < 5:
-                        self._sleep(10)
-            return DeprovisionResult(
-                id="security-group",
-                ok=True,
-                provider_id=sg_id,
-                detail="still attached (instance ENIs detaching) — re-run destroy "
-                "in a minute, or it'll be caught by a tag-based sweep",
+            result = self._delete_sg_retrying(
+                ec2,
+                sg_id,
+                attempts=31,  # 30 waits of 10 s: about 5 minutes
+                still_attached="still attached (instance ENIs still detaching after ~5 min): "
+                "re-run destroy, or it'll be caught by a tag-based sweep",
             )
+            if result.detail.startswith("cleanup skipped"):
+                result = dataclasses.replace(result, detail=result.detail + " — safe to ignore")
+            return result
         except Exception:  # noqa: BLE001 — cleanup must never fail the destroy call
             return None
 
@@ -3048,8 +3037,14 @@ class AwsHostProvider:
             out.append(str(cr["CapacityReservationId"]))
         return out
 
-    def _delete_sg_retrying(self, ec2: Any, sg_id: str, attempts: int = 12) -> DeprovisionResult:
-        detail = "still attached - re-run in a minute"
+    def _delete_sg_retrying(
+        self,
+        ec2: Any,
+        sg_id: str,
+        attempts: int = 12,
+        still_attached: str = "still attached - re-run in a minute",
+    ) -> DeprovisionResult:
+        detail = still_attached
         for attempt in range(attempts):
             try:
                 ec2.delete_security_group(GroupId=sg_id)

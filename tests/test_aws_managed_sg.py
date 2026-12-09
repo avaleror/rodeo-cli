@@ -378,3 +378,20 @@ def test_detect_caller_ip_network_failure_raises_config_error(monkeypatch):
     monkeypatch.setattr(urlreq, "urlopen", boom)
     with pytest.raises(ConfigError, match="could not auto-detect"):
         _detect_caller_ip()
+
+
+def test_sg_cleanup_skipped_on_other_error_is_reported(managed_ssh, monkeypatch):
+    fake = _FakeEC2WithSG()
+    monkeypatch.setattr("rodeo.providers.aws.AwsHostProvider._wait_ssh", lambda *a, **k: None)
+    p = AwsHostProvider(ec2_client=fake, sleep=lambda s: None, caller_ip_fn=lambda: "203.0.113.9")
+    spec = ProvisionSpec(workshop="demo", host_ids=["primary"], ssh_user="ec2-user", wait_ssh=False)
+    p.provision(spec, _provider())
+
+    def _denied(GroupId):
+        err = Exception("UnauthorizedOperation")
+        err.response = {"Error": {"Code": "UnauthorizedOperation"}}
+        raise err
+
+    fake.delete_security_group = _denied
+    sg = next(r for r in p.deprovision(spec, _provider()) if r.id == "security-group")
+    assert sg.ok and sg.detail == "cleanup skipped (UnauthorizedOperation)"

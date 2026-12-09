@@ -114,10 +114,10 @@ def test_open_access_with_the_player_opens_443_only(tmp_path):
     assert open_access_ports(_inv(tmp_path, player=True)) == (443,)
 
 
-def test_open_access_without_the_player_opens_the_ui_ports_never_ssh(tmp_path):
+def test_open_access_without_the_player_opens_nothing(tmp_path):
     from rodeo.fleet.student_access import open_access_ports
-    ports = open_access_ports(_inv(tmp_path, player=False))
-    assert ports == (8443, 30002) and 22 not in ports and 2222 not in ports
+    with pytest.raises(ConfigError, match="player"):
+        open_access_ports(_inv(tmp_path, player=False))
 
 
 def test_a_libvirt_profile_needs_one_root_key_per_host(tmp_path, monkeypatch):

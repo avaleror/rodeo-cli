@@ -4,7 +4,7 @@
     rodeo fleet up -f workshop.yaml                            # an existing inventory
 
 Runs the instructor flow in order: provision, deploy, portal up, wait until every
-lab is complete, open the UI ports, publish the labs on the portal and print what
+lab is complete, open the player port (only with the player), publish the labs on the portal and print what
 the students need. Every fleet is a workshop and runs the student UI (the rodeo
 player), except ``player: false``, kvm-hosts fleets and clouds without it (see
 ``rodeo.fleet.inventory.runs_player``). Once the labs are ready it also gets:
@@ -71,6 +71,12 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
     from ..fleet.inventory import profile_plan_type
 
     kvm_cluster = profile_plan_type(profile) == "kvm-hosts"
+    if portal and not player and not kvm_cluster:
+        # Same rule as fleet.portal.require_player_for_portal, before the file is written.
+        raise ConfigError(
+            "the student portal needs the lab player: it publishes player links only, never "
+            "admin URLs or passwords. Use --no-portal (the instructor then hands out access) "
+            "or drop --no-player")
     if placement not in (None, "auto", "single"):
         raise ConfigError("--placement takes 'auto' or 'single'")
     if placement == "auto" and kvm_cluster:
@@ -97,7 +103,8 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
         "type": "aws",
         "count": count,
         "region": region or default_region(),
-        "student_access": "operator" if kvm_cluster else "open",
+        # Students reach a lab only through the player: without it, operator-only.
+        "student_access": "operator" if kvm_cluster or not player else "open",
         "ttl_hours": ttl_hours,
     }
     if placement == "auto":
@@ -436,7 +443,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                    concurrency=8, output_fmt="text")
         inventory = load_inventory(inventory_path)
 
-    if inventory.student_access == "open":
+    if with_player and inventory.student_access == "open":
         step("Open the lab UIs to students")
         ctx.invoke(fleet_open_access_cmd, inventory_path=inventory_path, close=False,
                    concurrency=8, output_fmt="text")

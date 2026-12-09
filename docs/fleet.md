@@ -241,7 +241,7 @@ rodeo fleet operator down  -f workshop.yaml
 ## One command: `rodeo fleet up`
 
 `rodeo fleet up` runs the whole instructor flow below in order: `provision`,
-`deploy`, `portal up`, wait until every lab is complete, `open-access`,
+`deploy`, `portal up`, wait until every lab is complete, `open-access` (with the player only),
 `portal publish` and `portal info` (or `access` without a portal).
 
 ```bash
@@ -505,7 +505,7 @@ provider:
 rodeo fleet provision -f workshop.yaml     # ports stay operator-only
 rodeo fleet deploy -f workshop.yaml
 rodeo fleet status -f workshop.yaml        # wait until every host is complete
-rodeo fleet open-access -f workshop.yaml   # 8443/30002 open to 0.0.0.0/0
+rodeo fleet open-access -f workshop.yaml   # the player port (443) open to 0.0.0.0/0
 rodeo fleet open-access --close -f workshop.yaml
 ```
 
@@ -513,8 +513,10 @@ rodeo fleet open-access --close -f workshop.yaml
 and Rancher admin passwords are strong (16+ characters with upper, lower and digit).
 The check runs on each host and reports only strong / weak / missing; passwords never
 leave the host. The security group is shared by the whole workshop, so one host that
-is not ready blocks opening for all. Ports follow `lab.components`; SSH (`22`) always
-stays operator-only. Any later `fleet provision` closes the ports again. With
+is not ready blocks opening for all. Students reach a lab only through the player: `open-access`
+opens 443 and nothing else, the Rancher and SUSE Virtualization UI ports (8443/30002) and SSH (`22`)
+always stay operator-only. A fleet without the player is refused and stays reachable from the
+operator's address only; `fleet up` without the player opens nothing to students. Any later `fleet provision` closes the ports again. With
 `provider.security_group_ids` (BYO) rodeo changes nothing and asks you to open the
 ports yourself.
 
@@ -682,7 +684,7 @@ rodeo fleet provision -f workshop.yaml     # labs + a small portal VM (own SG: 4
 rodeo fleet portal up -f workshop.yaml     # portal service + Caddy with a real TLS certificate
 rodeo fleet deploy -f workshop.yaml
 rodeo fleet player-setup -f workshop.yaml  # the student UI (docs/player.md); fleet up does all of this
-rodeo fleet open-access -f workshop.yaml   # once every lab is complete: 443 only with the player
+rodeo fleet open-access -f workshop.yaml   # once every lab is complete: 443 (needs the player)
 rodeo fleet portal publish --watch -f workshop.yaml  # follow the deploy on the instructor page;
                                            # each lab is published the moment it is ready
 rodeo fleet portal info -f workshop.yaml   # URL + workshop code for the slide

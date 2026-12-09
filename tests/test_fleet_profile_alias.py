@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import json
 
+import pytest
 import yaml
 
+from rodeo.config import ConfigError
 from rodeo.fleet import portal as fp
 from rodeo.fleet.access import access_for_host
 from rodeo.fleet.inventory import load_inventory, runs_player, ui_components
@@ -48,7 +50,8 @@ def test_rancher_fleet_without_the_player_opens_rancher_only(tmp_path):
     inv = _inv(tmp_path, "rancher", player=False)
     assert ui_components(inv) == ["rancher"]
     assert student_ports(inv) == {"rancher": inv.rancher_ui_port}
-    assert open_access_ports(inv) == (inv.rancher_ui_port,)
+    with pytest.raises(ConfigError, match="player"):  # students only come in through the player
+        open_access_ports(inv)
     acc = access_for_host(inv, inv.hosts[0])
     assert acc.harvester_url is None and acc.rancher_url
 
@@ -56,7 +59,8 @@ def test_rancher_fleet_without_the_player_opens_rancher_only(tmp_path):
 def test_virt_workshop_without_components_keeps_both_uis(tmp_path):
     inv = _inv(tmp_path, "virt-workshop", player=False)
     assert set(student_ports(inv)) == {"harvester", "rancher"}
-    assert 8443 in open_access_ports(inv) and 30002 in open_access_ports(inv)
+    with pytest.raises(ConfigError, match="player"):  # students only come in through the player
+        open_access_ports(inv)
 
 
 def test_profile_without_player_yaml_and_explicit_components_are_unchanged(tmp_path):

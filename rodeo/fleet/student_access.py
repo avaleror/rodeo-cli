@@ -3,7 +3,7 @@
 ``provider.student_access: open`` never opens anything by itself: provision
 keeps the managed security group operator-only, so the Harvester/Rancher
 first-login screens are never on the internet while a deploy is still
-running. ``rodeo fleet open-access`` opens the UI ports to ``0.0.0.0/0``
+running. ``rodeo fleet open-access`` opens the player port to ``0.0.0.0/0``
 only once every host has finished all phases and its UI passwords pass
 :func:`rodeo.secretgen.is_strong_password`. The security group is shared by
 the whole workshop, so one host that is not ready blocks the lot.
@@ -113,14 +113,20 @@ def student_ports(inventory: FleetInventory) -> dict[str, int]:
 
 
 def open_access_ports(inventory: FleetInventory) -> tuple[int, ...]:
-    """Ports `fleet open-access` opens to the world.
+    """Ports `fleet open-access` opens to the world: the player's, nothing else.
 
-    With the player (every workshop fleet), students come in through 443 only:
-    the UIs are behind its login, so 8443/30002 stay on the operator's address.
-    Without it (player: false, static hosts, a cloud without the player), the
-    UI ports. Students never get SSH: :22 and the old student port stay closed.
+    Students come in through the player (443) only: the Rancher and SUSE
+    Virtualization UIs (8443/30002) stay on the operator's address, and SSH
+    (:22, the old student port) is never opened. A fleet without the player
+    (player: false, static hosts, a cloud without it) opens nothing.
     """
-    return player_ports(inventory) or tuple(sorted(set(student_ports(inventory).values())))
+    ports = player_ports(inventory)
+    if not ports:
+        raise ConfigError(
+            "this fleet does not run the player, the only way students reach a lab: "
+            "nothing is opened, the lab stays reachable from the operator's address only"
+        )
+    return ports
 
 
 def player_ports(inventory: FleetInventory) -> tuple[int, ...]:

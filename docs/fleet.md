@@ -261,6 +261,14 @@ must not exist yet): AWS, with the labs spread over the regions of your geo
 `--subnet-id` is given, `--ttl-hours` (default 6) and the claim portal unless
 `--no-portal`. Every later `rodeo fleet` command uses that same file.
 
+The student UI gets its names and certificate under `--player-domain` (default
+`rodeocli.com`). Before provisioning, `fleet up` checks that the zone is a public
+Route 53 hosted zone in the AWS account and stops if it is not. `--test-mode`
+runs the student UI without a domain (sslip.io names, a certificate browsers do
+not trust): for testing only, never for students. An inventory whose player has
+no `player.domain` is refused unless `--test-mode` is given. kvm-hosts fleets and
+`--no-player` fleets have no student UI and need neither.
+
 It waits up to `--wait-minutes` (default 90) and stops at the first failed lab
 with the `diagnose` / `retry --failed-only` commands to run. Running
 `rodeo fleet up -f workshop.yaml` again resumes: hosts are reused and finished

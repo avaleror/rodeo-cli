@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.44.0](https://github.com/avaleror/rodeo-cli/compare/v0.43.1...v0.44.0) (2026-12-09)
+
+
+### Features
+
+* **fleet:** fleet up shows every lab's deploy state on the instructor page ([#332](https://github.com/avaleror/rodeo-cli/issues/332)) ([cc775da](https://github.com/avaleror/rodeo-cli/commit/cc775da21d8f4cc8fc7d12ecb77d3ef7e523473c))
+
+
+### Bug Fixes
+
+* **fleet:** students reach a lab only through the player, on rodeocli.com by default ([#365](https://github.com/avaleror/rodeo-cli/issues/365)) ([1a867ec](https://github.com/avaleror/rodeo-cli/commit/1a867ec8e0e412ad3d11116241442b1cc680022a))
+
+
+### Upgrade notes
+
+* The student portal publishes only each lab's player link, never admin URLs or passwords. A fleet with a portal and no player (`--no-player`, `player: false`, GCP, static hosts) is refused: use `--no-portal` and hand out access yourself.
+* `fleet up` on AWS uses `player.domain: rodeocli.com` when `--player-domain` is not given, and checks the Route 53 zone before provisioning. sslip.io test mode needs `--test-mode`.
+* `fleet open-access` opens only the player port (443). A fleet without the player stays reachable from the operator's address only.
+
+### Refactoring
+
+* **fleet:** one portal flag in the fleet up wait loop ([3f3794b](https://github.com/avaleror/rodeo-cli/commit/3f3794bd95ab60b4de1d3ac2ff16bdc2231cf6f2))
+
 ## [0.43.1](https://github.com/avaleror/rodeo-cli/compare/v0.43.0...v0.43.1) (2026-12-09)
 
 

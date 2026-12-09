@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 import queue
 import re
@@ -20,8 +19,6 @@ from .libvirt import LibvirtDriver
 from .runner import DeployEvent, LogLine, ProgressUpdate
 from ..paths import harvester_kubeconfig_path, rodeo_logs_dir
 from ..ssh import ssh_opts
-
-logger = logging.getLogger(__name__)
 
 
 def _kubeconfig_path() -> Path:
@@ -71,7 +68,7 @@ class ClusterPhase:
         vms_cfg = cfg.get("vms", {})
         # Topology comes from the definition (via inventory), not hardcoded names:
         # start_order, which nodes are Harvester, how many must be Ready, and the
-        # etcd join gap. Falls back to deriving from cfg["vms"] if inventory fails.
+        # etcd join gap. Defaults from cfg["vms"] fill keys the inventory omits.
         self._load_topology()
         # Derive harvester SSH user from config (all harvester nodes share it).
         # Used for kubeconfig fetch over VIP. Defaults to "rancher" for Harvester OS.
@@ -86,7 +83,8 @@ class ClusterPhase:
         """Resolve start order, Harvester node set, Ready count, and etcd gap.
 
         Prefers the rendered inventory (definition.yaml) so 2-node, 3-node, or any
-        topology works without hardcoded names. Falls back to cfg["vms"] ordering.
+        topology works without hardcoded names. cfg["vms"] ordering fills keys the
+        inventory leaves empty; a failing inventory raises ConfigError.
         """
         self.start_order = list(self.vm_names)
         self.harvester_nodes = [n for n in self.vm_names if n != "rancher"]
@@ -106,11 +104,12 @@ class ClusterPhase:
         except (ConfigError, FileNotFoundError, ValueError):
             raise
         except Exception as exc:
-            logger.warning(
-                "Failed to load inventory for cluster phase (%s: %s); using cfg fallback",
-                type(exc).__name__,
-                exc,
-            )
+            # A broken definition must stop the deploy, not fall back to cfg
+            # ordering and a guessed Ready count (gap G8).
+            raise ConfigError(
+                f"plan '{self.cfg.get('name', '?')}': cannot build the inventory "
+                f"for the cluster phase ({type(exc).__name__}: {exc})"
+            ) from exc
 
     def _sleep(self, seconds: float) -> bool:
         """Sleep, but wake early on cancellation. Returns True if cancelled."""

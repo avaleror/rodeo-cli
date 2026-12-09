@@ -337,3 +337,17 @@ def test_a_profile_without_a_player_gets_no_default_domain(tmp_path, steps, monk
     assert r.exit_code == 0, r.output
     assert "player" not in yaml.safe_load(path.read_text())
     assert not {"fleet_dns_cmd", "fleet_cert_cmd", "fleet_player_setup_cmd"} & set(steps)
+
+
+def test_test_mode_on_an_inventory_with_a_domain_says_what_to_edit(tmp_path, steps, monkeypatch):
+    monkeypatch.setattr("rodeo.fleet.dns.route53_client", lambda: object())
+    monkeypatch.setattr("rodeo.fleet.dns.find_zone", lambda c, d: (_ for _ in ()).throw(
+        up.ConfigError(f"no public Route 53 hosted zone named {d} in this AWS account")))
+    path = _inventory_file(tmp_path)
+    data = yaml.safe_load(path.read_text())
+    data["player"] = {"domain": "rodeocli.com"}
+    path.write_text(yaml.safe_dump(data))
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path)])
+    assert r.exit_code == 1 and steps == [] and f"delete {path}" in r.output.replace("\n", "")
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--test-mode"])
+    assert r.exit_code == 1 and steps == [] and "remove it from the file" in r.output.replace("\n", "")

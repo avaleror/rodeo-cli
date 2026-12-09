@@ -374,12 +374,17 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
         else:
             from ..fleet import dns
 
+            domain = inventory.player.domain
+            if test_mode:
+                console.print(f"[red]✗  --test-mode, but {inventory_path} sets player.domain {domain}: "
+                              "remove it from the file to run in test mode[/red]")
+                raise SystemExit(1)
             try:
-                dns.find_zone(dns.route53_client(), inventory.player.domain)
+                dns.find_zone(dns.route53_client(), domain)
             except ConfigError as exc:
                 console.print(f"[red]✗  {escape(str(exc))}[/red]")
-                console.print("  Use a zone that is in this account (--player-domain <zone> for a new "
-                              "workshop, player.domain in workshop.yaml), or --test-mode for sslip.io.")
+                console.print(f"  Set player.domain in {inventory_path} to a zone in this account, or "
+                              f"delete {inventory_path} and rerun with --player-domain <zone> or --test-mode.")
                 raise SystemExit(1)
     elif inventory.provider and not inventory.player_disabled:
         console.print("[dim]  No student UI on this fleet (kvm-hosts, or a cloud without it yet).[/dim]")

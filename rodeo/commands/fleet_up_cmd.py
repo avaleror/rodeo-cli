@@ -165,11 +165,16 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
     as soon as one fails, or ``("timeout", ids still building)``."""
     from ..fleet.deploy import apply_status_to_job
     from ..fleet.job import job_path_for, load_job, save_job
+    from ..fleet import portal
     from ..fleet.portal import host_progress
     from ..fleet.status import fleet_status
 
     job_file = job_path_for(inventory_path)
     deadline = clock() + minutes * 60
+    # The instructor page lists the labs still building (never ready: publishing
+    # stays at the end of fleet up) and shows their progress on every poll.
+    with_portal = bool(inventory.portal and inventory.portal.enabled)
+    listed = False
     while True:
         statuses = fleet_status(inventory, inventory.hosts, concurrency=8)
         job = None
@@ -182,6 +187,14 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
                     for h in inventory.hosts}
         failed = [hid for hid, p in progress.items() if p["state"] == "failed"]
         building = [hid for hid, p in progress.items() if p["state"] != "ok"]
+        if with_portal:
+            # Labs already ok may be published: re-importing them would unpublish them.
+            records = [] if listed else portal.building_records(inventory, building)
+            try:
+                portal.push_progress(inventory, progress, records)
+                listed = True
+            except ConfigError as exc:
+                echo(f"  warning: portal progress update failed: {exc}")
         echo("  {}  ready {}/{}  {}".format(
             time.strftime("%H:%M"), len(progress) - len(building), len(progress),
             ", ".join("{} {} {}/{}".format(hid, progress[hid]["current"] or "?",

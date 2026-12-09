@@ -63,6 +63,7 @@ def test_wait_for_labs_polls_until_every_lab_is_complete(tmp_path, monkeypatch):
     path = _inventory_file(tmp_path)
     rounds = iter([[_ok("s1"), _ok("s2", done=False)], [_ok("s1"), _ok("s2")]])
     monkeypatch.setattr("rodeo.fleet.status.fleet_status", lambda *a, **k: next(rounds))
+    monkeypatch.setattr("rodeo.fleet.portal.portal_admin", lambda *a, **k: {})
     slept, lines = [], []
     outcome = up.wait_for_labs(load_inventory(path), path, minutes=5, echo=lines.append, sleep=slept.append)
     assert outcome == ("ok", []) and slept == [up.POLL_SECONDS]
@@ -72,6 +73,7 @@ def test_wait_for_labs_polls_until_every_lab_is_complete(tmp_path, monkeypatch):
 def test_wait_for_labs_gives_up_after_the_deadline(tmp_path, monkeypatch):
     path = _inventory_file(tmp_path)
     monkeypatch.setattr("rodeo.fleet.status.fleet_status", lambda *a, **k: [_ok("s1"), _ok("s2", done=False)])
+    monkeypatch.setattr("rodeo.fleet.portal.portal_admin", lambda *a, **k: {})
     ticks = iter([0, 0, 400])
     outcome = up.wait_for_labs(load_inventory(path), path, minutes=5, echo=lambda _: None,
                                sleep=lambda _: None, clock=lambda: next(ticks))

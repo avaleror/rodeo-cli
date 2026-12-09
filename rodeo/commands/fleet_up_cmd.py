@@ -173,7 +173,8 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
     deadline = clock() + minutes * 60
     # The instructor page lists the labs still building (never ready: publishing
     # stays at the end of fleet up) and shows their progress on every poll.
-    to_list = bool(inventory.portal and inventory.portal.enabled)
+    with_portal = bool(inventory.portal and inventory.portal.enabled)
+    listed = False
     while True:
         statuses = fleet_status(inventory, inventory.hosts, concurrency=8)
         job = None
@@ -186,12 +187,12 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
                     for h in inventory.hosts}
         failed = [hid for hid, p in progress.items() if p["state"] == "failed"]
         building = [hid for hid, p in progress.items() if p["state"] != "ok"]
-        if inventory.portal and inventory.portal.enabled:
+        if with_portal:
             # Labs already ok may be published: re-importing them would unpublish them.
-            records = portal.building_records(inventory, building) if to_list else []
+            records = [] if listed else portal.building_records(inventory, building)
             try:
                 portal.push_progress(inventory, progress, records)
-                to_list = False
+                listed = True
             except ConfigError as exc:
                 echo(f"  warning: portal progress update failed: {exc}")
         echo("  {}  ready {}/{}  {}".format(

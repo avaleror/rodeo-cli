@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.44.0](https://github.com/avaleror/rodeo-cli/compare/v0.43.1...v0.44.0) (2026-12-09)
+
+
+### Features
+
+* **fleet:** fleet up shows every lab's deploy state on the instructor page ([#332](https://github.com/avaleror/rodeo-cli/issues/332)) ([cc775da](https://github.com/avaleror/rodeo-cli/commit/cc775da21d8f4cc8fc7d12ecb77d3ef7e523473c))
+* **fleet:** fleet up shows every lab's deploy state on the instructor page ([#332](https://github.com/avaleror/rodeo-cli/issues/332)) ([4896ada](https://github.com/avaleror/rodeo-cli/commit/4896adab6e747337db166f4ffd54a4c2fd25df17))
+
+
+### Bug Fixes
+
+* **fleet:** students reach a lab only through the player, on rodeocli.com by default ([#365](https://github.com/avaleror/rodeo-cli/issues/365)) ([1a867ec](https://github.com/avaleror/rodeo-cli/commit/1a867ec8e0e412ad3d11116241442b1cc680022a))
+
+
+### Refactoring
+
+* **fleet:** one portal flag in the fleet up wait loop ([3f3794b](https://github.com/avaleror/rodeo-cli/commit/3f3794bd95ab60b4de1d3ac2ff16bdc2231cf6f2))
+
 ## [0.43.1](https://github.com/avaleror/rodeo-cli/compare/v0.43.0...v0.43.1) (2026-12-09)
 
 

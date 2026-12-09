@@ -904,7 +904,7 @@ class DeployRunner:
         For the Harvester/SUSE Virtualization rodeo, vm_nodes (full with MACs, UUIDs,
         per-node interfaces/cables) now come from the centralized definition file
         (rodeo/data/platforms/suse-virt/definition.yaml) via the inventory renderer.
-        host_prep (sysctls, selinux, ovmf, network rules) also from definition (Phase 1 EIB plan).
+        From the definition's host_prep only selinux_mode is passed; no role reads the rest.
         Explicit values in the definition are used (matching previous defaults exactly).
         Generation happens for omitted fields. File deleted on exit via atexit.
         """
@@ -1012,12 +1012,6 @@ class DeployRunner:
             "image_dir":             storage.get("image_dir", "/var/lib/libvirt/images"),
             "libvirt_pool_name":     storage.get("libvirt_pool_name", "default"),
             "libvirt_pool_path":     storage.get("libvirt_pool_path", storage.get("image_dir", "/var/lib/libvirt/images")),
-            # New: support for specifying the disk device on multi-disk hosts.
-            # Comes from the definition file's storage section. Roles can use it
-            # to prepare the right disk for the lab (format, mount to mount_point, etc.).
-            "libvirt_storage_device": storage.get("device", ""),
-            "libvirt_storage_fs_type": storage.get("fs_type", "xfs"),
-            "libvirt_storage_mount_point": storage.get("mount_point", storage.get("image_dir", "/var/lib/libvirt/images")),
             # aws / NVMe instance-store: kvm_host formats+mounts into image_dir.
             "host_storage_backend":  storage.get("backend", ""),
             # True for profiles using Traefik ingress + Let's Encrypt (suse-edge).
@@ -1059,18 +1053,12 @@ class DeployRunner:
             vm_nodes = inv.get("vm_nodes")
             if vm_nodes:
                 vars_data["vm_nodes"] = vm_nodes
-            # host_prep comes from definition via inventory for the Harvester recipe (EIB plan Phase 1).
-            # Emitted whole + a few flat keys so kvm_host tasks (sysctls, selinux, libvirt ovmf) and
-            # future storage prep can consume without requiring large role refactors yet.
-            # Values match the expectations declared in definition.yaml host_prep.
+            # Only selinux_mode from the definition's host_prep feeds a role
+            # (kvm_host/tasks/selinux.yml); the rest of host_prep stays in the
+            # inventory and is not passed to Ansible.
             host_prep = inv.get("host_prep", {})
             if host_prep:
-                vars_data["host_prep"] = host_prep
-                vars_data["host_prep_sysctls"] = host_prep.get("sysctls", [])
                 vars_data["selinux_mode"] = host_prep.get("selinux_mode", "")
-                lp = host_prep.get("libvirt", {})
-                vars_data["libvirt_ovmf_code"] = lp.get("ovmf_code", "")
-                vars_data["libvirt_ovmf_vars_template"] = lp.get("ovmf_vars_template", "")
         except ConfigError:
             raise
         except Exception as exc:

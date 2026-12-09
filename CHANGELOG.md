@@ -1,5 +1,72 @@
 # Changelog
 
+## [0.43.0](https://github.com/avaleror/rodeo-cli/compare/v0.42.1...v0.43.0) (2026-12-09)
+
+
+### Features
+
+* builder simplify option ([2ce85cd](https://github.com/avaleror/rodeo-cli/commit/2ce85cd49f343b04d01a593a02cb8483d23f1aa2))
+* **builder:** a step-by-step mode that asks a handful of questions ([bc270f0](https://github.com/avaleror/rodeo-cli/commit/bc270f098dfaebae02ad36812ad5b26af37c6918))
+* **builder:** install the lab player after a deploy succeeds ([c3454ba](https://github.com/avaleror/rodeo-cli/commit/c3454baa1ae4dacf3306d0a59b19989146a6f90b)), closes [#204](https://github.com/avaleror/rodeo-cli/issues/204)
+* **builder:** offer only the deployment targets this host can use, with an Add credentials link ([#203](https://github.com/avaleror/rodeo-cli/issues/203)) ([33c057f](https://github.com/avaleror/rodeo-cli/commit/33c057fc00c1be2423a65f26100e7eb27c71c74a))
+* **builder:** start a whole workshop of labs from the deploy dialog ([8b0c6f6](https://github.com/avaleror/rodeo-cli/commit/8b0c6f65b5544441d46fd6e285e3467979209245))
+* **builder:** the step-by-step mode does its task, and fits a phone ([c8e43a4](https://github.com/avaleror/rodeo-cli/commit/c8e43a4e63225624a624e2fd4c97c243f1c83f5d))
+* **builder:** the step-by-step mode does its task, and fits a phone ([842f984](https://github.com/avaleror/rodeo-cli/commit/842f9848d60e554838ae87a6b307675bbcbba049))
+* **builder:** the steps import the repository they asked for ([56601ed](https://github.com/avaleror/rodeo-cli/commit/56601edd454a1f0912a5268bb30662f3fefa372b))
+* **fleet:** a lab can come from git while its profile sizes the hosts ([b4578f5](https://github.com/avaleror/rodeo-cli/commit/b4578f5038b247d03ffd3a00ef5200a3954db069))
+* **gcp:** open the lab player's port on the managed firewall ([74cfa64](https://github.com/avaleror/rodeo-cli/commit/74cfa64cb8421e43e635a31a78541ceb9c47f56b)), closes [#204](https://github.com/avaleror/rodeo-cli/issues/204)
+* **lever:** contract v0.2, stack loader and ownership mark (lever phase 1, PR 1) ([5bd326d](https://github.com/avaleror/rodeo-cli/commit/5bd326d1f0a6320331289823cc8dd81d600ab69d))
+* **lever:** contract v0.2, stack loader and ownership mark (lever phase 1, PR 1) ([e69725a](https://github.com/avaleror/rodeo-cli/commit/e69725abe4919b61a1af7e18c24384ef4439ffb3))
+* **lever:** identity and byte-stable XML renderer (lever phase 1, PR 2) ([4cfdb62](https://github.com/avaleror/rodeo-cli/commit/4cfdb62b4deea91839a0c3f7f583342197a3148d))
+* **lever:** identity and byte-stable XML renderer (lever phase 1, PR 2) ([ac22ccb](https://github.com/avaleror/rodeo-cli/commit/ac22ccb569a11fb1d8e2f834df704fada276ea67))
+* **lever:** identity and byte-stable XML renderer (lever phase 1, PR 2) ([791f0e0](https://github.com/avaleror/rodeo-cli/commit/791f0e0b3507bb474d73f3ed51516bf573c1ef3f))
+* **lever:** identity and byte-stable XML renderer (lever phase 1, PR 2) ([4e2685f](https://github.com/avaleror/rodeo-cli/commit/4e2685f704599c788bd634f5df92f2c5c1519055))
+* **lever:** read-only plan against libvirt (lever phase 1, PR 3) ([d228246](https://github.com/avaleror/rodeo-cli/commit/d228246262e27a053a79103631c0b6a01363bed3))
+* **lever:** read-only plan against libvirt (lever phase 1, PR 3) ([ddb2e15](https://github.com/avaleror/rodeo-cli/commit/ddb2e151cb7ee938bc988bf0b6b33c3cb3a5f343))
+* player - local chapters ([91fba64](https://github.com/avaleror/rodeo-cli/commit/91fba64d74df355f2e0776c65b4f1c9318bcf289))
+* **player:** lay a lab's own chapters out as a track ([81f97b1](https://github.com/avaleror/rodeo-cli/commit/81f97b1b35610ae712e7d1162d29b28c20336bf0)), closes [#204](https://github.com/avaleror/rodeo-cli/issues/204)
+* **player:** play a lab's own chapters, and let every deploy install the player ([6d3915a](https://github.com/avaleror/rodeo-cli/commit/6d3915a404bafb02a5d7faa0e0a1af1f67535080)), closes [#204](https://github.com/avaleror/rodeo-cli/issues/204)
+* **player:** read the player config from the lab when it has no player.yaml ([3b4cb62](https://github.com/avaleror/rodeo-cli/commit/3b4cb62399b8ea5274298666dddc2fae6f92898d)), closes [#204](https://github.com/avaleror/rodeo-cli/issues/204)
+* **remote:** install the lab player on the KVM host it deploys to ([5fb60ac](https://github.com/avaleror/rodeo-cli/commit/5fb60acab537281e64a2d8781bf708f9984b1ddf)), closes [#204](https://github.com/avaleror/rodeo-cli/issues/204)
+* **up:** install the lab player at the end of a local deploy ([cae6433](https://github.com/avaleror/rodeo-cli/commit/cae643353bfc297390eb88c3a3afe7a62bcfeb5e)), closes [#204](https://github.com/avaleror/rodeo-cli/issues/204)
+
+
+### Bug Fixes
+
+* **aws:** a NotFound batch no longer marks running instances terminated ([39c9e6b](https://github.com/avaleror/rodeo-cli/commit/39c9e6b15267e35ff3dba038fbc10d05057fda17))
+* **aws:** a NotFound batch no longer marks running instances terminated ([f5a814d](https://github.com/avaleror/rodeo-cli/commit/f5a814def700b910f75c934bf4c69d57911eb7d8))
+* CI failures from lazy CLI group and prune fake ([a22e7c0](https://github.com/avaleror/rodeo-cli/commit/a22e7c04fff69b72b583feb9fa1ddca25f294ed5))
+* **cli:** escape exception text in the remaining error and warning lines ([07942df](https://github.com/avaleror/rodeo-cli/commit/07942dffaed239ff022227a849960803587dd9d4))
+* **cli:** print error text verbatim instead of as Rich markup ([ac3ef30](https://github.com/avaleror/rodeo-cli/commit/ac3ef30923b13115415f790572dfd1f3a699f895))
+* **cli:** print error text verbatim instead of as Rich markup ([c328cad](https://github.com/avaleror/rodeo-cli/commit/c328cad34729d5c211ff263c970478aa5b55741e))
+* **cost:** charge SUSE Linux instances for every started hour ([62cc8b5](https://github.com/avaleror/rodeo-cli/commit/62cc8b5344bf5d5fba3350591273872be64e3a29))
+* **cost:** charge SUSE Linux instances for every started hour ([e2e88c0](https://github.com/avaleror/rodeo-cli/commit/e2e88c0cc239450e3987c1ad08cec0a4bdc5944a))
+* **cost:** count SUSE hours that start in the window, at least one per launch ([1bc8af1](https://github.com/avaleror/rodeo-cli/commit/1bc8af14099d5de816d13dc57060980473dd98c0))
+* drop unused imports in audit phase1 tests ([e1b7bbf](https://github.com/avaleror/rodeo-cli/commit/e1b7bbfcf1bf66dc53460e886f69a371a3df62a6))
+* **kvm-host:** labs come back after a host reboot outside Instruqt (G9) ([fc6b71f](https://github.com/avaleror/rodeo-cli/commit/fc6b71f4e9253a62837de55e98260930282744c9))
+* **kvm-host:** labs come back after a host reboot outside Instruqt (G9) ([ff69a30](https://github.com/avaleror/rodeo-cli/commit/ff69a30aae7d8bfcf39bf3b59e68797e2d255049))
+* **lever:** read network config on drivers without the inactive flag ([8c31308](https://github.com/avaleror/rodeo-cli/commit/8c31308872788147ab23d217b03b23c1bae4f927))
+* **lever:** refuse duplicate NIC boot orders and path-like domain overrides ([adc36ac](https://github.com/avaleror/rodeo-cli/commit/adc36ac91d69bb55e17d8b8b474acf26b3213e53))
+* phase-1 audit honesty and lever contract freeze ([19d3ffc](https://github.com/avaleror/rodeo-cli/commit/19d3ffc983a9a0a934c9aa83f964af3d95133384))
+* phase-1 audit honesty and lever contract freeze ([50923d7](https://github.com/avaleror/rodeo-cli/commit/50923d7c7e16e7ae5a2c8bd404b949ac8fe2068f))
+* **player:** keep "(TLS optional)" a numbered task; "Porque" alone is not "why" ([b6ab901](https://github.com/avaleror/rodeo-cli/commit/b6ab9018fd6f58a4221c2ca04cabbe906e0435ce))
+* **player:** recognise translated chapter, task and wrap-up headings ([a8adbbe](https://github.com/avaleror/rodeo-cli/commit/a8adbbe54546f6b091776073254e2457146a5493))
+* **player:** recognise translated chapter, task and wrap-up headings ([a6011cb](https://github.com/avaleror/rodeo-cli/commit/a6011cb11626174440e695be6fb00f7cea4e1f0b))
+* **player:** say "1 chapter" in the lobby ([b87c073](https://github.com/avaleror/rodeo-cli/commit/b87c073313c575a379e44df90de5e005c1d90930))
+* **player:** say "1 chapter" in the lobby ([6c5381f](https://github.com/avaleror/rodeo-cli/commit/6c5381f36107f03bc1eefde55d25e9aa98936d97))
+* **runner:** a broken definition fails the deploy instead of a silent fallback (G8) ([88fa2db](https://github.com/avaleror/rodeo-cli/commit/88fa2db9976651f2ccbd4f08b80bdfe24b902375))
+* **runner:** a broken definition fails the deploy instead of a silent fallback (G8) ([3cc09ea](https://github.com/avaleror/rodeo-cli/commit/3cc09ea7acdaef89852a1840bd7424c3cb68cd42))
+* **runner:** a broken definition fails the deploy instead of a silent fallback (G8) ([e79f3b8](https://github.com/avaleror/rodeo-cli/commit/e79f3b8c00bf727c3658906321edbabebd5064f1))
+* **up:** keep a trusted lab trusted when rodeo up --profile reseeds it ([af5b2b1](https://github.com/avaleror/rodeo-cli/commit/af5b2b1d90e2bb303289e273b87940585deb5ab1))
+* **up:** keep a trusted lab trusted when rodeo up --profile reseeds it ([cc405a9](https://github.com/avaleror/rodeo-cli/commit/cc405a9999663f8f7e59a47c8ed74f9ca823e90f))
+* **up:** keep trust only for the profile the lab came from; leave its plan alone ([98d8ae9](https://github.com/avaleror/rodeo-cli/commit/98d8ae912adfbd2f6573d7d0e956923431c51251))
+
+
+### Documentation
+
+* **design:** operations, stage 1a of the agentic design ([84b6932](https://github.com/avaleror/rodeo-cli/commit/84b69321f56cea4bd9f618c7355c59cd88d57a0c))
+* **design:** operations, stage 1a of the agentic design ([6f9fa5d](https://github.com/avaleror/rodeo-cli/commit/6f9fa5dc61252f197d91def2bb3592c7cbdb29ed))
+
 ## [0.42.1](https://github.com/avaleror/rodeo-cli/compare/v0.42.0...v0.42.1) (2026-12-03)
 
 

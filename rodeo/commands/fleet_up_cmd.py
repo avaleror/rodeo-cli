@@ -334,6 +334,14 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
     with_player = uses_player(inventory)
     # Before provisioning, not after an hour of deploy: the profile must say
     # what the student UI shows, and a track must be pinned.
+    if with_portal:
+        from ..fleet.portal import require_player_for_portal
+
+        try:
+            require_player_for_portal(inventory)
+        except ConfigError as exc:
+            console.print(f"[red]✗  {escape(str(exc))}[/red]")
+            raise SystemExit(1)
     if with_player:
         from ..fleet.player import require_safe_student_access, require_track_ref
 

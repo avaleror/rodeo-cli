@@ -176,8 +176,8 @@ def test_portal_host_id_is_reserved(tmp_path):
 SECRET = "Sup3rSecretPassw0rdXY"  # gitleaks:allow (fake fixture for the leak tests)
 
 
-def _publish_env(tmp_path, monkeypatch, *, ready: bool, secrets_ok=True, player=False):
-    # player=False: a fleet without the student UI publishes URLs and passwords.
+def _publish_env(tmp_path, monkeypatch, *, ready: bool, player: bool = True):
+    # player=False: a fleet the portal refuses (it never publishes admin passwords).
     p = _write(tmp_path, {"enabled": True}, player=None if player else False)
     data = yaml.safe_load(p.read_text())
     data["hosts"] = [{"id": "student-01", "ssh": "10.0.0.1", "public_ip": "10.0.0.1"}]
@@ -196,9 +196,8 @@ def _publish_env(tmp_path, monkeypatch, *, ready: bool, secrets_ok=True, player=
         if host.id == "portal":
             pushed["argv"], pushed["stdin"] = argv, stdin
             return RemoteResult(host.id, 0, '{"imported": 1}\n', "")
-        if argv[:2] == ["python3", "-c"]:
-            out = json.dumps({"harvester_admin_password": SECRET, "rancher_admin_password": SECRET})
-            return RemoteResult(host.id, 0 if secrets_ok else 1, out if secrets_ok else SECRET, "boom")
+        if argv[:2] == ["python3", "-c"]:  # the old secrets read: must never run again
+            raise AssertionError("publish read the lab's admin passwords")
         if argv[:2] == ["bash", "-c"]:  # the player link probe
             return RemoteResult(host.id, 0, "https://lab1.example.org/enter?t=" + "T" * 32 + "\n", "")
         raise AssertionError(argv)
@@ -208,15 +207,13 @@ def _publish_env(tmp_path, monkeypatch, *, ready: bool, secrets_ok=True, player=
     return inv, pushed
 
 
-def test_publish_ready_lab_carries_urls_and_passwords_via_stdin(tmp_path, monkeypatch):
+def test_publish_ready_lab_carries_only_the_player_link(tmp_path, monkeypatch):
     inv, pushed = _publish_env(tmp_path, monkeypatch, ready=True)
     rows = fp.portal_publish(inv)
     assert rows[0].ready and rows[0].reason is None
-    assert SECRET not in " ".join(pushed["argv"]), "secrets must never travel on argv"
     lab = json.loads(pushed["stdin"])[0]
-    urls = {c["url"] for c in lab["data"]["components"]}
-    assert urls == {"https://10.0.0.1:8443", "https://10.0.0.1:30002"}
-    assert "ssh" not in lab["data"]
+    assert lab["data"] == {"player_url": "https://lab1.example.org/enter?t=" + "T" * 32}
+    assert SECRET not in pushed["stdin"] and "components" not in pushed["stdin"]
 
 
 def test_publish_not_ready_lab_is_building_without_credentials(tmp_path, monkeypatch):
@@ -224,23 +221,6 @@ def test_publish_not_ready_lab_is_building_without_credentials(tmp_path, monkeyp
     rows = fp.portal_publish(inv)
     assert not rows[0].ready and "deploy not finished" in rows[0].reason
     assert json.loads(pushed["stdin"]) == [{"id": "student-01", "ready": False, "data": {}, "ord": 0}]
-
-
-def test_publish_error_never_leaks_secrets(tmp_path, monkeypatch):
-    """R8: a failing secrets read must not surface its stdout anywhere."""
-    inv, pushed = _publish_env(tmp_path, monkeypatch, ready=True, secrets_ok=False)
-    rows = fp.portal_publish(inv)
-    assert not rows[0].ready and SECRET not in (rows[0].reason or "")
-    assert SECRET not in pushed["stdin"]
-
-
-def test_publish_with_the_player_gives_only_the_link(tmp_path, monkeypatch):
-    inv, pushed = _publish_env(tmp_path, monkeypatch, ready=True, player=True)
-    rows = fp.portal_publish(inv)
-    lab = json.loads(pushed["stdin"])[0]
-    assert rows[0].ready
-    assert lab["data"] == {"player_url": "https://lab1.example.org/enter?t=" + "T" * 32}
-    assert SECRET not in pushed["stdin"], "with the player, no UI password reaches the portal"
 
 
 def test_student_setup_script_proves_the_user_is_unprivileged():
@@ -361,8 +341,7 @@ def test_secrets_path_follows_sudo_user_like_invoking_home(tmp_path, monkeypatch
     assert ns["_secrets_path"]() == f"{tmp_path}/.rodeo/secrets.yaml"
 
 
-@pytest.mark.parametrize("which", ["check", "read"])
-def test_remote_secret_scripts_still_run(tmp_path, which):
+def test_remote_password_check_still_runs(tmp_path):
     import subprocess
     import sys
 
@@ -370,12 +349,10 @@ def test_remote_secret_scripts_still_run(tmp_path, which):
 
     (tmp_path / ".rodeo").mkdir()
     (tmp_path / ".rodeo" / "secrets.yaml").write_text('harvester_admin_password: "Str0ngEnoughPassw0rdX"\n')  # gitleaks:allow (fake)
-    script = PASSWORD_CHECK_SCRIPT if which == "check" else fp.READ_SECRETS_SCRIPT
-    out = subprocess.run([sys.executable, "-c", script, "harvester_admin_password"],
+    out = subprocess.run([sys.executable, "-c", PASSWORD_CHECK_SCRIPT, "harvester_admin_password"],
                          capture_output=True, text=True, check=True,
                          env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}).stdout
-    assert out.strip() == ("harvester_admin_password=strong" if which == "check"
-                           else '{"harvester_admin_password": "Str0ngEnoughPassw0rdX"}')  # gitleaks:allow
+    assert out.strip() == "harvester_admin_password=strong"
 
 
 def test_package_ships_brand_assets_and_font_licences():
@@ -415,7 +392,7 @@ def test_publish_command_prints_its_table(tmp_path, monkeypatch):
 
     from rodeo.commands.fleet_portal_cmd import portal_publish_cmd
 
-    inv, _ = _publish_env(tmp_path, monkeypatch, ready=True, player=True)
+    inv, _ = _publish_env(tmp_path, monkeypatch, ready=True)
     monkeypatch.setattr("rodeo.commands.fleet_portal_cmd.load_inventory", lambda p: inv)
     res = CliRunner().invoke(portal_publish_cmd, ["-f", str(tmp_path / "workshop.yaml")])
     assert res.exit_code == 0, res.output

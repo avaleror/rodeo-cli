@@ -31,7 +31,6 @@ from typing import Any
 from ..config import ConfigError
 from ..providers import get_provider
 from ..shellquote import heredoc
-from .access import access_for_host
 from .fanout import fanout
 from .inventory import (
     PORTAL_HOST_ID,
@@ -45,7 +44,7 @@ from .inventory import (
     require_provider,
 )
 from .ssh_exec import run_remote
-from .student_access import SECRETS_PATH_SNIPPET, _PASSWORD_KEY, _check_host, student_ports
+from .student_access import _PASSWORD_KEY, _check_host, student_ports
 
 PORTAL_PKG_DIR = Path(__file__).resolve().parents[1] / "portal"
 REMOTE_APP_DIR = "/opt/rodeo-portal"
@@ -60,9 +59,6 @@ CADDY_SHA512 = (
     "8220d1f013b6f27510247b2360c9e0ca9f018feebd82515f07635318b34ff977"
     "7ccc8fd0b6e6f2486ce3a33fe389fbb7db12d05baa474f4587509fb4f5ebf1c9"
 )
-
-_LABELS = {"harvester": "SUSE Virtualization (Harvester)", "rancher": "SUSE Rancher Prime"}
-
 
 def require_portal(inventory: FleetInventory) -> PortalConfig:
     portal = inventory.portal
@@ -401,21 +397,6 @@ echo STUDENT_OK
 
 
 # ---------------------------------------------------------------- publish (F5.3)
-# Prints the requested secrets.yaml values as one JSON object on stdout. Its
-# output is parsed and never echoed, logged or put into an error message (R8).
-READ_SECRETS_SCRIPT = SECRETS_PATH_SNIPPET + """
-import json, os, sys
-want = sys.argv[1:]
-vals = {}
-with open(_secrets_path()) as fh:
-    for line in fh:
-        key, sep, val = line.partition(":")
-        if sep and key.strip() in want:
-            vals[key.strip()] = val.strip().strip("\\"'")
-print(json.dumps(vals))
-"""
-
-
 @dataclass(frozen=True)
 class PublishRow:
     id: str
@@ -423,38 +404,29 @@ class PublishRow:
     reason: str | None  # never contains a secret
 
 
+def require_player_for_portal(inventory: FleetInventory) -> None:
+    """The portal hands out player links only, never UI URLs or admin passwords:
+    a fleet with a portal and no player has nothing to publish."""
+    if not runs_player(inventory):
+        raise ConfigError(
+            "the student portal needs the lab player: it publishes player links only, never "
+            "admin URLs or passwords. Use --no-portal (the instructor then hands out access) "
+            "or drop --no-player")
+
+
 def _lab_record(inventory: FleetInventory, host: FleetHost, *, timeout: float) -> tuple[dict[str, Any], PublishRow]:
-    ports = student_ports(inventory)
-    keys = [_PASSWORD_KEY[c] for c in ports]
+    keys = [_PASSWORD_KEY[c] for c in student_ports(inventory)]
     readiness = _check_host(inventory, host, keys, timeout=timeout)
     if not readiness.ready:
         return ({"id": host.id, "ready": False, "data": {}},
                 PublishRow(host.id, False, readiness.reason))
-    res = run_remote(inventory, host, ["python3", "-c", READ_SECRETS_SCRIPT, *keys], timeout=timeout)
-    try:
-        secrets = json.loads(res.stdout) if res.ok else None
-    except json.JSONDecodeError:
-        secrets = None
-    if not isinstance(secrets, dict):
+    player = player_link(inventory, host, timeout=timeout)
+    if not player:
         return ({"id": host.id, "ready": False, "data": {}},
-                PublishRow(host.id, False, f"could not read lab credentials (exit {res.rc})"))
-    access = access_for_host(inventory, host)
-    urls = {"harvester": access.harvester_url, "rancher": access.rancher_url}
-    data: dict[str, Any] = {"components": [
-        {"label": _LABELS[c], "url": urls[c], "user": "admin", "password": secrets.get(_PASSWORD_KEY[c], "")}
-        for c in ports if urls.get(c)
-    ]}
-    if runs_player(inventory):  # every workshop fleet; static hosts, GCP and player: false publish URLs
-        player = player_link(inventory, host, timeout=timeout)
-        if not player:
-            return ({"id": host.id, "ready": False, "data": {}},
-                    PublishRow(host.id, False, "no player on this lab (run `rodeo fleet player-setup`)"))
-        # The player link is the student's way in. The UI URLs and admin
-        # passwords are not published: the UIs sit behind the player's login,
-        # and the player shows the credentials the student needs.
-        data.pop("components", None)
-        data["player_url"] = player
-    return {"id": host.id, "ready": True, "data": data}, PublishRow(host.id, True, None)
+                PublishRow(host.id, False, "no player on this lab (run `rodeo fleet player-setup`)"))
+    # The player link is the student's only way in: the UIs sit behind the
+    # player's login, and the player shows the credentials the student needs.
+    return {"id": host.id, "ready": True, "data": {"player_url": player}}, PublishRow(host.id, True, None)
 
 
 # Only labs where `rodeo player setup` ran have a player; on every other lab
@@ -476,6 +448,7 @@ def portal_publish(inventory: FleetInventory, *, concurrency: int = 8,
                    timeout: float = 120.0) -> list[PublishRow]:
     """Upsert every lab into the portal; not-ready labs are published as building."""
     require_portal(inventory)
+    require_player_for_portal(inventory)
     if not inventory.hosts:
         raise ConfigError("no hosts in the inventory (run `rodeo fleet provision` first)")
 
@@ -586,6 +559,7 @@ def portal_watch(
     from .status import fleet_status
 
     require_portal(inventory)
+    require_player_for_portal(inventory)
     if not inventory.hosts:
         raise ConfigError("no hosts in the inventory (run `rodeo fleet provision` first)")
     order = {h.id: i for i, h in enumerate(inventory.hosts)}

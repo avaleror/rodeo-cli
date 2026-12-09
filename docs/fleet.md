@@ -630,8 +630,9 @@ Students open one HTTPS page and enter the **workshop code** you give them (from
 `portal info`, e.g. `RODEO-XVFD-20260930`; case, spaces and dashes do not matter).
 Only then do they see the lab board and the claim form: name, email and a 6-digit
 PIN of their choice (obvious ones such as 123456 or 111111 are refused). They get
-their own lab: Harvester and Rancher URLs with the admin passwords and, optionally,
-an SSH key for their lab host. You see who has which lab. Design:
+their own lab: an "Open your lab" link to its player and, optionally, an SSH key for
+their lab host. The portal never publishes the Harvester or Rancher URLs or admin
+passwords, so it needs the player: `fleet up --no-player` without `--no-portal` is refused. You see who has which lab. Design:
 [claim-portal.md](claim-portal.md).
 
 Getting back to a lab:
@@ -678,7 +679,7 @@ rodeo fleet portal publish --watch -f workshop.yaml  # follow the deploy on the 
                                            # each lab is published the moment it is ready
 rodeo fleet portal info -f workshop.yaml   # URL + workshop code for the slide
 rodeo fleet portal status -f workshop.yaml # who has which lab
-rodeo fleet portal admin-link -f workshop.yaml  # instructor page (all lab credentials; do not project)
+rodeo fleet portal admin-link -f workshop.yaml  # instructor page (claims and emails; do not project)
 rodeo fleet deprovision --yes -f workshop.yaml  # labs + portal (--keep-portal to keep it)
 ```
 
@@ -708,7 +709,7 @@ then `deprovision` warns and leaves claiming closed.
 |--------------------|------|
 | `portal publish [--watch] [--interval 60]` | Push labs to the portal. With `--watch`: deploy progress per lab (phases done, current phase, elapsed, failures) on the instructor page, and each lab becomes claimable as soon as it is ready. Keep the laptop awake ([install.md](install.md#differences-and-things-to-know)) |
 | `portal status` / `export [-o file.csv]` | Claims: lab, name, email, how, when claimed, first opened |
-| `portal admin-link` | New secret link to the instructor page: every claim plus every lab's URLs, passwords and SSH key (the previous link stops working) |
+| `portal admin-link` | New secret link to the instructor page: every claim plus every lab's player link and SSH key (the previous link stops working) |
 | `portal open` / `close` / `rotate-code` | Claim window; a new workshop code (logs everyone out of the board; personal lab links keep working) |
 | `portal release LAB` / `revoke EMAIL` / `reassign EMAIL LAB` / `unlock EMAIL` | Fix mistakes during the workshop |
 | `portal invite [--rotate]` | Roster mode: reserve labs, write `<workshop>-invites.csv` (0600) with personal links |
@@ -735,7 +736,7 @@ What protects what:
   by default because the portal is destroyed with the fleet, and students keep the guide
   after the workshop. Change it with `portal up` at any time; claims are kept.
 - **The instructor page**, behind a secret link, shows emails, deploy progress and
-  every lab's credentials.
+  every lab's player link.
 - **Claims:** personal links are 24 random bytes stored as SHA-256, PINs as scrypt,
   5 wrong PINs lock an email, CSRF on every form, no-store and CSP headers. Only
   *failed* attempts (wrong code or PIN, unknown links) count against a limit of 30 per

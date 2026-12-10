@@ -347,12 +347,28 @@ class DeployRunner:
                 if phase not in getattr(profile, "no_cache_phases", frozenset()):
                     mark_phase_done(phase, self._plan_name, key)
                 yield PhaseDone(phase, elapsed)
+                if phase == "vms":
+                    yield from self._write_lab_inventory()
             else:
                 mark_phase_failed(phase, f"{phase} exited {self._last_rc}", self._plan_name)
                 yield PhaseFailed(phase, self._last_rc, f"{phase} failed")
                 return
 
+        if "vms" in profile.phases:
+            yield from self._write_lab_inventory()
         yield DeployComplete()
+
+    def _write_lab_inventory(self) -> Iterator[DeployEvent]:
+        """Write the lab's lever inventory (lever phase 2). Nothing reads it yet, so a
+        failure is a warning and never fails the deploy."""
+        from .. import lab_inventory
+
+        try:
+            path = lab_inventory.write_from_libvirt(self.cfg)
+        except Exception as exc:
+            yield LogLine(f"  ⚠  lever inventory not written: {type(exc).__name__}: {exc}")
+            return
+        yield LogLine(f"  lever inventory: {path}")
 
     # ---------- Subprocess helpers ----------
 

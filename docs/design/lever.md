@@ -248,3 +248,37 @@ lever` verbs.
 
 Contract v0.3 and `rodeo clean` through `lever destroy` (4b). The first profile on lever,
 `rancher-test`, with its per-VM disks left to lever (4c).
+
+## Phase 4b: contract v0.3 and `rodeo clean` through lever
+
+### Contract v0.3 (stack only)
+
+- `v` takes `0.2` or `0.3`. v0.3 adds optional fields, and a v0.2 stack stays valid and renders
+  byte for byte as before (the golden files did not change).
+- Disk: `cache` (default `none`) and `io` (default `native`). VM: `iothread` (default true, one
+  I/O thread for the VM's disks), `clock` (`tuned` by default, meaning rtc catchup, pit delay
+  and no hpet, or `plain`, utc only) and `description` (free text for the domain's `<description>`).
+- These match what the Ansible `vm.xml.j2` template sets today, so a VM on lever keeps the disk
+  speed and clock behaviour of one made by Ansible.
+- `check_stack` refuses the new fields in a stack that says `v: 0.2`. plan and inventory do not
+  change and stay at v0.2.
+- `tests/test_lever_libvirt.py` runs apply, plan and destroy on `test:///default` with a v0.2
+  stack and a v0.3 stack.
+
+### `rodeo clean`
+
+- Before its usual steps, `rodeo clean` hands the lab's stack id to `lever destroy`. That removes
+  the domains and networks carrying the stack's mark, the stack's volumes and its seeds.
+  `--all` does it for every plan with a stack id in its state.
+- Every lab has a stack id since phase 2 (`rodeo/lab_inventory.py`). On a lab that never ran on
+  lever, 0 objects carry the mark and the call changes nothing. A failure there is a warning
+  and clean goes on, printed dim unless the plan says `provisioner: lever`.
+- The stack id stays in the state, so a redeploy keeps the lab's identity
+  (`test_clean_keeps_the_stack_id` in `tests/test_clean_lever.py`).
+- The usual steps still run after it. They own what Ansible made.
+
+### Host layer
+
+With `provisioner: lever`, the NetworkManager drop-in written by `kvm_host` also leaves `lv*`
+bridges to libvirt. Labs on `ansible` get the same file as before. The vars file now carries
+`provisioner`.

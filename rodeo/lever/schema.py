@@ -58,6 +58,12 @@ def check_stack(doc: Any, where: str = "stack") -> dict:
     """Validate a stack document, then run the cross-reference checks the schema cannot."""
     validate("stack", doc)
     problems = []
+    if doc["v"] == "0.2":
+        for vm in doc["vms"]:
+            new = sorted({"iothread", "clock", "description"} & vm.keys()
+                         | {k for d in vm["disks"] for k in ("cache", "io") if k in d})
+            if new:
+                problems.append(f"vm {vm['name']}: {', '.join(new)} need v 0.3")
     if d := _dupes([vm["name"] for vm in doc["vms"]]):
         problems.append(f"duplicate vm names: {', '.join(d)}")
     if d := _dupes([n["name"] for n in doc["networks"]]):

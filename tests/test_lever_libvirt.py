@@ -10,6 +10,8 @@ bytes, and domain type is not a managed field. Everything else is defined as ren
 """
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 libvirt = pytest.importorskip("libvirt")
@@ -98,7 +100,15 @@ APPLY_STACK = {
 }
 
 
-def test_apply_and_destroy_on_test_driver(tmp_path):
+APPLY_STACK_V3 = copy.deepcopy(APPLY_STACK)
+APPLY_STACK_V3["v"] = "0.3"
+APPLY_STACK_V3["vms"][0]["description"] = "rodeo:plan=lva & <ci>"
+APPLY_STACK_V3["vms"][1].update(clock="plain", iothread=False)
+APPLY_STACK_V3["vms"][1]["disks"][0].update(cache="writeback", io="threads")
+
+
+@pytest.mark.parametrize("stack", [APPLY_STACK, APPLY_STACK_V3], ids=["v0.2", "v0.3"])
+def test_apply_and_destroy_on_test_driver(tmp_path, stack):
     """apply, plan all ok, second apply does nothing, destroy leaves nothing of ours."""
     from rodeo.lever.apply import Paths, apply, destroy
     from rodeo.lever.writer import LibvirtWriter
@@ -110,18 +120,18 @@ def test_apply_and_destroy_on_test_driver(tmp_path):
     paths = Paths(images=tmp_path / "images", seeds=tmp_path / "seeds", pool=str(tmp_path / "pool"))
     backend, writer = LibvirtBackend(URI), TestDriverWriter(URI)
     try:
-        out = apply(APPLY_STACK, backend, writer, paths=paths, wait_s=10)
+        out = apply(stack, backend, writer, paths=paths, wait_s=10)
         assert {a["name"] for a in out["actions"] if a["action"] == "create"} >= {
             "lva-a1", "lva-a2", "lva-lab"}
-        rows = plan(APPLY_STACK, backend)["rows"]
+        rows = plan(stack, backend)["rows"]
         bad = {r["name"]: (r["state"], r["diff"]) for r in rows if r["state"] != "ok"}
         assert not bad, bad
-        again = apply(APPLY_STACK, backend, writer, paths=paths, wait_s=10)
+        again = apply(stack, backend, writer, paths=paths, wait_s=10)
         assert again["actions"] == [], again["actions"]
         assert {v["name"]: v["readiness"] for v in again["inventory"]["vms"]} == {
             "a1": "powered_on", "a2": "powered_on"}
     finally:
-        gone = destroy(APPLY_STACK, backend, writer, paths=paths)
+        gone = destroy(stack, backend, writer, paths=paths)
     assert {a["name"] for a in gone["actions"] if a["kind"] != "volume"} == {
         "lva-a1", "lva-a2", "lva-lab"}
     assert not [n for n in backend.domain_names() if n.startswith("lva-")]

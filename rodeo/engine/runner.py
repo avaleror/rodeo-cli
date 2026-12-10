@@ -1035,6 +1035,7 @@ class DeployRunner:
             "libvirt_network_gateway": net.get("gateway", "192.168.122.1"),
             # Consumed by kvm_host firewall.yml (Instruqt agent ports 15778/15779).
             "deployment_target":     self.cfg.get("deployment_target", "baremetal"),
+            "provisioner":           provisioner(self.cfg),
             "rodeo_plan_name":       self._plan_name,
             "harvester_os_password": harvester_os_password,
             "rancher_vm_password":   rancher_vm_password,

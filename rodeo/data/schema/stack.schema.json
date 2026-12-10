@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://lever.example/schema/stack/0.2",
+  "$id": "https://lever.example/schema/stack/0.3",
   "title": "lever stack",
-  "description": "Desired infra for one stack on one host (docs/13). VM UUIDs derive from uuid5(LEVER_NS, '<stack id>/<vm name>') with LEVER_NS = 8263e936-68fc-48ee-b7d4-88d8bed161b7. Workshop product fields are not allowed.",
+  "description": "Desired infra for one stack on one host (docs/13). VM UUIDs derive from uuid5(LEVER_NS, '<stack id>/<vm name>') with LEVER_NS = 8263e936-68fc-48ee-b7d4-88d8bed161b7. Workshop product fields are not allowed. v 0.3 only adds optional fields (disk cache and io, vm iothread, clock and description): a v 0.2 stack stays valid and renders as before.",
   "type": "object",
   "required": ["v", "id", "name", "owner", "host", "networks", "vms"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
-    "v": { "const": "0.2" },
+    "v": { "enum": ["0.2", "0.3"] },
     "id": { "$ref": "#/$defs/uuid", "description": "Random UUID written once and kept. No fallback to the name." },
     "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": 32 },
     "owner": { "type": "string", "minLength": 1 },
@@ -94,7 +94,9 @@
       "properties": {
         "name": { "$ref": "#/$defs/objname" },
         "size_gib": { "type": "integer", "minimum": 1 },
-        "image": { "$ref": "#/$defs/image" }
+        "image": { "$ref": "#/$defs/image" },
+        "cache": { "enum": ["none", "writethrough", "writeback", "unsafe", "directsync"], "default": "none", "description": "v 0.3. Host page cache for the disk." },
+        "io": { "enum": ["native", "threads", "io_uring"], "default": "native", "description": "v 0.3. QEMU I/O mode for the disk." }
       }
     },
     "nic": {
@@ -124,7 +126,10 @@
         "disks": { "type": "array", "items": { "$ref": "#/$defs/disk" } },
         "cdrom": { "$ref": "#/$defs/image" },
         "nics": { "type": "array", "items": { "$ref": "#/$defs/nic" } },
-        "user_data": { "type": "string", "minLength": 1, "description": "Path to an opaque seed. Lever attaches it, never reads it." }
+        "user_data": { "type": "string", "minLength": 1, "description": "Path to an opaque seed. Lever attaches it, never reads it." },
+        "iothread": { "type": "boolean", "default": true, "description": "v 0.3. One I/O thread that serves the VM's disks." },
+        "clock": { "enum": ["tuned", "plain"], "default": "tuned", "description": "v 0.3. tuned: rtc catchup, pit delay, no hpet. plain: utc only, as v 0.2." },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "v 0.3. Free text for the domain's <description>. Lever never reads it back." }
       }
     }
   }

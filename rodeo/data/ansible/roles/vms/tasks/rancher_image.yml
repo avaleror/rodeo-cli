@@ -31,18 +31,25 @@
     creates: "{{ image_dir }}/rancher-vda.qcow2"
   environment:
     LIBGUESTFS_BACKEND: direct
+  # With provisioner: lever the disks are lever's (overlays on the base).
+  when: not (lever_provisioned | default(false) | bool)
 
 - name: Get Rancher disk virtual size
   ansible.builtin.command: qemu-img info --output=json '{{ image_dir }}/rancher-vda.qcow2'
   register: rancher_disk_info
   changed_when: false
+  when: not (lever_provisioned | default(false) | bool)
 
 - name: Resize Rancher VM disk to {{ libvirt_flavors.rancher.disk_gb }}G
   ansible.builtin.command: >
     qemu-img resize '{{ image_dir }}/rancher-vda.qcow2' {{ libvirt_flavors.rancher.disk_gb }}G
-  when: >
-    (rancher_disk_info.stdout | from_json)['virtual-size'] | int
-    < (libvirt_flavors.rancher.disk_gb | int * 1073741824)
+  # Lever guard first: Ansible stops at the first false item, so the size check
+  # never reads the skipped rancher_disk_info (no stdout) under lever.
+  when:
+    - not (lever_provisioned | default(false) | bool)
+    - >
+      (rancher_disk_info.stdout | from_json)['virtual-size'] | int
+      < (libvirt_flavors.rancher.disk_gb | int * 1073741824)
 
 - name: Create cloud-init staging directory
   ansible.builtin.file:

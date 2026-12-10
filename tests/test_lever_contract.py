@@ -137,8 +137,9 @@ def test_schema_files_are_v02_and_avoid_rodeo_dev():
         text = root.joinpath(f"{name}.schema.json").read_text()
         data = json.loads(text)
         assert "rodeo.dev" not in text
-        assert data["$id"] == f"https://lever.example/schema/{name}/0.2"
-        assert data["properties"]["v"] == {"const": "0.2"}
+        want = "0.3" if name == "stack" else "0.2"
+        assert data["$id"] == f"https://lever.example/schema/{name}/{want}"
+        assert data["properties"]["v"] == ({"enum": ["0.2", "0.3"]} if name == "stack" else {"const": "0.2"})
 
 
 @pytest.mark.parametrize("mutate", [

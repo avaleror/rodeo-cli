@@ -58,7 +58,7 @@ def test_lever_schemas_are_valid_json():
     root = files("rodeo").joinpath("data/schema")
     for name in ("stack.schema.json", "plan.schema.json", "inventory.schema.json"):
         data = json.loads(root.joinpath(name).read_text())
-        assert data["properties"]["v"]["const"] == "0.2"
+        assert data["properties"]["v"] == ({"enum": ["0.2", "0.3"]} if name == "stack.schema.json" else {"const": "0.2"})
 
 
 def test_cli_registers_commands_lazily():

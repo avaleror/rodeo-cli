@@ -13,7 +13,7 @@ from rich.console import Console
 from ..engine.libvirt import LibvirtDriver, discover_rodeo_vm_names, domain_name, names_safe_to_clean
 
 
-from ..config import UntrustedLab, load_config
+from ..config import UntrustedLab, load_config, provisioner
 from ..privilege import ensure_root, is_root
 from ..profiles import get_profile
 from ..state import reset_from
@@ -28,6 +28,45 @@ def _virsh(*args: str, uri: str | None = None) -> None:
         cmd.extend(["-c", uri])
     cmd.extend(args)
     subprocess.run(cmd, check=False, capture_output=True)
+
+
+def _lever_stack_ids(plan_name: str | None) -> list[str]:
+    """Stack ids to hand to lever destroy: this plan's, or with --all (None) every plan's."""
+    from .. import lab_inventory
+    from ..paths import rodeo_state_dir
+
+    if plan_name is not None:
+        sid = lab_inventory.known_stack_id(plan_name)
+        return [sid] if sid else []
+    ids = []
+    for f in sorted(rodeo_state_dir().glob("*.yaml")):
+        sid = lab_inventory.known_stack_id(f.stem)
+        if sid:
+            ids.append(sid)
+    return ids
+
+
+def _destroy_lever_stacks(plan_name: str | None, uri: str, expected: bool = False) -> None:
+    """Remove what lever created for the lab: the domains and networks carrying the
+    stack's mark, its volumes and its seeds. Objects without the mark are left to the
+    steps below. A lab that never ran on lever has nothing marked, so this is a no-op."""
+    ids = _lever_stack_ids(plan_name)
+    if not ids:
+        return
+    try:
+        from ..lever.apply import destroy
+        from ..lever.backend import LibvirtBackend
+        from ..lever.writer import LibvirtWriter
+
+        backend, writer = LibvirtBackend(uri), LibvirtWriter(uri)
+        for sid in ids:
+            for row in destroy({"id": sid}, backend, writer)["actions"]:
+                console.print(f"  [dim]delete[/dim]   lever {row['kind']} {row['name']}")
+    except Exception as exc:
+        # Every lab has a stack id since phase 2, so on a lab that never ran on lever a
+        # failure here (no libvirt-python, say) has nothing to report loudly.
+        style = "yellow" if expected else "dim"
+        console.print(f"[{style}]⚠  lever destroy failed ({type(exc).__name__}: {exc})[/{style}]")
 
 
 def _destroy_labinabox_lab(cfg: dict) -> None:
@@ -196,6 +235,10 @@ def clean_cmd(
                             time.sleep(2)
         except Exception as exc:
             console.print(f"[yellow]⚠ graceful stop before clean failed ({exc}), will hard destroy[/yellow]")
+
+    # What lever created goes first, through lever (lever destroy, by the stack's mark).
+    _destroy_lever_stacks(None if all else (cfg or {}).get("name", "default"), uri0,
+                          expected=provisioner(cfg or {}) == "lever")
 
     # Stop + undefine VMs and tear down the default network.
     # Prefer libvirt-python; fall back to virsh if it is not installed.

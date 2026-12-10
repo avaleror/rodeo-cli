@@ -35,6 +35,12 @@ def inventory_path(plan_name: str) -> Path:
     return rodeo_state_dir() / f"{plan_name}{SUFFIX}"
 
 
+def known_stack_id(plan_name: str) -> str | None:
+    """The lab's stack id when its state holds one. Never creates one."""
+    current = str((load_state(plan_name).get("lever") or {}).get("stack_id") or "")
+    return current if _UUID_RE.match(current) else None
+
+
 def stack_id(plan_name: str) -> str:
     """The lab's stack id: read from its state, created (random UUID v4) on first use."""
     state = load_state(plan_name)

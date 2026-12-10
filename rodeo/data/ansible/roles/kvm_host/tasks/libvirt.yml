@@ -85,12 +85,14 @@
 # create, but an explicit unmanaged-devices drop-in guarantees it: NM will not try to
 # DHCP virbr0 if it appears at boot before cloud-init finishes, which would stall
 # network-online.target and prevent the Instruqt agent from connecting.
+# With provisioner: lever the lab's networks are lever's, on lv<10 hex> bridges: they
+# are left to libvirt too. Labs on ansible keep the file as it was.
 - name: Mark virbr0 and vnet* unmanaged by NetworkManager (libvirt owns them)
   ansible.builtin.copy:
     dest: /etc/NetworkManager/conf.d/99-libvirt-unmanaged.conf
     content: |
       [keyfile]
-      unmanaged-devices=interface-name:virbr0;interface-name:vnet*
+      unmanaged-devices=interface-name:virbr0;interface-name:vnet*{{ ';interface-name:lv*' if (provisioner | default('ansible')) == 'lever' else '' }}
     owner: root
     group: root
     mode: '0644'

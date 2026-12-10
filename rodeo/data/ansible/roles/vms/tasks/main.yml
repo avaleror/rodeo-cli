@@ -1,15 +1,18 @@
 ---
 - name: Include storage pool tasks
   ansible.builtin.import_tasks: storage_setup.yml
+  when: not (lever_provisioned | default(false) | bool)
 
 - name: Include network setup tasks
   ansible.builtin.import_tasks: network_setup.yml
+  when: not (lever_provisioned | default(false) | bool)
 
 - name: Include image and disk tasks
   ansible.builtin.import_tasks: images.yml
 
 - name: Include VM define tasks
   ansible.builtin.import_tasks: vm_setup.yml
+  when: not (lever_provisioned | default(false) | bool)
 
 - name: Include DNS / hosts tasks
   ansible.builtin.import_tasks: dns.yml

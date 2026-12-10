@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Iterator
 
 from ..config import ConfigError
+from ..config import provisioner as _provisioner
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +110,13 @@ class RodeoProfile(ABC):
     # new rodeo starts from, None for an external engine), ``provides`` (capabilities its
     # chapters can use), ``note`` and ``external`` (optional). None: not offered.
     builder: dict | None = None
+    # When True, `provisioner: lever` is allowed: lever_stack() describes the lab's
+    # VMs, disks and networks and lever creates them in the vms phase.
+    lever_vms: bool = False
+
+    def lever_stack(self, cfg: dict, stack_id: str) -> dict:
+        """The lever stack (contract v0.2) for this lab. Profiles with lever_vms override it."""
+        raise ConfigError(f"Profile {self.name} has no lever stack.")
 
     def phase_key(self, phase: str, cfg: dict) -> str | None:
         """What a cached phase's completion depends on: when it differs from the key
@@ -238,6 +246,9 @@ class RodeoProfile(ABC):
         vars_file: Path,
     ) -> Iterator["DeployEvent"]:
         """Yield DeployEvents for one phase. Sets runner._last_rc."""
+        if phase == "vms" and _provisioner(runner.cfg) == "lever":
+            yield from runner.stream_lever_vms(self, vars_file)
+            return
         if phase in self.ansible_phases:
             yield from runner.stream_ansible(phase, vars_file)
             return

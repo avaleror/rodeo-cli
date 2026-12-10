@@ -48,15 +48,43 @@ def _dev(prefix: str, i: int) -> str:
     return prefix + "abcdefghijklmnopqrstuvwxyz"[i]
 
 
+DIRECT_CACHE = ("none", "directsync")
+
+
+def _disk_driver(disk: dict, v3: bool, iothread: bool) -> str:
+    if not v3:
+        return "      <driver name='qemu' type='qcow2'/>"
+    extra = " iothread='1'" if iothread else ""
+    cache = disk.get("cache", "none")
+    return (f"      <driver name='qemu' type='qcow2' cache={_a(cache)}"
+            f" io={_a(disk.get('io', default_io(cache)))}{extra}/>")
+
+
+def default_io(cache: str) -> str:
+    """QEMU takes io='native' only with a cache that bypasses the host page cache."""
+    return "native" if cache in DIRECT_CACHE else "threads"
+
+
 def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:
     efi = vm.get("firmware") == "efi"
+    # v 0.2 renders byte for byte as before. v 0.3 adds its fields, with tuned defaults.
+    v3 = stack["v"] != "0.2"
+    iothread = v3 and vm.get("iothread", True)
     lines = [
         "<domain type='kvm'>",
         f"  <name>{_t(res['domain'])}</name>",
         f"  <uuid>{res['uuid']}</uuid>",
+    ]
+    if v3 and "description" in vm:
+        lines.append(f"  <description>{_t(vm['description'])}</description>")
+    lines += [
         *_mark(stack, "  "),
         f"  <memory unit='MiB'>{vm['memory_mib']}</memory>",
         f"  <vcpu placement='static'>{vm['vcpus']}</vcpu>",
+    ]
+    if iothread:
+        lines.append("  <iothreads>1</iothreads>")
+    lines += [
         "  <os firmware='efi'>" if efi else "  <os>",
         "    <type arch='x86_64' machine='q35'>hvm</type>",
     ]
@@ -74,7 +102,18 @@ def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:
         "    <apic/>",
         "  </features>",
         "  <cpu mode='host-passthrough' check='none' migratable='on'/>",
-        "  <clock offset='utc'/>",
+    ]
+    if v3 and vm.get("clock", "tuned") == "tuned":
+        lines += [
+            "  <clock offset='utc'>",
+            "    <timer name='rtc' tickpolicy='catchup'/>",
+            "    <timer name='pit' tickpolicy='delay'/>",
+            "    <timer name='hpet' present='no'/>",
+            "  </clock>",
+        ]
+    else:
+        lines.append("  <clock offset='utc'/>")
+    lines += [
         "  <on_poweroff>destroy</on_poweroff>",
         "  <on_reboot>restart</on_reboot>",
         "  <on_crash>destroy</on_crash>",
@@ -91,7 +130,7 @@ def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:
         vol = f"{sid}-{vm['name']}-{disk['name']}.qcow2"
         lines += [
             "    <disk type='volume' device='disk'>",
-            "      <driver name='qemu' type='qcow2'/>",
+            _disk_driver(disk, v3, iothread),
             f"      <source pool={_a(POOL)} volume={_a(vol)}/>",
             f"      <target dev={_a(_dev('vd', i))} bus='virtio'/>",
         ]
@@ -148,6 +187,28 @@ def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:
     return _bytes(lines)
 
 
+def _dns(stack: dict, net: dict) -> list[str]:
+    """v 0.3: the local domain, a name per VM with a fixed ip here, then dns_hosts.
+    libvirt takes one <host> per ip, so names for the same ip share it."""
+    if stack["v"] == "0.2" or "domain" not in net:
+        return []
+    domain = net["domain"]
+    names: dict[str, list[str]] = {}
+    pairs = [(nic["ip"], f"{vm['name']}.{domain}") for vm in stack["vms"]
+             for nic in vm["nics"] if nic["network"] == net["name"] and "ip" in nic]
+    pairs += [(h["ip"], h["hostname"]) for h in net.get("dns_hosts", [])]
+    for ip, name in pairs:
+        if name not in names.setdefault(ip, []):
+            names[ip].append(name)
+    lines = [f"  <domain name={_a(domain)} localOnly='yes'/>", "  <dns>"]
+    for ip, hostnames in names.items():
+        lines.append(f"    <host ip='{ip}'>")
+        lines += [f"      <hostname>{_t(n)}</hostname>" for n in hostnames]
+        lines.append("    </host>")
+    lines.append("  </dns>")
+    return lines
+
+
 def _network(stack: dict, net: dict, resolved: dict) -> bytes:
     cidr = ipaddress.ip_network(net["cidr"], strict=False)
     if cidr.prefixlen > 30:
@@ -160,6 +221,7 @@ def _network(stack: dict, net: dict, resolved: dict) -> bytes:
         *_mark(stack, "  "),
         "  <forward mode='nat'/>",
         f"  <bridge name={_a(nat_bridge(stack['id'], net['name']))} stp='on' delay='0'/>",
+        *_dns(stack, net),
         f"  <ip address='{gateway}' netmask='{cidr.netmask}'>",
         "    <dhcp>",
         f"      <range start='{cidr.network_address + cidr.num_addresses // 2}'"

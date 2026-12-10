@@ -222,3 +222,68 @@ and UUID clashes and makes up a UUID for an XML without one, as libvirt does.
 `rodeo up` on lever (phase 4), resizing a volume, live network updates (a DHCP host change could
 use `virNetworkUpdate` where apply now reports `restart_needed`), multi-host stacks and the `rodeo
 lever` verbs.
+
+## Phase 4a: the provisioner flag and the hook
+
+### What ships
+
+- `provisioner: ansible | lever` in `rodeo-plan.yaml`, and `rodeo up --provisioner`, which saves
+  the value in the plan so the root re-exec and a remote host read it too. Leaving it out means
+  `ansible`, the path every lab uses today.
+- `validate_config` refuses `lever` on `deployment_target: instruqt` and on every profile whose
+  `lever_vms` is false. In this PR that is every bundled profile, so `lever` is opt-in and
+  refused everywhere until a profile moves (4c).
+- `RodeoProfile.lever_vms` and `RodeoProfile.lever_stack(cfg, stack_id)`: a profile that moves to
+  lever sets the first and returns its stack (contract v0.2) from the second.
+- The hook: with `provisioner: lever`, the `vms` phase runs `DeployRunner.stream_lever_vms`.
+  1. Ansible's `vms` role runs with `lever_provisioned: true`. It keeps images, seeds and DNS
+     and skips `storage_setup.yml`, `network_setup.yml` and `vm_setup.yml`.
+  2. The profile's stack is checked against the schema and the cross-reference rules.
+  3. `lever apply` creates the lab's networks, disks and VMs. Each action is one log line, and
+     `reboot_needed` and `restart_needed` are warnings. A conflict or any error fails the phase.
+- Phase names stay the same, so `--from vms` works. Moving a lab to lever changes the `vms`
+  phase key, so its next `rodeo up` runs `vms` again. Labs on `ansible` keep their key.
+
+### What stays out
+
+Contract v0.3 and `rodeo clean` through `lever destroy` (4b). The first profile on lever,
+`rancher-test`, with its per-VM disks left to lever (4c).
+
+## Phase 4b: contract v0.3 and `rodeo clean` through lever
+
+### Contract v0.3 (stack only)
+
+- `v` takes `0.2` or `0.3`. v0.3 adds optional fields, and a v0.2 stack stays valid and renders
+  byte for byte as before (the golden files did not change).
+- Disk: `cache` (default `none`) and `io` (default `native`, or `threads` with a cache other than
+  `none` or `directsync`, since QEMU refuses `native` there). VM: `iothread` (default true, one
+  I/O thread for the VM's disks), `clock` (`tuned` by default, meaning rtc catchup, pit delay
+  and no hpet, or `plain`, utc only) and `description` (free text for the domain's `<description>`).
+- These match what the Ansible `vm.xml.j2` template sets today, so a VM on lever keeps the disk
+  speed and clock behaviour of one made by Ansible.
+- NAT network: `domain` (served only on that network, like `rodeo.lab` on `default` today) and
+  `dns_hosts` (extra names, such as `virtualization.rodeo.lab`). With a domain, every VM with a
+  fixed ip on the network also gets `<vm name>.<domain>`. Names for one ip share one `<host>`,
+  as libvirt wants.
+- `check_stack` refuses the new fields in a stack that says `v: 0.2`. plan and inventory do not
+  change and stay at v0.2.
+- `tests/test_lever_libvirt.py` runs apply, plan and destroy on `test:///default` with a v0.2
+  stack and a v0.3 stack.
+
+### `rodeo clean`
+
+- Before its usual steps, `rodeo clean` hands the lab's stack id to `lever destroy`. That removes
+  the domains and networks carrying the stack's mark, the stack's volumes and its seeds.
+  `--all` does it for every plan with a stack id in its state.
+- Every lab has a stack id since phase 2 (`rodeo/lab_inventory.py`). On a lab that never ran on
+  lever, 0 objects carry the mark and the call changes nothing. A failure there is a warning
+  and clean goes on, printed dim unless the plan says `provisioner: lever`.
+- The stack id stays in the state, so a redeploy keeps the lab's identity
+  (`test_clean_keeps_the_stack_id` in `tests/test_clean_lever.py`).
+- The usual steps still run after it. They own what Ansible made.
+
+### Host layer
+
+With `provisioner: lever`, the NetworkManager drop-in written by `kvm_host` also leaves `lv*`
+bridges to libvirt. Labs on `ansible` get the same file as before. The vars file now carries
+`provisioner`.

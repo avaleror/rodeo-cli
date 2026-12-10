@@ -287,3 +287,17 @@ Contract v0.3 and `rodeo clean` through `lever destroy` (4b). The first profile 
 With `provisioner: lever`, the NetworkManager drop-in written by `kvm_host` also leaves `lv*`
 bridges to libvirt. Labs on `ansible` get the same file as before. The vars file now carries
 `provisioner`.
+
+## Network overlap check
+
+- plan turns a NAT network row into `conflict` when another active libvirt network on the host
+  overlaps its range. libvirt refuses to start such a network, and before this check apply only
+  found out about it halfway through, after it had already changed other objects on the host.
+- The row's `diff` names each clashing network, for example `cidr 192.168.122.0/24 overlaps
+  network default (192.168.122.0/24, active)`. `holder` keeps its meaning: `unmarked` or the
+  other stack id. plan stays at v0.2.
+- An inactive network on the same range is fine. That is how lever labs reuse the range of
+  libvirt's `default` network once the lab layer has stopped it.
+- `Backend.network_active` is the one new read. Foreign networks are read once per plan.
+- Host interfaces outside libvirt (a Docker bridge, the LAN) are not checked yet. That is the
+  rest of step 2 of the network roadmap in `lever-plan.md`.

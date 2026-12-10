@@ -101,7 +101,8 @@ def apply(stack: dict, backend: Backend, writer, paths: Paths | None = None,
     conflicts = [r for r in rows if r["state"] == "conflict"]
     if conflicts:
         raise LeverError("conflict, nothing changed: " + "; ".join(
-            f"{r['kind']} {r['name']} is held by {r.get('holder', '?')}" for r in conflicts))
+            f"{r['kind']} {r['name']} is held by {r.get('holder', '?')}"
+            + "".join(f" ({line})" for line in r["diff"]) for r in conflicts))
 
     data = _rendered(stack)
     report = Report()

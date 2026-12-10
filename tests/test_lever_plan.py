@@ -131,6 +131,9 @@ class Fake:
             return ""
         return n[0] if inactive else n[1]
 
+    def network_active(self, name):
+        return name in self.networks
+
 
 def _applied():
     """A host where apply ran: every object present, marked, hash stamped."""

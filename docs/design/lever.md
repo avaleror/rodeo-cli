@@ -222,3 +222,29 @@ and UUID clashes and makes up a UUID for an XML without one, as libvirt does.
 `rodeo up` on lever (phase 4), resizing a volume, live network updates (a DHCP host change could
 use `virNetworkUpdate` where apply now reports `restart_needed`), multi-host stacks and the `rodeo
 lever` verbs.
+
+## Phase 4a: the provisioner flag and the hook
+
+### What ships
+
+- `provisioner: ansible | lever` in `rodeo-plan.yaml`, and `rodeo up --provisioner`, which saves
+  the value in the plan so the root re-exec and a remote host read it too. Leaving it out means
+  `ansible`, the path every lab uses today.
+- `validate_config` refuses `lever` on `deployment_target: instruqt` and on every profile whose
+  `lever_vms` is false. In this PR that is every bundled profile, so `lever` is opt-in and
+  refused everywhere until a profile moves (4c).
+- `RodeoProfile.lever_vms` and `RodeoProfile.lever_stack(cfg, stack_id)`: a profile that moves to
+  lever sets the first and returns its stack (contract v0.2) from the second.
+- The hook: with `provisioner: lever`, the `vms` phase runs `DeployRunner.stream_lever_vms`.
+  1. Ansible's `vms` role runs with `lever_provisioned: true`. It keeps images, seeds and DNS
+     and skips `storage_setup.yml`, `network_setup.yml` and `vm_setup.yml`.
+  2. The profile's stack is checked against the schema and the cross-reference rules.
+  3. `lever apply` creates the lab's networks, disks and VMs. Each action is one log line, and
+     `reboot_needed` and `restart_needed` are warnings. A conflict or any error fails the phase.
+- Phase names stay the same, so `--from vms` works. Moving a lab to lever changes the `vms`
+  phase key, so its next `rodeo up` runs `vms` again. Labs on `ansible` keep their key.
+
+### What stays out
+
+Contract v0.3 and `rodeo clean` through `lever destroy` (4b). The first profile on lever,
+`rancher-test`, with its per-VM disks left to lever (4c).

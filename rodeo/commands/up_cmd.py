@@ -134,6 +134,14 @@ def _default_labs_root() -> Path:
          "Default: leave whatever the host has (first bootstrap installs main).",
 )
 @click.option(
+    "--provisioner",
+    "provisioner",
+    default=None,
+    type=click.Choice(["ansible", "lever"]),
+    help="Who creates the lab's VMs, disks and libvirt networks: 'ansible' (default) or "
+         "'lever' (opt-in, only on profiles that support it). Saved in the lab plan.",
+)
+@click.option(
     "--detach",
     is_flag=True,
     help="--target aws, gcp, or remote: return once the host has started rodeo up, printing "
@@ -144,7 +152,8 @@ def _default_labs_root() -> Path:
 def up_cmd(profile: str | None, name: str | None, lab_dir: str | None,
            assume_yes: bool, no_deploy: bool, no_tmux: bool,
            deployment_target: str | None, resume: bool, reconcile: bool,
-           instance_tier: str | None, ref: str | None, detach: bool) -> None:
+           instance_tier: str | None, ref: str | None, detach: bool,
+           provisioner: str | None = None) -> None:
     """Bring up a SUSE/Rancher learning lab in one command.
 
     Runs inside a tmux session automatically so the deploy survives SSH or
@@ -152,7 +161,8 @@ def up_cmd(profile: str | None, name: str | None, lab_dir: str | None,
     """
     args = dict(profile=profile, name=name, lab_dir=lab_dir, assume_yes=assume_yes,
                 no_deploy=no_deploy, no_tmux=no_tmux, deployment_target=deployment_target,
-                resume=resume, reconcile=reconcile, instance_tier=instance_tier, ref=ref)
+                resume=resume, reconcile=reconcile, instance_tier=instance_tier, ref=ref,
+                provisioner=provisioner)
     if not detach:
         _up(**args)
         return
@@ -166,7 +176,8 @@ def up_cmd(profile: str | None, name: str | None, lab_dir: str | None,
 def _up(profile: str | None, name: str | None, lab_dir: str | None,
         assume_yes: bool, no_deploy: bool, no_tmux: bool,
         deployment_target: str | None, resume: bool, reconcile: bool,
-        instance_tier: str | None, ref: str | None, detach_out=None) -> None:
+        instance_tier: str | None, ref: str | None, detach_out=None,
+        provisioner: str | None = None) -> None:
     # --- tmux self-wrap (first thing, before any side effects) ---
     # Skip on Instruqt — the challenge terminal is managed by Instruqt itself.
     # Skip when: already in tmux, --no-tmux, --no-deploy (short-lived), --resume (root re-exec).
@@ -357,6 +368,9 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
                 _plan_data["deployment_target"] = deployment_target
                 with keep_trust(lab):
                     write_lab_file(lab, "rodeo-plan.yaml", _yaml.dump(_plan_data, default_flow_style=False), 0o644)
+
+    if provisioner and lab is not None:
+        _save_provisioner(lab, provisioner)
 
     # 3. Secrets — silent, file-based.
     _, _, created = ensure_secrets_file()
@@ -876,6 +890,21 @@ def _resolve_aws_instance_choice(
         + ")."
     )
     return cfg
+
+
+def _save_provisioner(lab: Path, provisioner: str) -> None:
+    """Save --provisioner in the lab plan, so the root re-exec and a remote host see it."""
+    import yaml as _yaml
+
+    plan_path = lab / "rodeo-plan.yaml"
+    if not plan_path.is_file():
+        return
+    data = _yaml.safe_load(plan_path.read_text()) or {}
+    if not isinstance(data, dict) or data.get("provisioner", "ansible") == provisioner:
+        return
+    data["provisioner"] = provisioner
+    with keep_trust(lab):
+        write_lab_file(lab, "rodeo-plan.yaml", _yaml.dump(data, default_flow_style=False), 0o644)
 
 
 def _persist_plan_overlays(lab: Path, cfg: dict) -> None:

@@ -48,12 +48,21 @@ def _dev(prefix: str, i: int) -> str:
     return prefix + "abcdefghijklmnopqrstuvwxyz"[i]
 
 
+DIRECT_CACHE = ("none", "directsync")
+
+
 def _disk_driver(disk: dict, v3: bool, iothread: bool) -> str:
     if not v3:
         return "      <driver name='qemu' type='qcow2'/>"
     extra = " iothread='1'" if iothread else ""
-    return (f"      <driver name='qemu' type='qcow2' cache={_a(disk.get('cache', 'none'))}"
-            f" io={_a(disk.get('io', 'native'))}{extra}/>")
+    cache = disk.get("cache", "none")
+    return (f"      <driver name='qemu' type='qcow2' cache={_a(cache)}"
+            f" io={_a(disk.get('io', default_io(cache)))}{extra}/>")
+
+
+def default_io(cache: str) -> str:
+    """QEMU takes io='native' only with a cache that bypasses the host page cache."""
+    return "native" if cache in DIRECT_CACHE else "threads"
 
 
 def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:

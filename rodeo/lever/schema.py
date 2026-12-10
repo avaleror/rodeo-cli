@@ -68,9 +68,25 @@ def check_stack(doc: Any, where: str = "stack") -> dict:
             new = sorted({"domain", "dns_hosts"} & net.keys())
             if new:
                 problems.append(f"network {net['name']}: {', '.join(new)} need v 0.3")
+    for vm in doc["vms"]:
+        for d in vm["disks"]:
+            if d.get("io") == "native" and d.get("cache", "none") not in ("none", "directsync"):
+                problems.append(f"vm {vm['name']} disk {d['name']}: io native needs cache "
+                                "none or directsync")
     for net in doc["networks"]:
         if "dns_hosts" in net and "domain" not in net:
             problems.append(f"network {net['name']}: dns_hosts needs domain")
+        if "domain" in net:
+            ips: dict[str, set[str]] = {}
+            for vm in doc["vms"]:
+                for nic in vm["nics"]:
+                    if nic["network"] == net["name"] and "ip" in nic:
+                        ips.setdefault(f"{vm['name']}.{net['domain']}", set()).add(nic["ip"])
+            for h in net.get("dns_hosts", []):
+                ips.setdefault(h["hostname"], set()).add(h["ip"])
+            for name in sorted(n for n, found in ips.items() if len(found) > 1):
+                problems.append(f"network {net['name']}: {name} points at "
+                                f"{', '.join(sorted(ips[name]))}")
     if d := _dupes([vm["name"] for vm in doc["vms"]]):
         problems.append(f"duplicate vm names: {', '.join(d)}")
     if d := _dupes([n["name"] for n in doc["networks"]]):

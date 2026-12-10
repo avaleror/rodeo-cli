@@ -255,7 +255,8 @@ Contract v0.3 and `rodeo clean` through `lever destroy` (4b). The first profile 
 
 - `v` takes `0.2` or `0.3`. v0.3 adds optional fields, and a v0.2 stack stays valid and renders
   byte for byte as before (the golden files did not change).
-- Disk: `cache` (default `none`) and `io` (default `native`). VM: `iothread` (default true, one
+- Disk: `cache` (default `none`) and `io` (default `native`, or `threads` with a cache other than
+  `none` or `directsync`, since QEMU refuses `native` there). VM: `iothread` (default true, one
   I/O thread for the VM's disks), `clock` (`tuned` by default, meaning rtc catchup, pit delay
   and no hpet, or `plain`, utc only) and `description` (free text for the domain's `<description>`).
 - These match what the Ansible `vm.xml.j2` template sets today, so a VM on lever keeps the disk

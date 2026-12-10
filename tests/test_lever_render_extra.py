@@ -260,3 +260,35 @@ def test_v3_dns_plan_after_apply_is_ok():
     stack = _v3_with_dns()
     apply(stack, host, host, paths=paths, wait_s=0)
     assert {r["state"] for r in plan(stack, host)["rows"]} == {"ok"}
+
+
+def test_v3_io_follows_the_cache():
+    import xml.etree.ElementTree as ET
+
+    from rodeo.lever.errors import LeverSchemaError
+    from rodeo.lever.render import render
+    from rodeo.lever.schema import check_stack
+
+    stack = copy.deepcopy(V3_STACK)
+    disks = stack["vms"][0]["disks"]
+    disks[0]["cache"] = "writeback"
+    del disks[1]["io"]
+    disks[1]["cache"] = "directsync"
+    check_stack(stack)
+    dom = next(b for p, b in render(stack).items() if p.endswith("domain-v3-a.xml"))
+    drivers = [d.find("driver") for d in ET.fromstring(dom.split(b"\n", 1)[1]).find("devices").findall("disk")]
+    assert [(d.get("cache"), d.get("io")) for d in drivers] == [("writeback", "threads"),
+                                                              ("directsync", "native")]
+    disks[0]["io"] = "native"
+    with pytest.raises(LeverSchemaError, match="disk root: io native needs cache none or directsync"):
+        check_stack(stack)
+
+
+def test_v3_dns_name_on_two_ips_is_refused():
+    from rodeo.lever.errors import LeverSchemaError
+    from rodeo.lever.schema import check_stack
+
+    stack = _v3_with_dns()
+    stack["networks"][0]["dns_hosts"].append({"ip": "192.168.161.30", "hostname": "a.rodeo.lab"})
+    with pytest.raises(LeverSchemaError, match="a.rodeo.lab points at 192.168.161.30, 192.168.161.9"):
+        check_stack(stack)

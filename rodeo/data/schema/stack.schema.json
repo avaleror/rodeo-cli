@@ -111,7 +111,7 @@
         "size_gib": { "type": "integer", "minimum": 1 },
         "image": { "$ref": "#/$defs/image" },
         "cache": { "enum": ["none", "writethrough", "writeback", "unsafe", "directsync"], "default": "none", "description": "v 0.3. Host page cache for the disk." },
-        "io": { "enum": ["native", "threads", "io_uring"], "default": "native", "description": "v 0.3. QEMU I/O mode for the disk." }
+        "io": { "enum": ["native", "threads", "io_uring"], "description": "v 0.3. QEMU I/O mode for the disk. Default: native with cache none or directsync, threads with any other cache (QEMU refuses native there)." }
       }
     },
     "nic": {

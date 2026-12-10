@@ -1,9 +1,11 @@
 #!/bin/bash
 # virt-rodeo copy of virt-workshop's 70-webserver-prod.sh, shaped like the
 # Instruqt image the suse-virt-rodeo track was written against: chapter 4
-# live-migrates `payment-gateway-prod` and SSHes to it as `sles` at the
+# live-migrates `webserver-prod` and SSHes to it as `sles` at the
 # hard-coded 192.168.122.147 (its setup sets PAYMENT_GATEWAY_IP to that).
-# So here the VM is named payment-gateway-prod, gets a fixed MAC plus a
+# The track settled on the name webserver-prod in July 2026 (chapters 4, 5
+# and 6 and track_scripts all use it), so here the VM is named
+# webserver-prod (the file keeps its old name), gets a fixed MAC plus a
 # libvirt DHCP reservation for .147 (a reservation, so the DHCP pool never
 # hands .147 to another VM), and cloud-init adds a `sles` user holding the
 # same keys. virt-workshop's own script is unchanged.
@@ -62,7 +64,7 @@ NET="${NS}/${NET_NAME}"
 IMAGE_NS="official-images"
 IMAGE_HTTP_URL="http://192.168.122.1:8889/Leap-16.0-Minimal-VM.x86_64-Cloud.qcow2"
 IMAGE_DISPLAY_NAME="Leap-16.0-Minimal-VM.x86_64-Cloud.qcow2"
-VM_NAME="payment-gateway-prod"
+VM_NAME="webserver-prod"
 GATEWAY_MAC="52:54:00:12:01:47"
 GATEWAY_IP="192.168.122.147"
 
@@ -142,6 +144,31 @@ for _ in $(seq 1 24); do
   kubectl get network-attachment-definitions.k8s.cni.cncf.io -n "${NS}" "${NET_NAME}" &>/dev/null && break
   sleep 5
 done
+
+# --- SSH KeyPair prod/default -------------------------------------------
+# The track's chapter 3 picks SSHKey prod/default for the-engine-01 and its
+# check wants it in the VM's sshNames; chapter 3's solve reads its public
+# key. The Instruqt image has it baked in, a from-scratch deploy has none,
+# so the UI offers only "Create a New...". It holds the shared lab VM key
+# (the student's default key), so the student can SSH to the VMs built with
+# it. Created only when missing: an existing KeyPair is never changed.
+KEYPAIR_PUBKEY="${LAB_VM_PUBKEY:-${SSH_PUBKEY}}"
+if kubectl get keypairs.harvesterhci.io -n "${NS}" default &>/dev/null; then
+  log "KeyPair ${NS}/default already exists, leaving it as it is."
+elif [ -z "${KEYPAIR_PUBKEY}" ]; then
+  log "warn: no public key for KeyPair ${NS}/default; chapter 3 needs it."
+else
+  log "creating KeyPair ${NS}/default ..."
+  cat <<EOF | kubectl create -f - >/dev/null || log "warn: could not create KeyPair ${NS}/default."
+apiVersion: harvesterhci.io/v1beta1
+kind: KeyPair
+metadata:
+  name: default
+  namespace: ${NS}
+spec:
+  publicKey: ${KEYPAIR_PUBKEY}
+EOF
+fi
 
 # --- VM image (VirtualMachineImage, downloaded from the local cache) ----
 find_image() {

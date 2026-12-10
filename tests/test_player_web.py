@@ -257,6 +257,17 @@ def test_page_strips_scripts_and_handlers_from_assignments(served):
     assert "function clean(" in js and 'querySelectorAll("script' in js and "/^on/i" in js
 
 
+def test_clean_parses_in_a_template_so_a_stray_end_tag_keeps_the_rest(served):
+    # marked leaves <div class="cred"> open when it sits right under a list
+    # item; wrapped in a <div>, the track's own </div> closed the wrapper and
+    # the rest of the step vanished (virt-rodeo chapter 1 step 2, 2026-12-10).
+    base, _ = served
+    _, js = _get(base + "/static/player.js")
+    body = js.split("function clean(", 1)[1].split("\n  }\n", 1)[0]
+    assert 'createElement("template")' in body and "t.innerHTML" in body
+    assert "firstChild" not in body and "<div>${html}</div>" not in body
+
+
 def test_chapter_view_carries_the_outline_and_summary(served):
     base, _ = served
     _, state = _get(base + "/api/state")

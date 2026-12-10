@@ -101,14 +101,20 @@
   // Track text is trusted SUSE content, but a chapter must not be able to
   // press buttons on its own: drop scripts, embedded frames and inline
   // handlers, keep the markup and the rodeo-tab-button elements.
+  // Parsed in an inert <template>, not inside a wrapper element: marked can
+  // leave a track's <div> unclosed (a <div class="cred"> right under a list
+  // item), and the track's own </div> would then close the wrapper and drop
+  // every word after it. A template ignores a stray end tag.
   function clean(html) {
-    const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
+    const t = document.createElement("template");
+    t.innerHTML = html;
+    const doc = t.content;
     doc.querySelectorAll("script, iframe, object, embed, form, base, meta, link").forEach((n) => n.remove());
     doc.querySelectorAll("*").forEach((node) => [...node.attributes].forEach((a) => {
       if (/^on/i.test(a.name) || (/^(href|src|action|formaction)$/i.test(a.name) && /^\s*javascript:/i.test(a.value)))
         node.removeAttribute(a.name);
     }));
-    return doc.body.firstChild.innerHTML;
+    return t.innerHTML;
   }
   // A variable inside a fenced code block comes back from marked escaped, so
   // turn the runner's two exact markups back into elements (escaped twice:

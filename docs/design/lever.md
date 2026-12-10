@@ -287,3 +287,35 @@ Contract v0.3 and `rodeo clean` through `lever destroy` (4b). The first profile 
 With `provisioner: lever`, the NetworkManager drop-in written by `kvm_host` also leaves `lv*`
 bridges to libvirt. Labs on `ansible` get the same file as before. The vars file now carries
 `provisioner`.
+
+## Phase 4c: rancher labs on lever
+
+### What ships
+
+- `rancher` and `rancher-test` set `lever_vms`, so `provisioner: lever` is accepted for them.
+  Every other profile still refuses it.
+- `rodeo/lab_stack.py` builds the v0.3 stack from the plan and `build_inventory(cfg)`. Any
+  profile can reuse it later by passing its own base image and seed per VM.
+- What the stack holds:
+  - One NAT network `lab` with the cidr and domain (`rodeo.lab`) of today's `default` network.
+    `dns_hosts` carries `virtualization.<domain>` on the plan's `network.vip`, plus
+    `<hostname>.<domain>` for a node whose hostname differs from its name. Lever already adds
+    `<vm name>.<domain>` for every VM with a fixed ip.
+  - One VM per inventory node, in node order, with the domain name, UUID, lowercase MAC and ip
+    the Ansible path gives it, memory, vCPU and disk size from the plan's `resources`, and
+    `rodeo:plan=<plan>` as description.
+  - One `root` disk backed by the Ansible-built `downstream-base.qcow2` (a `file://` URL and its
+    sha256), with `libvirt.disk_cache` / `disk_io` from the plan or `none` / `native`, and the
+    Ansible-built `<vm>-cloud-init.iso` as `user_data`. A missing file is an error naming it.
+  - Stack name: the plan name lowercased, other characters turned into `-`, at most 32 chars.
+    Owner `rodeo`, host this machine.
+
+### Why the identity stays
+
+Domain names, UUIDs, MACs and the `rodeo:plan=` description are what `rodeo ssh`, `rodeo clean`
+(its plan check reads the description) and start/stop already look up. Keeping them means a lab
+made by lever looks like one made by Ansible to every command that is not lever.
+
+### What stays out
+
+Other profiles, and any change to how the payload is built.

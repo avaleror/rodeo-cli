@@ -138,3 +138,13 @@ def test_apply_and_destroy_on_test_driver(tmp_path, stack):
         "lva-a1", "lva-a2", "lva-lab"}
     assert not [n for n in backend.domain_names() if n.startswith("lva-")]
     assert not [n for n in backend.network_names() if n.startswith("lva-")]
+
+
+def test_stack_on_the_default_range_is_a_conflict():
+    """test:///default ships an active `default` network on 192.168.122.0/24."""
+    stack = {"v": "0.2", "id": "9f4a5e63-7182-4da4-8eb3-d6f708192a3b", "name": "lvo",
+             "owner": "ci", "host": "test", "vms": [],
+             "networks": [{"name": "lab", "kind": "nat", "cidr": "192.168.122.0/24"}]}
+    (row,) = plan(stack, LibvirtBackend(URI))["rows"]
+    assert row["state"] == "conflict" and row["holder"] == "unmarked"
+    assert any("network default" in line for line in row["diff"]), row["diff"]

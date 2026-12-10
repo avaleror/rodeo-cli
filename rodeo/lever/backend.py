@@ -11,6 +11,7 @@ class Backend(Protocol):
     def domain_xml(self, name: str, inactive: bool) -> str: ...
     def network_names(self) -> list[str]: ...
     def network_xml(self, name: str, inactive: bool) -> str: ...
+    def network_active(self, name: str) -> bool: ...
 
 
 def _libvirt():
@@ -75,3 +76,12 @@ class LibvirtBackend:
             if e.get_error_code() != libvirt.VIR_ERR_INVALID_ARG:
                 raise
             return net.XMLDesc(0)
+
+    def network_active(self, name: str) -> bool:
+        libvirt = _libvirt()
+        try:
+            return bool(self._c().networkLookupByName(name).isActive())
+        except libvirt.libvirtError as e:
+            if e.get_error_code() == libvirt.VIR_ERR_NO_NETWORK:
+                return False
+            raise LeverError(f"network {name}: {e}") from e

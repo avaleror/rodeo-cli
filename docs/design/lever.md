@@ -3,7 +3,8 @@
 lever is the infra-only provisioning core inside rodeo-cli: stacks of VMs, networks and disks on
 one KVM host, described in a file and checked against libvirt. The model is rodeo-lever-design
 docs/13, the plan is docs/16. Nothing here is called by `rodeo up`, `rodeo destroy` or any other
-command yet.
+command yet. The plan to finish it and move `rodeo up` onto it is in
+[lever-plan.md](lever-plan.md).
 
 ## Phase 1 PR 1: contract v0.2, stack loader, ownership mark
 

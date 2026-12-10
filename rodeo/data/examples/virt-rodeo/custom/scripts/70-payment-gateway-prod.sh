@@ -143,6 +143,31 @@ for _ in $(seq 1 24); do
   sleep 5
 done
 
+# --- SSH KeyPair prod/default -------------------------------------------
+# The track's chapter 3 picks SSHKey prod/default for the-engine-01 and its
+# check wants it in the VM's sshNames; chapter 3's solve reads its public
+# key. The Instruqt image has it baked in, a from-scratch deploy has none,
+# so the UI offers only "Create a New...". It holds the shared lab VM key
+# (the student's default key), so the student can SSH to the VMs built with
+# it. Created only when missing: an existing KeyPair is never changed.
+KEYPAIR_PUBKEY="${LAB_VM_PUBKEY:-${SSH_PUBKEY}}"
+if kubectl get keypairs.harvesterhci.io -n "${NS}" default &>/dev/null; then
+  log "KeyPair ${NS}/default already exists, leaving it as it is."
+elif [ -z "${KEYPAIR_PUBKEY}" ]; then
+  log "warn: no public key for KeyPair ${NS}/default; chapter 3 needs it."
+else
+  log "creating KeyPair ${NS}/default ..."
+  cat <<EOF | kubectl create -f - >/dev/null || log "warn: could not create KeyPair ${NS}/default."
+apiVersion: harvesterhci.io/v1beta1
+kind: KeyPair
+metadata:
+  name: default
+  namespace: ${NS}
+spec:
+  publicKey: ${KEYPAIR_PUBKEY}
+EOF
+fi
+
 # --- VM image (VirtualMachineImage, downloaded from the local cache) ----
 find_image() {
   kubectl get virtualmachineimages.harvesterhci.io -n "${IMAGE_NS}" \

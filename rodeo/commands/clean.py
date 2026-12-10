@@ -46,13 +46,14 @@ def _lever_stack_ids(plan_name: str | None) -> list[str]:
     return ids
 
 
-def _destroy_lever_stacks(plan_name: str | None, uri: str, expected: bool = False) -> None:
+def _destroy_lever_stacks(plan_name: str | None, uri: str, expected: bool = False) -> bool:
     """Remove what lever created for the lab: the domains and networks carrying the
     stack's mark, its volumes and its seeds. Objects without the mark are left to the
-    steps below. A lab that never ran on lever has nothing marked, so this is a no-op."""
+    steps below. A lab that never ran on lever has nothing marked, so this is a no-op.
+    True when lever destroy ran and succeeded."""
     ids = _lever_stack_ids(plan_name)
     if not ids:
-        return
+        return False
     try:
         from ..lever.apply import destroy
         from ..lever.backend import LibvirtBackend
@@ -62,11 +63,27 @@ def _destroy_lever_stacks(plan_name: str | None, uri: str, expected: bool = Fals
         for sid in ids:
             for row in destroy({"id": sid}, backend, writer)["actions"]:
                 console.print(f"  [dim]delete[/dim]   lever {row['kind']} {row['name']}")
+        return True
     except Exception as exc:
         # Every lab has a stack id since phase 2, so on a lab that never ran on lever a
         # failure here (no libvirt-python, say) has nothing to report loudly.
         style = "yellow" if expected else "dim"
         console.print(f"[{style}]⚠  lever destroy failed ({type(exc).__name__}: {exc})[/{style}]")
+        return False
+
+
+def _restore_default_network(uri: str) -> None:
+    """The vms role stopped libvirt's `default` network for lever's lab network; bring
+    it back (autostart + start) so the Ansible path finds it. Absent means leave it."""
+    try:
+        with LibvirtDriver(uri) as lv:
+            if lv.net_xml("default") is None or lv.net_is_active("default"):
+                return
+            lv.net_set_autostart("default", True)
+            lv.net_start("default")
+        console.print("  [dim]start[/dim]    libvirt default network (stopped for lever, autostart back on)")
+    except Exception as exc:
+        console.print(f"[yellow]⚠  could not restore libvirt default network ({exc})[/yellow]")
 
 
 def _destroy_labinabox_lab(cfg: dict) -> None:
@@ -237,8 +254,10 @@ def clean_cmd(
             console.print(f"[yellow]⚠ graceful stop before clean failed ({exc}), will hard destroy[/yellow]")
 
     # What lever created goes first, through lever (lever destroy, by the stack's mark).
-    _destroy_lever_stacks(None if all else (cfg or {}).get("name", "default"), uri0,
-                          expected=provisioner(cfg or {}) == "lever")
+    on_lever = provisioner(cfg or {}) == "lever"
+    if _destroy_lever_stacks(None if all else (cfg or {}).get("name", "default"), uri0,
+                             expected=on_lever) and on_lever:
+        _restore_default_network(uri0)
 
     # Stop + undefine VMs and tear down the default network.
     # Prefer libvirt-python; fall back to virsh if it is not installed.
@@ -303,7 +322,7 @@ def clean_cmd(
     patterns = [
         # VM disks + interrupted qemu-img convert temp files
         "harvester*-vda.qcow2", "rancher-vda.qcow2", "eib-vda.qcow2", "edge*-vda.qcow2",
-        "k3s*-vda.qcow2", "rke2*-vda.qcow2", "downstream-base.qcow2",
+        "k3s*-vda.qcow2", "rke2*-vda.qcow2", "downstream-base.qcow2", "downstream-base.qcow2.sha256",
         "*-vda.qcow2.building", "downstream-base.qcow2.building",
         # OVMF UEFI variable stores (real name is <node>-ovmf-vars.fd; keep the
         # legacy *_vars.bin so older labs still get cleaned)

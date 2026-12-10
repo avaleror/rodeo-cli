@@ -333,8 +333,9 @@ if [[ -e "$VENV" ]] && ! py_ok "$VENV/bin/python"; then
 fi
 if [[ "$RODEO_MODE" == "kvm-host" ]]; then
   "$PY" -m venv --system-site-packages "$VENV"
-  EXTRAS=""
-  if [[ $DEV -eq 1 ]]; then EXTRAS="[dev]"; fi
+  # [lever]: jsonschema, which provisioner: lever needs to check a stack on this host.
+  EXTRAS="[lever]"
+  if [[ $DEV -eq 1 ]]; then EXTRAS="[dev,lever]"; fi
 else
   "$PY" -m venv "$VENV"
   EXTRAS="[aws,gcp]"

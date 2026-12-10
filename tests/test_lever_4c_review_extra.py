@@ -1,6 +1,7 @@
 """Cases around lever-4c-review the acceptance test does not pin."""
 from __future__ import annotations
 
+import pytest
 from click.testing import CliRunner
 
 from rodeo import lab_stack as ls
@@ -93,3 +94,22 @@ def test_no_restore_without_a_stack_id(tmp_path, netlv):  # noqa: F811
     d = lab(tmp_path, "lvbm", type="rancher-test", provisioner="lever")
     CliRunner().invoke(clean_mod.clean_cmd, ["--yes", "--hard", "--config-dir", str(d)])
     assert not [c for c in FakeLv.calls if c[0].startswith("net_")]
+
+
+def test_missing_jsonschema_is_a_lever_error_with_the_fix(monkeypatch):
+    import sys
+
+    from rodeo.lever import schema
+    from rodeo.lever.errors import LeverError
+
+    monkeypatch.setitem(sys.modules, "jsonschema", None)
+    monkeypatch.setattr(schema, "_validators", {})
+    with pytest.raises(LeverError, match=r"rodeo-cli\[lever\]"):
+        schema.validate("stack", {})
+
+
+def test_installer_gives_kvm_hosts_the_lever_extra():
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parent.parent / "install.sh").read_text()
+    assert 'EXTRAS="[lever]"' in text and 'EXTRAS="[dev,lever]"' in text

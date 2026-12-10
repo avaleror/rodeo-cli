@@ -19,7 +19,11 @@ def _validator(kind: str):
     if kind not in KINDS:
         raise LeverSchemaError(f"unknown schema kind: {kind}")
     if kind not in _validators:
-        from jsonschema import Draft202012Validator
+        try:
+            from jsonschema import Draft202012Validator
+        except ImportError as e:
+            raise LeverSchemaError("lever needs jsonschema to check its documents: "
+                                   "pip install 'rodeo-cli[lever]'") from e
 
         text = files("rodeo").joinpath(f"data/schema/{kind}.schema.json").read_text()
         _validators[kind] = Draft202012Validator(json.loads(text))

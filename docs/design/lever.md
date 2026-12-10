@@ -2,8 +2,13 @@
 
 lever is the infra-only provisioning core inside rodeo-cli: stacks of VMs, networks and disks on
 one KVM host, described in a file and checked against libvirt. The model is rodeo-lever-design
-docs/13, the plan is docs/16. Nothing here is called by `rodeo up`, `rodeo destroy` or any other
-command yet.
+docs/13, the plan is docs/16. `rodeo up` calls `apply` when a lab sets `provisioner: lever`, and
+`rodeo clean` calls `destroy` for every lab state that holds a stack id. No bundled profile sets
+the flag, so a default `rodeo up` never reaches this code.
+
+Standing rules. The stack schema only grows: v0.2 documents stay valid and render as before.
+`deployment_target: instruqt` stays on Ansible. The default provisioner stays `ansible`. While a
+lever lab reuses `192.168.122.0/24`, one host runs one provisioner at a time.
 
 ## Phase 1 PR 1: contract v0.2, stack loader, ownership mark
 
@@ -343,3 +348,19 @@ Other profiles. The full bare-metal run of `rancher-test` on lever comes before 
 - `Backend.network_active` is the one new read. Foreign networks are read once per plan.
 - Host interfaces outside libvirt (a Docker bridge, the LAN) are not checked yet. That is the
   rest of step 2 of the network roadmap in `lever-plan.md`.
+
+## Hardening after the review in #378
+
+- An existing volume whose size differs from the disk's `size_gib` stops apply before any define,
+  naming the VM, the disk and both sizes. lever still never resizes. `LibvirtWriter` gained
+  `volume_capacity`.
+- A conflict on an unmarked domain the stack wants now says the name belongs to a lab built
+  without lever and that `rodeo clean` on that lab comes first. lever still never adopts it.
+- The hook in `rodeo up` talks to the lab's own `libvirt.uri`, like the rest of the runner
+  (`tests/test_lever_engine_hygiene.py` checks `qemu:///session` and a `qemu+ssh://` URI).
+- lever no longer replaces libvirt-python's process-wide error handler. Missing objects already
+  come back as error codes (`VIR_ERR_NO_DOMAIN`, `VIR_ERR_NO_NETWORK`).
+- A mark that fails right after a define does not strand the object: the rendered XML already
+  carries the mark, so the next apply sees its own object and finishes it. A test pins this.
+- `autostart` is a libvirt flag, not XML, so plan does not show it and apply sets it on every
+  pass. "The second apply changed nothing" means no row changed, not "no libvirt calls".

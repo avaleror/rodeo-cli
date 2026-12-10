@@ -376,7 +376,7 @@ class DeployRunner:
         from ..lever.schema import check_stack
         from ..lever.writer import LibvirtWriter
 
-        uri = "qemu:///system"
+        uri = self.cfg.get("libvirt", {}).get("uri", "qemu:///system")
         try:
             stack = check_stack(profile.lever_stack(self.cfg, lab_inventory.stack_id(self._plan_name)))
             report = apply(stack, LibvirtBackend(uri), LibvirtWriter(uri))

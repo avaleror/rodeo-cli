@@ -165,3 +165,60 @@ libvirt: no define, undefine, create, destroy or setMetadata in `plan.py` or `ba
 - The rendered domain and NAT network XML defines without changes, apart from the domain type the test driver needs (`test`).
 - `virDomainSetMetadata` and `virNetworkSetMetadata` take the mark element without a prefix or `xmlns` declaration (`<stack><id>...</id></stack>`) and add the namespace from the `key` and `uri` arguments. An element that declares the namespace itself fails with "failed to create a new XML namespace". Phase 3 apply must write the mark this way.
 
+
+## Phase 3: apply and destroy on one host
+
+### What ships
+
+- `python -m rodeo.lever apply STACK [--uri URI]` and `python -m rodeo.lever destroy STACK`. Both
+  print a JSON report and exit 0, or exit 1 with the error on stderr. Internal only: `rodeo up`
+  and `rodeo destroy` do not call them yet (phase 4).
+- `rodeo.lever.apply.apply(stack, backend, writer)` runs plan and acts on its rows:
+  - any `conflict` row stops it before a single change, naming every holder.
+  - `create`: define the rendered XML, stamp the mark with `setMetadata` (generation 1 and the
+    spec-hash of the rendered bytes), start it.
+  - `update` and `drift`: redefine the config and stamp generation + 1. A running domain keeps
+    running and goes into `reboot_needed`. A running network keeps running too, since a restart
+    would cut every VM on it, and goes into `restart_needed`.
+  - `ok`: make sure it runs, and that a domain has the `autostart` the stack asks for.
+  - `delete`: domains first, then networks, then the stack's volumes that no disk uses.
+  - The report lists every action, `reboot_needed`, `restart_needed` and the observed inventory
+    (v0.2 schema).
+- Networks are defined before storage and domains. A network redefine keeps the UUID libvirt
+  holds: rendered networks carry none, and libvirt refuses a redefine whose generated UUID differs.
+- Storage: one `lever` dir pool per host at `/var/lib/lever/pool` (D6), autostarted. A disk is the
+  qcow2 volume `<short id>-<vm>-<disk>.qcow2`, created once and never resized. A disk with an image
+  uses the local copy as backing store. Images are fetched once to
+  `/var/lib/lever/images/<sha256>.img` (`.iso` for a CD-ROM), checked against their sha256 (a bad
+  file is never kept), and refused when larger than the disk.
+- `user_data` is an opaque seed file the caller builds (Q9). apply copies it to
+  `/var/lib/lever/seeds/<stack id>/<vm>.iso` when its content changed, and never reads it.
+- `rodeo.lever.writer.LibvirtWriter` is the only read-write libvirt code. Marks go through
+  `setMetadata` with `AFFECT_CONFIG`, plus `AFFECT_LIVE` on a running object.
+- `destroy` removes every domain and network whose mark carries the stack id, the stack's volumes
+  and its seeds directory. Unmarked objects and other stacks are never touched. The image cache
+  stays, since other stacks share it.
+
+### Verified on a real host (libvirt 11.4.0, QEMU 10.0.13, 2026-12-10)
+
+- `setMetadata` with `AFFECT_CONFIG` changes only `<metadata>` and fires only a METADATA_CHANGE
+  event, no DEFINED event. On a running domain `AFFECT_CONFIG` alone leaves the live mark stale.
+- libvirt refuses a define that reuses a known UUID under another name, or a known name with
+  another UUID, whether the holder runs or not. plan's `conflict` row matches that.
+- A two-VM stack (cirros images, one NAT network): plan after apply is all `ok`, a second apply
+  does nothing, the VMs boot from the backing image and get their fixed DHCP address. A memory
+  change is one `update`, a vCPU change made by hand is `drift` and apply puts it back, removing a
+  VM deletes it with its volumes. After a host reboot the autostart VM, the network and the pool
+  come back and plan is all `ok`. destroy leaves nothing of the stack and nothing else changed.
+
+### Tests
+
+`tests/test_lever_apply.py` runs apply and destroy against an in-memory host that refuses name
+and UUID clashes and makes up a UUID for an XML without one, as libvirt does.
+`tests/test_lever_libvirt.py` adds apply, plan, a second apply and destroy on `test:///default`.
+
+### What stays out
+
+`rodeo up` on lever (phase 4), resizing a volume, live network updates (a DHCP host change could
+use `virNetworkUpdate` where apply now reports `restart_needed`), multi-host stacks and the `rodeo
+lever` verbs.

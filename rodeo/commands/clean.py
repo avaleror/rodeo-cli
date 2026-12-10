@@ -293,6 +293,13 @@ def clean_cmd(
         profile = get_profile( (cfg or {}).get("type", "suse-virt") )
         reset_from("kvm_host", (cfg or {}).get("name", "default"), profile.phases)
 
+    # The lever inventory describes VMs that are gone now. The stack id stays in the
+    # state file, so a redeploy of this lab keeps its identity.
+    from .. import lab_inventory
+
+    for path in lab_inventory.remove(None if all else (cfg or {}).get("name", "default")):
+        console.print(f"  [dim]delete[/dim]   {path}")
+
     # Content checks installed in /opt/rodeo/<plan>/checks (rodeo content apply).
     from .. import content
 

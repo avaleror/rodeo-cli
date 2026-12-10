@@ -316,6 +316,16 @@ Domain names, UUIDs, MACs and the `rodeo:plan=` description are what `rodeo ssh`
 (its plan check reads the description) and start/stop already look up. Keeping them means a lab
 made by lever looks like one made by Ansible to every command that is not lever.
 
+### The Ansible side
+
+- With `lever_provisioned`, the vms role builds the payload only: `downstream-base.qcow2`, the
+  cloud-init seeds and the `/etc/hosts` lines. It skips `rancher-vda.qcow2` and the per-node
+  overlays, since lever makes those disks.
+- Before lever applies, the role stops libvirt's `default` network and turns its autostart off.
+  It never deletes it. When running VMs still use `default`, the role fails first and names
+  them, the way `network_setup.yml` refuses to redefine the network under running VMs.
+- The boot phase no longer starts `default` on a lever lab.
+
 ### What stays out
 
-Other profiles, and any change to how the payload is built.
+Other profiles. The full bare-metal run of `rancher-test` on lever comes before this merges.

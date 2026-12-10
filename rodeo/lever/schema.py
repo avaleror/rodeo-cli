@@ -51,8 +51,12 @@ def load_stack(path: str | Path) -> dict:
         doc = json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
     except (ValueError, yaml.YAMLError) as e:
         raise LeverSchemaError(f"{path}: cannot parse: {e}") from e
-    validate("stack", doc)
+    return check_stack(doc, str(path))
 
+
+def check_stack(doc: Any, where: str = "stack") -> dict:
+    """Validate a stack document, then run the cross-reference checks the schema cannot."""
+    validate("stack", doc)
     problems = []
     if d := _dupes([vm["name"] for vm in doc["vms"]]):
         problems.append(f"duplicate vm names: {', '.join(d)}")
@@ -77,5 +81,5 @@ def load_stack(path: str | Path) -> dict:
                     f"vm {vm['name']} nic {nic['name']}: unknown network {nic['network']}"
                 )
     if problems:
-        raise LeverSchemaError(f"{path}: " + "; ".join(problems))
+        raise LeverSchemaError(f"{where}: " + "; ".join(problems))
     return doc

@@ -42,6 +42,14 @@ class UntrustedLab(ConfigError):
     """A write command met a lab that `rodeo trust` has not approved as it is now."""
 
 
+PROVISIONERS = ("ansible", "lever")
+
+
+def provisioner(cfg: dict) -> str:
+    """Who creates the lab's libvirt VMs, disks and networks: ansible (default) or lever."""
+    return str(cfg.get("provisioner") or "ansible")
+
+
 # Base defaults that apply to every rodeo type.
 # Profile-specific defaults (vms, resources, versions) are merged from the profile.
 _BASE_DEFAULTS: dict[str, Any] = {
@@ -1148,6 +1156,28 @@ def _validate_placeholders(cfg: dict, *, check: bool) -> None:
         )
 
 
+def _validate_provisioner(cfg: dict, target: str) -> None:
+    """provisioner: lever is opt-in, refused on instruqt and on profiles that have no lever path."""
+    value = provisioner(cfg)
+    if value not in PROVISIONERS:
+        raise ConfigError(f"Invalid provisioner '{value}': use one of: {', '.join(PROVISIONERS)}.")
+    if value == "ansible":
+        return
+    if target == "instruqt":
+        raise ConfigError("provisioner: lever is not available on deployment_target: instruqt.")
+    from .profiles import get_profile
+
+    try:
+        profile = get_profile(cfg.get("type", "suse-virt"))
+    except Exception:
+        profile = None
+    if profile is None or not getattr(profile, "lever_vms", False):
+        raise ConfigError(
+            f"provisioner: lever is not available for type '{cfg.get('type')}' yet: "
+            "use provisioner: ansible."
+        )
+
+
 def validate_config(cfg: dict, *, check: bool = False) -> None:
     """Raise ConfigError on unresolved secrets, empty credentials, or bad values.
 
@@ -1193,6 +1223,8 @@ def validate_config(cfg: dict, *, check: bool = False) -> None:
         from .player.deploy import block as player_names
 
         player_names(cfg)
+
+    _validate_provisioner(cfg, target)
 
     libvirt = cfg.get("libvirt", {})
     if not isinstance(libvirt, dict):

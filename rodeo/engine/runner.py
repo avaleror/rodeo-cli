@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import atexit
+import json
 import logging
 import os
 import signal
@@ -15,7 +16,7 @@ from typing import Iterator
 
 import yaml
 
-from ..config import ConfigError
+from ..config import ConfigError, provisioner
 from ..inventory import harvester_vm_names
 from ..ssh import ssh_opts
 from ..state import is_phase_done, mark_phase_done, mark_phase_failed, reset_from
@@ -315,6 +316,9 @@ class DeployRunner:
                 yield PhaseSkipped(phase, "before_start")
                 continue
             key = profile.phase_key(phase, self.cfg)
+            if phase == "vms" and provisioner(self.cfg) == "lever":
+                # A lab moved to lever runs vms again; ansible labs keep their key.
+                key = f"{key}|lever" if key else "lever"
             if not self.force and is_phase_done(phase, self._plan_name, key):
                 yield PhaseSkipped(phase, "done")
                 continue
@@ -357,6 +361,38 @@ class DeployRunner:
         if "vms" in profile.phases:
             yield from self._write_lab_inventory()
         yield DeployComplete()
+
+    def stream_lever_vms(self, profile, vars_file: Path) -> Iterator[DeployEvent]:
+        """The vms phase with provisioner: lever. Ansible's vms role prepares images,
+        seeds and DNS (lever_provisioned skips its pool, network and VM tasks), then
+        lever apply creates the lab's networks, disks and VMs."""
+        yield LogLine("vms: provisioner lever")
+        yield from self.stream_ansible("vms", vars_file, {"lever_provisioned": True})
+        if self._last_rc != 0:
+            return
+        from .. import lab_inventory
+        from ..lever.apply import apply
+        from ..lever.backend import LibvirtBackend
+        from ..lever.schema import check_stack
+        from ..lever.writer import LibvirtWriter
+
+        uri = "qemu:///system"
+        try:
+            stack = check_stack(profile.lever_stack(self.cfg, lab_inventory.stack_id(self._plan_name)))
+            report = apply(stack, LibvirtBackend(uri), LibvirtWriter(uri))
+        except Exception as exc:
+            self._last_rc = 1
+            yield LogLine(f"  ✗  lever apply: {type(exc).__name__}: {exc}")
+            return
+        for row in report["actions"]:
+            yield LogLine(f"  lever: {row['action']} {row['kind']} {row['name']}")
+        if not report["actions"]:
+            yield LogLine("  lever: nothing to change")
+        for name in report["reboot_needed"]:
+            yield LogLine(f"  ⚠  {name}: config changed, takes effect at its next reboot")
+        for name in report["restart_needed"]:
+            yield LogLine(f"  ⚠  network {name}: config changed, takes effect at its next restart")
+        self._last_rc = 0
 
     def _write_lab_inventory(self) -> Iterator[DeployEvent]:
         """Write the lab's lever inventory (lever phase 2). Nothing reads it yet, so a
@@ -413,7 +449,8 @@ class DeployRunner:
 
     # ---------- Phase runners (public API for profiles) ----------
 
-    def stream_ansible(self, tags: str, vars_file: Path) -> Iterator[DeployEvent]:
+    def stream_ansible(self, tags: str, vars_file: Path,
+                       extra_vars: dict | None = None) -> Iterator[DeployEvent]:
         inventory = self.root / self.cfg["ansible"]["inventory"]
         playbook = self.root / "ansible" / "playbook.yml"
         cmd = [
@@ -423,6 +460,8 @@ class DeployRunner:
             "--tags", tags,
             "-e", f"@{vars_file}",
         ]
+        if extra_vars:
+            cmd += ["-e", json.dumps(extra_vars)]
         if self.ansible_verbose > 0:
             cmd.append("-" + "v" * min(self.ansible_verbose, 4))
         yield from self._stream_subprocess(cmd)

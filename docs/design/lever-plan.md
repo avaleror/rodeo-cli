@@ -81,7 +81,7 @@ A phase PR changes no default behaviour. With the flag off, `main` deploys exact
 
 ## The flag
 
-Proposal, to be confirmed (decision F1 below):
+Shipped in #375 (decision F1, as proposed):
 
 - A key in the lab plan, `provisioner: ansible | lever`, default `ansible`. A profile moves by setting it in its bundled `rodeo-plan.yaml`.
 - A CLI override for testing: `rodeo up --provisioner lever`, which wins over the plan for one run.
@@ -163,6 +163,29 @@ Each phase lists what ships, where it is tested and when it is done. "BM" is the
 | SVMM API covers what lever needs | SVMM backend behind `rodeo/lever/backend.py` |
 | a host floor of libvirt 11.0.0 or newer | VLAN on plain Linux bridges as an option |
 | a production deploy needs hosts and VMs in one plan | lever manages cloud hosts too (today they stay in `rodeo/providers/`, U5) |
+
+## Phase 4 decisions (2026-12-10)
+
+- Who owns which network: libvirt networks belong to lever. Host networking stays in the Ansible `kvm_host` role: host bridges, firewall and DNAT, NetworkManager, sysctl.
+- First flip: each lab gets its own NAT network, owned by lever, with the range from its definition (192.168.122.0/24 today). On a host where a lab runs on lever, the Ansible host layer stops libvirt's `default` network and turns its autostart off. It never deletes it, since the Ansible path still needs it.
+- Contract v0.3 (stack only, additive): disk `cache` and `io`, VM `iothread`, `clock` and `description`, NAT `domain` and `dns_hosts`. These keep the disk speed, clock behaviour and `rodeo.lab` names a VM gets from the Ansible template today.
+- `rodeo clean` hands the lab's stack id to `lever destroy` first. lever writes `rodeo:plan=<name>` into the domain description, so preflight and `rodeo plan` still see the VMs as the lab's.
+- PRs: 4a the flag and the hook (#375), 4b contract v0.3 and clean (#376), 4c `rancher-test` on lever, merged only after a full bare-metal run.
+- Way of working from 4c on: each piece is a `slow` task with an acceptance test as its sensor, and every PR gets a ponytail review before it merges.
+
+## Network roadmap
+
+The model is one network per stack, owned by lever, declared in the stack and marked. That part is final. Only the source of the range changes over time.
+
+| Step | What | When |
+|---|---|---|
+| 1 | NAT network per stack, owned by lever, range from the definition. `default` stopped by the host layer on lever hosts | phase 4 |
+| 2 | Overlap check against every network and interface on the host, ours or not, reported as `conflict` | phase 4 |
+| 3 | Live updates with `virNetworkUpdate`: add or drop fixed IPs without a network restart | after phase 5 |
+| 4 | An `isolated` kind with no way out, next to NAT, bridge and VLAN | when a lab or workload needs it |
+| 5 | Per-host address management: lever picks ranges that never overlap and records them in the mark | when several labs share a host |
+| 6 | Content reads its IPs from the facts, never from fixed addresses (fits architecture v2, #102) | with the `native` engine, at Raúl's pace |
+| 7 | SVMM backend: lever networks map onto SVMM networks | when the SVMM API covers bridge and VLAN |
 
 ## Where each kind of test runs
 

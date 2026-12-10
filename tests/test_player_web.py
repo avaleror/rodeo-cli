@@ -392,3 +392,26 @@ def test_page_counts_are_singular_for_one():
     js = (Path(__file__).resolve().parents[1] / "rodeo/data/player/static/player.js").read_text()
     assert not re.findall(r"\$\{[^}]*\}\s+(?:chapters|tasks|steps)\b", js)
     assert 'nCh === 1 ? "chapter" : "chapters"' in js
+
+
+def test_state_names_the_next_setup_after_a_passed_check(served, track, tmp_path):
+    base, _ = served
+    (track / "02-two" / "setup-kvm-host").write_text(_sh("sleep 2"))
+    _post(base + "/api/enter")
+    _wait(base)
+    (tmp_path / "ok-1").touch()
+    _post(base + "/api/check")
+    for _ in range(100):
+        _, s = _get(base + "/api/state")
+        if s["busy_script"] and s["busy_script"]["kind"] == "setup":
+            break
+        time.sleep(0.05)
+    assert s["busy"] == "check" and s["busy_script"] == {"chapter": 1, "kind": "setup"}
+    s = _wait(base)
+    assert s["busy_script"] is None and s["current"] == 1
+
+
+def test_page_labels_the_setup_that_follows_a_passed_check(served):
+    base, _ = served
+    _, js = _get(base + "/static/player.js")
+    assert "function busyLabel(" in js and "Check passed. " in js and "busy_script" in js

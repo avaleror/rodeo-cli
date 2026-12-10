@@ -126,6 +126,23 @@ def test_passing_check_advances_and_runs_next_setup(tmp_path):
     assert _calls(tmp_path) == ["1 setup", "1 check", "2 setup"]
 
 
+def test_running_names_the_script_in_flight_and_clears_after(tmp_path):
+    r = _runner(tmp_path)
+    seen = []
+    real = r.run_command
+
+    def spy(*a, **kw):
+        seen.append(r.running)
+        return real(*a, **kw)
+
+    r.run_command = spy
+    assert r.running is None
+    r.enter()
+    r.check()
+    assert seen == [(0, "setup"), (0, "check"), (1, "setup")]
+    assert r.running is None
+
+
 def test_check_on_chapter_2_runs_cleanup_then_chapter_3_has_no_setup(tmp_path):
     r = _runner(tmp_path, fail={(2, "cleanup"): 1})
     r.enter()

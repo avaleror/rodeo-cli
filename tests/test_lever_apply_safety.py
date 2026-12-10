@@ -46,7 +46,7 @@ def no_image(stack):
     return s
 
 
-def run(stack, host, paths):
+def run(stack, host, paths):  # noqa: F811
     return apply(stack, host, host, paths=paths, fetch=fetch_ok, wait_s=0)
 
 

@@ -6,13 +6,14 @@ schema 1 in a comparable form and drops everything libvirt adds or owns.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from .backend import Backend
 from .errors import LeverError
-from .identity import collisions
+from .identity import collisions, network_name
 from .marks import NS, read_mark
 from .render import render, spec_hash
 
@@ -152,6 +153,50 @@ def _row(kind: str, name: str, data: bytes, backend: Backend, stack_id: str) -> 
     return row
 
 
+def _ipv4(xml: str) -> list[ipaddress.IPv4Network]:
+    """The IPv4 ranges of a network XML (`<ip>` with netmask or prefix)."""
+    out = []
+    for ip in ET.fromstring(xml).findall("ip"):
+        mask = ip.get("prefix") or ip.get("netmask")
+        if ip.get("family", "ipv4") == "ipv4" and ip.get("address") and mask:
+            out.append(ipaddress.ip_network(f"{ip.get('address')}/{mask}", strict=False))
+    return out
+
+
+def _active_ranges(backend: Backend, stack_id: str) -> list[tuple[str, str, list]]:
+    """(name, holder, IPv4 ranges) of every active network not marked with *stack_id*."""
+    out = []
+    for name in backend.network_names():
+        if not backend.network_active(name):
+            continue
+        xml = backend.network_xml(name, False)
+        mark = read_mark(xml) if xml else None
+        if xml and not (mark and mark["id"] == stack_id):
+            out.append((name, mark["id"] if mark else "unmarked", _ipv4(xml)))
+    return out
+
+
+def _overlaps(rows: list[dict], stack: dict, backend: Backend) -> None:
+    """Turn a NAT network row into `conflict` when an active foreign network shares its range.
+
+    libvirt refuses to start a network whose range overlaps an active one."""
+    cidrs = {network_name(stack, n["name"]): ipaddress.ip_network(n["cidr"], strict=False)
+             for n in stack.get("networks", []) if n["kind"] == "nat"}
+    todo = [r for r in rows if r["kind"] == "network" and r["name"] in cidrs
+            and r["state"] != "conflict"]
+    if not todo:
+        return
+    foreign = _active_ranges(backend, stack["id"])
+    for r in todo:
+        cidr = cidrs[r["name"]]
+        clash = [(name, holder, net) for name, holder, nets in foreign
+                 for net in nets if net.overlaps(cidr)]
+        if clash:
+            r.update(state="conflict", holder=clash[0][1], diff=[
+                f"cidr {cidr} overlaps network {name} ({net}, active)"
+                for name, _, net in clash])
+
+
 def plan(stack: dict, backend: Backend) -> dict:
     """One row per rendered domain and NAT network, plus `delete` rows for our leftovers."""
     if problems := collisions(stack):
@@ -162,6 +207,7 @@ def plan(stack: dict, backend: Backend) -> dict:
         kind, name = Path(path).stem.split("-", 1)
         wanted[kind].add(name)
         rows.append(_row(kind, name, data, backend, sid))
+    _overlaps(rows, stack, backend)
     for kind, names, get in (("domain", backend.domain_names(), backend.domain_xml),
                              ("network", backend.network_names(), backend.network_xml)):
         for name in names:

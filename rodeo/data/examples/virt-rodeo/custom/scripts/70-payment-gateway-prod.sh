@@ -1,9 +1,11 @@
 #!/bin/bash
 # virt-rodeo copy of virt-workshop's 70-webserver-prod.sh, shaped like the
 # Instruqt image the suse-virt-rodeo track was written against: chapter 4
-# live-migrates `payment-gateway-prod` and SSHes to it as `sles` at the
+# live-migrates `webserver-prod` and SSHes to it as `sles` at the
 # hard-coded 192.168.122.147 (its setup sets PAYMENT_GATEWAY_IP to that).
-# So here the VM is named payment-gateway-prod, gets a fixed MAC plus a
+# The track settled on the name webserver-prod in July 2026 (chapters 4, 5
+# and 6 and track_scripts all use it), so here the VM is named
+# webserver-prod (the file keeps its old name), gets a fixed MAC plus a
 # libvirt DHCP reservation for .147 (a reservation, so the DHCP pool never
 # hands .147 to another VM), and cloud-init adds a `sles` user holding the
 # same keys. virt-workshop's own script is unchanged.
@@ -62,7 +64,7 @@ NET="${NS}/${NET_NAME}"
 IMAGE_NS="official-images"
 IMAGE_HTTP_URL="http://192.168.122.1:8889/Leap-16.0-Minimal-VM.x86_64-Cloud.qcow2"
 IMAGE_DISPLAY_NAME="Leap-16.0-Minimal-VM.x86_64-Cloud.qcow2"
-VM_NAME="payment-gateway-prod"
+VM_NAME="webserver-prod"
 GATEWAY_MAC="52:54:00:12:01:47"
 GATEWAY_IP="192.168.122.147"
 

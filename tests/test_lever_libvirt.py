@@ -81,3 +81,48 @@ def test_plan_on_test_driver_is_all_ok(host):
     assert not bad, bad
     assert not any(r.get("reboot_needed") for r in rows.values())
 
+
+
+APPLY_STACK = {
+    "v": "0.2", "id": "8e3f4d52-6071-4c93-9da4-c5e6f708192a", "name": "lva",
+    "owner": "ci", "host": "test",
+    "networks": [{"name": "lab", "kind": "nat", "cidr": "192.168.151.0/24"}],
+    "vms": [
+        {"name": "a1", "memory_mib": 1024, "vcpus": 1, "autostart": True,
+         "disks": [{"name": "root", "size_gib": 2}],
+         "nics": [{"name": "mgmt", "network": "lab", "ip": "192.168.151.10"}]},
+        {"name": "a2", "memory_mib": 1024, "vcpus": 1, "firmware": "efi",
+         "disks": [{"name": "root", "size_gib": 2}],
+         "nics": [{"name": "mgmt", "network": "lab", "boot": 1}]},
+    ],
+}
+
+
+def test_apply_and_destroy_on_test_driver(tmp_path):
+    """apply, plan all ok, second apply does nothing, destroy leaves nothing of ours."""
+    from rodeo.lever.apply import Paths, apply, destroy
+    from rodeo.lever.writer import LibvirtWriter
+
+    class TestDriverWriter(LibvirtWriter):
+        def prepare_domain_xml(self, xml):
+            return xml.replace("<domain type='kvm'>", "<domain type='test'>", 1)
+
+    paths = Paths(images=tmp_path / "images", seeds=tmp_path / "seeds", pool=str(tmp_path / "pool"))
+    backend, writer = LibvirtBackend(URI), TestDriverWriter(URI)
+    try:
+        out = apply(APPLY_STACK, backend, writer, paths=paths, wait_s=10)
+        assert {a["name"] for a in out["actions"] if a["action"] == "create"} >= {
+            "lva-a1", "lva-a2", "lva-lab"}
+        rows = plan(APPLY_STACK, backend)["rows"]
+        bad = {r["name"]: (r["state"], r["diff"]) for r in rows if r["state"] != "ok"}
+        assert not bad, bad
+        again = apply(APPLY_STACK, backend, writer, paths=paths, wait_s=10)
+        assert again["actions"] == [], again["actions"]
+        assert {v["name"]: v["readiness"] for v in again["inventory"]["vms"]} == {
+            "a1": "powered_on", "a2": "powered_on"}
+    finally:
+        gone = destroy(APPLY_STACK, backend, writer, paths=paths)
+    assert {a["name"] for a in gone["actions"] if a["kind"] != "volume"} == {
+        "lva-a1", "lva-a2", "lva-lab"}
+    assert not [n for n in backend.domain_names() if n.startswith("lva-")]
+    assert not [n for n in backend.network_names() if n.startswith("lva-")]

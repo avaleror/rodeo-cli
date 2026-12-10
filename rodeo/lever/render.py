@@ -178,6 +178,28 @@ def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:
     return _bytes(lines)
 
 
+def _dns(stack: dict, net: dict) -> list[str]:
+    """v 0.3: the local domain, a name per VM with a fixed ip here, then dns_hosts.
+    libvirt takes one <host> per ip, so names for the same ip share it."""
+    if stack["v"] == "0.2" or "domain" not in net:
+        return []
+    domain = net["domain"]
+    names: dict[str, list[str]] = {}
+    pairs = [(nic["ip"], f"{vm['name']}.{domain}") for vm in stack["vms"]
+             for nic in vm["nics"] if nic["network"] == net["name"] and "ip" in nic]
+    pairs += [(h["ip"], h["hostname"]) for h in net.get("dns_hosts", [])]
+    for ip, name in pairs:
+        if name not in names.setdefault(ip, []):
+            names[ip].append(name)
+    lines = [f"  <domain name={_a(domain)} localOnly='yes'/>", "  <dns>"]
+    for ip, hostnames in names.items():
+        lines.append(f"    <host ip='{ip}'>")
+        lines += [f"      <hostname>{_t(n)}</hostname>" for n in hostnames]
+        lines.append("    </host>")
+    lines.append("  </dns>")
+    return lines
+
+
 def _network(stack: dict, net: dict, resolved: dict) -> bytes:
     cidr = ipaddress.ip_network(net["cidr"], strict=False)
     if cidr.prefixlen > 30:
@@ -190,6 +212,7 @@ def _network(stack: dict, net: dict, resolved: dict) -> bytes:
         *_mark(stack, "  "),
         "  <forward mode='nat'/>",
         f"  <bridge name={_a(nat_bridge(stack['id'], net['name']))} stp='on' delay='0'/>",
+        *_dns(stack, net),
         f"  <ip address='{gateway}' netmask='{cidr.netmask}'>",
         "    <dhcp>",
         f"      <range start='{cidr.network_address + cidr.num_addresses // 2}'"

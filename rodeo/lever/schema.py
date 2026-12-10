@@ -64,6 +64,13 @@ def check_stack(doc: Any, where: str = "stack") -> dict:
                          | {k for d in vm["disks"] for k in ("cache", "io") if k in d})
             if new:
                 problems.append(f"vm {vm['name']}: {', '.join(new)} need v 0.3")
+        for net in doc["networks"]:
+            new = sorted({"domain", "dns_hosts"} & net.keys())
+            if new:
+                problems.append(f"network {net['name']}: {', '.join(new)} need v 0.3")
+    for net in doc["networks"]:
+        if "dns_hosts" in net and "domain" not in net:
+            problems.append(f"network {net['name']}: dns_hosts needs domain")
     if d := _dupes([vm["name"] for vm in doc["vms"]]):
         problems.append(f"duplicate vm names: {', '.join(d)}")
     if d := _dupes([n["name"] for n in doc["networks"]]):

@@ -105,6 +105,8 @@ APPLY_STACK_V3["v"] = "0.3"
 APPLY_STACK_V3["vms"][0]["description"] = "rodeo:plan=lva & <ci>"
 APPLY_STACK_V3["vms"][1].update(clock="plain", iothread=False)
 APPLY_STACK_V3["vms"][1]["disks"][0].update(cache="writeback", io="threads")
+APPLY_STACK_V3["networks"][0].update(domain="rodeo.lab", dns_hosts=[
+    {"ip": "192.168.151.20", "hostname": "virtualization.rodeo.lab"}])
 
 
 @pytest.mark.parametrize("stack", [APPLY_STACK, APPLY_STACK_V3], ids=["v0.2", "v0.3"])

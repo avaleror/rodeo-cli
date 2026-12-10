@@ -260,6 +260,10 @@ Contract v0.3 and `rodeo clean` through `lever destroy` (4b). The first profile 
   and no hpet, or `plain`, utc only) and `description` (free text for the domain's `<description>`).
 - These match what the Ansible `vm.xml.j2` template sets today, so a VM on lever keeps the disk
   speed and clock behaviour of one made by Ansible.
+- NAT network: `domain` (served only on that network, like `rodeo.lab` on `default` today) and
+  `dns_hosts` (extra names, such as `virtualization.rodeo.lab`). With a domain, every VM with a
+  fixed ip on the network also gets `<vm name>.<domain>`. Names for one ip share one `<host>`,
+  as libvirt wants.
 - `check_stack` refuses the new fields in a stack that says `v: 0.2`. plan and inventory do not
   change and stay at v0.2.
 - `tests/test_lever_libvirt.py` runs apply, plan and destroy on `test:///default` with a v0.2

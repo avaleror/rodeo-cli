@@ -193,3 +193,70 @@ def test_v3_plan_after_apply_is_ok():
     apply(V3_STACK, host, host, paths=paths, wait_s=0)
     rows = plan(V3_STACK, host)["rows"]
     assert {r["state"] for r in rows} == {"ok"}, rows
+
+
+def _v3_with_dns():
+    stack = copy.deepcopy(V3_STACK)
+    stack["vms"][0]["nics"][0]["ip"] = "192.168.161.9"
+    stack["networks"][0].update(domain="rodeo.lab", dns_hosts=[
+        {"ip": "192.168.161.10", "hostname": "virtualization.rodeo.lab"},
+        {"ip": "192.168.161.9", "hostname": "rancher.rodeo.lab"},
+        {"ip": "192.168.161.9", "hostname": "a.rodeo.lab"},
+    ])
+    return stack
+
+
+def test_v3_nat_dns():
+    import xml.etree.ElementTree as ET
+
+    from rodeo.lever.render import render
+
+    out = render(_v3_with_dns())
+    xml = next(b for p, b in out.items() if "/network-" in p)
+    root = ET.fromstring(xml.split(b"\n", 1)[1])
+    assert root.find("domain").attrib == {"name": "rodeo.lab", "localOnly": "yes"}
+    hosts = {h.get("ip"): [n.text for n in h.findall("hostname")] for h in root.find("dns")}
+    assert hosts == {"192.168.161.9": ["a.rodeo.lab", "rancher.rodeo.lab"],
+                     "192.168.161.10": ["virtualization.rodeo.lab"]}
+    children = [c.tag for c in root]
+    assert children.index("bridge") < children.index("domain") < children.index("dns") < children.index("ip")
+
+
+def test_v3_dns_rules():
+    from rodeo.lever.errors import LeverSchemaError
+    from rodeo.lever.render import render
+    from rodeo.lever.schema import check_stack
+
+    check_stack(_v3_with_dns())
+    no_domain = _v3_with_dns()
+    del no_domain["networks"][0]["domain"]
+    with pytest.raises(LeverSchemaError, match="dns_hosts needs domain"):
+        check_stack(no_domain)
+    old = _v3_with_dns()
+    old["v"] = "0.2"
+    for vm in old["vms"]:
+        for k in ("iothread", "clock", "description"):
+            vm.pop(k, None)
+        for d in vm["disks"]:
+            d.pop("cache", None), d.pop("io", None)
+    with pytest.raises(LeverSchemaError, match="network lab: dns_hosts, domain need v 0.3"):
+        check_stack(old)
+    bad = _v3_with_dns()
+    bad["networks"][0]["domain"] = "Rodeo_Lab"
+    with pytest.raises(LeverSchemaError):
+        check_stack(bad)
+    plain = copy.deepcopy(V3_STACK)
+    xml = next(b for p, b in render(plain).items() if "/network-" in p)
+    assert b"<dns>" not in xml and b"<domain" not in xml
+
+
+def test_v3_dns_plan_after_apply_is_ok():
+    from rodeo.lever.apply import Paths, apply
+    from rodeo.lever.plan import plan
+    from tests.test_lever_apply import FakeHost
+
+    host = FakeHost()
+    paths = Paths(images=Path("/nonexistent/images"), seeds=Path("/nonexistent/seeds"), pool="/p")
+    stack = _v3_with_dns()
+    apply(stack, host, host, paths=paths, wait_s=0)
+    assert {r["state"] for r in plan(stack, host)["rows"]} == {"ok"}

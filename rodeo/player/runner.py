@@ -340,6 +340,9 @@ class Runner:
         self.system_path = system_path
         self._bin = self._install_agent()
         self._state = self._load_state()
+        # (chapter index, script kind) while a script runs, else None. The
+        # server reads it from another thread to say which step a move is on.
+        self.running: tuple[int, str] | None = None
 
     # -- state --------------------------------------------------------------
 
@@ -444,7 +447,11 @@ class Runner:
             return None
         timeout = self.check_timeout if kind == "check" else self.script_timeout
         argv = [str(script)] if os.access(script, os.X_OK) else ["/bin/bash", str(script)]
-        code, out, timed_out, took = self.run_command(argv, cwd=ch.path, timeout=timeout)
+        self.running = (index, kind)
+        try:
+            code, out, timed_out, took = self.run_command(argv, cwd=ch.path, timeout=timeout)
+        finally:
+            self.running = None
         if timed_out:
             out += f"\n[rodeo player] {kind} timed out after {timeout:g}s and was killed\n"
         result = ScriptResult(index, kind, code, out, took, timed_out)

@@ -326,6 +326,7 @@ class Player:
         r = self.runner
         with self._lock:
             busy, last, pos, started = self._busy, self._last, dict(self._pos), self._started
+        running = r.running if busy else None
         return {
             "title": self.cfg.title,
             "chapters": [self._chapter_summary(c) for c in r.chapters],
@@ -336,6 +337,10 @@ class Player:
             "readable": max([pos["current"], *pos["completed"]]),
             "busy": busy,
             "busy_seconds": round(time.time() - started) if busy and started else 0,
+            # Which script the move is on: a passed check then runs the next
+            # chapter's setup under the same move, and the page must not keep
+            # saying "Checking your work" through it.
+            "busy_script": {"chapter": running[0], "kind": running[1]} if running else None,
             "last": last,
             "tabs": self.tabs(pos["current"]),
             "guide_url": self.cfg.guide_url,

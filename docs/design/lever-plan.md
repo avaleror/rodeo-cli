@@ -95,7 +95,7 @@ Each phase lists what ships, where it is tested and when it is done. "BM" is the
 
 ### Phase 2 (rest): inventory from `rodeo up`
 
-- Ships: `rodeo up` writes `~/.rodeo/state/<plan>.inventory.json` beside the lab state, after the `vms` phase and at the end of the deploy. It is the v0.2 inventory as libvirt holds the lab: per VM the domain, UUID, readiness and NICs with MAC, network and the definition's IP. VM names and NIC roles come from `build_inventory` (`rodeo/inventory.py`). Nothing reads it yet, so a failure to write it is a warning. Each lab gets a random stack id, kept in its state file, so later phases have a stable identity. `rodeo clean` removes the file and keeps the id.
+- Ships: `rodeo up` writes `~/.rodeo/state/<plan>.inventory.json` beside the lab state, after the `vms` phase and at the end of the deploy. It is the v0.2 inventory as libvirt holds the lab: per VM the domain, UUID, readiness and NICs with MAC, network and the definition's IP. VM names and NIC roles come from `build_inventory` (`rodeo/inventory.py`). Nothing reads it yet, so a failure to write it is a warning. Each lab gets a random stack id, kept in its state file (`~/.rodeo/state/<plan>.yaml`, key `lever.stack_id`), so later phases have a stable identity. `rodeo clean` removes the file and keeps the id (`rodeo/lab_inventory.py`).
 - Tests: unit tests for the file and its schema on every shipped profile, in CI. One `rancher-test` deploy on BM to read the real file.
 - Done when: every profile writes a valid `inventory.json` and nothing else changes.
 - Back to `main`: PR 1. No flag needed (one new file per lab).

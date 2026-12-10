@@ -50,6 +50,7 @@ class FakeHost:
         self.objs = {"domain": {}, "network": {}}
         self.pools: dict[str, set[str]] = {}
         self.vol_backing: dict[str, str | None] = {}
+        self.vol_capacity: dict[str, int] = {}
         self.defines = 0
 
     # backend
@@ -155,6 +156,10 @@ class FakeHost:
         assert name not in self.pools[pool]
         self.pools[pool].add(name)
         self.vol_backing[name] = backing
+        self.vol_capacity[name] = size_gib << 30
+
+    def volume_capacity(self, pool, name):
+        return self.vol_capacity[name]
 
     def delete_volume(self, pool, name):
         self.pools[pool].remove(name)

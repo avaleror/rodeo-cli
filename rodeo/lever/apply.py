@@ -11,7 +11,8 @@ apply runs plan first and acts on its rows:
 - delete: remove what carries this stack's mark and is no longer in the stack.
 
 Storage: one `lever` dir pool per host (D6). A disk is a qcow2 volume
-`<short id>-<vm>-<disk>.qcow2`, created once and never resized; with an image it uses
+`<short id>-<vm>-<disk>.qcow2`, created once and never resized (an existing volume
+of another size than `size_gib` stops apply before any define); with an image it uses
 the verified local copy as backing store. A volume in the pool that starts with this
 stack's short id and is no longer wanted is deleted, after the domains that went.
 
@@ -100,9 +101,9 @@ def apply(stack: dict, backend: Backend, writer, paths: Paths | None = None,
     rows = plan(stack, backend)["rows"]
     conflicts = [r for r in rows if r["state"] == "conflict"]
     if conflicts:
-        raise LeverError("conflict, nothing changed: " + "; ".join(
-            f"{r['kind']} {r['name']} is held by {r.get('holder', '?')}"
-            + "".join(f" ({line})" for line in r["diff"]) for r in conflicts))
+        raise LeverError("conflict, nothing changed: " + "; ".join(map(_conflict, conflicts)))
+    writer.ensure_pool(POOL, paths.pool)
+    _check_sizes(stack, writer)
 
     data = _rendered(stack)
     report = Report()
@@ -161,9 +162,35 @@ def apply(stack: dict, backend: Backend, writer, paths: Paths | None = None,
     return out
 
 
+def _conflict(r: dict) -> str:
+    holder = r.get("holder", "?")
+    out = f"{r['kind']} {r['name']} is held by {holder}" + "".join(
+        f" ({line})" for line in r["diff"])
+    if holder == "unmarked" and r["kind"] == "domain":
+        out += (f". The name {r['name']} belongs to a lab built without lever, run "
+                "`rodeo clean` on that lab before using provisioner lever")
+    return out
+
+
+def _check_sizes(stack: dict, writer) -> None:
+    """Refuse a volume of this stack that exists with another size. lever never resizes."""
+    sid = short_id(stack["id"])
+    have = set(writer.volume_names(POOL))
+    for vm in stack["vms"]:
+        for disk in vm["disks"]:
+            vol = f"{sid}-{vm['name']}-{disk['name']}.qcow2"
+            if vol not in have:
+                continue
+            size = writer.volume_capacity(POOL, vol)
+            if size != disk["size_gib"] * GIB:
+                raise LeverError(
+                    f"vm {vm['name']} disk {disk['name']}: volume {vol} is {size / GIB:g} GiB, "
+                    f"the stack wants {disk['size_gib']} GiB; lever never resizes, nothing "
+                    "changed")
+
+
 def _storage(stack: dict, writer, paths: Paths, base_dir: Path | None,
              fetch: Callable[[str, Path], None], report: Report) -> set[str]:
-    writer.ensure_pool(POOL, paths.pool)
     sid = short_id(stack["id"])
     have = set(writer.volume_names(POOL))
     wanted = set()

@@ -20,9 +20,6 @@ def _libvirt():
     except ImportError as e:
         raise LeverError("lever needs libvirt-python to talk to libvirt: "
                          "pip install libvirt-python") from e
-    # Every lookup of an absent object is an expected answer here, and errors reach
-    # the caller as exceptions: keep libvirt's default handler off stderr.
-    libvirt.registerErrorHandler(lambda _ctx, _err: None, None)
     return libvirt
 
 

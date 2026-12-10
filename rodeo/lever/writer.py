@@ -156,6 +156,11 @@ class LibvirtWriter:
         parts.append("</volume>")
         self._call(f"create volume {name}", self._pool(pool).createXML, "".join(parts), 0)
 
+    def volume_capacity(self, pool: str, name: str) -> int:
+        """Capacity of the volume in bytes."""
+        vol = self._call(f"volume {name}", self._pool(pool).storageVolLookupByName, name)
+        return int(self._call(f"info volume {name}", vol.info)[1])
+
     def delete_volume(self, pool: str, name: str) -> None:
         vol = self._call(f"volume {name}", self._pool(pool).storageVolLookupByName, name)
         self._call(f"delete volume {name}", vol.delete, 0)

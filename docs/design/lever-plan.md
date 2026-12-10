@@ -2,7 +2,7 @@
 
 Status: proposal, 2026-12-10. Owner: Andrés Valero. Readers: anyone who works on rodeo-cli.
 
-This page is the working plan for finishing lever, the infra layer of rodeo-cli. It says why the split is worth doing, how the work runs on a long-lived branch, how each phase comes back to `main` behind a flag, how each step is tested and what stays out. The design behind it is in the private `rodeo-lever-design` repo (docs/13 model, docs/16 phased plan). What already ships is in [lever.md](lever.md).
+This page is the working plan for finishing lever, the infra layer of rodeo-cli. It says why the split is worth doing, how the work runs on a long-lived branch, how each phase comes back to `main` behind a flag, how each step is tested and what stays out. How lever fits architecture v2 (PR #102) and the order of work with it are in [unified-plan.md](unified-plan.md). The design behind lever is in the private `rodeo-lever-design` repo (docs/13 model, docs/16 phased plan). What already ships is in [lever.md](lever.md).
 
 ## Summary
 
@@ -141,11 +141,12 @@ Each phase lists what ships, where it is tested and when it is done. "BM" is the
 - Each flip: deploy, check the product comes up, run the profile's checks, rerun (must be a no-op for infra), destroy. Then one AWS run of the same profile only if the flip changed something AWS-specific or the profile does not fit on BM.
 - Not in scope: `target: instruqt` (refused), `lab-in-a-box` (its own engine, Raúl's area).
 - Done when: every profile in the table has passed its flip test on lever.
-- Back to `main`: PR 3 carries the flag, the glue and the first flip (`rancher-test`). Later flips go in small PRs, one or two profiles each. No flips in event weeks (D8).
+- Back to `main`: PR 3 carries the flag, the glue and the first flip (`rancher-test`). It goes first in phase 4, around day 6 to 9, because it is the meeting point with the `native` merge of architecture v2 ([unified-plan.md](unified-plan.md), U6). Later flips go in small PRs, one or two profiles each, that touch only the profile's `rodeo-plan.yaml` and definition. No flips in event weeks (D8).
 - Size: about 4 days on BM, about 2 days on AWS.
 
 ### Phase 5: lever by default
 
+- Waits until the `native` merge has passed its parity test for the profiles involved ([unified-plan.md](unified-plan.md)).
 - Ships: `provisioner` defaults to `lever` on every target except `instruqt`. On those targets, the dead code goes: `vm_setup.yml`, `storage_setup.yml` and name-hint discovery stop being reachable. They stay in the tree for the Instruqt path only, marked as such, until the Instruqt contract ends.
 - Tests: the full release smoke (`scripts/smoke-aws.sh`) on lever, plus one bare-metal smoke. A fleet of two `virt-rodeo` labs with portal and player on AWS.
 - Done when: release smoke green on lever, and a release carries it to `STABLE` through the normal path (smoke, then `scripts/promote-stable.sh`).
@@ -161,6 +162,7 @@ Each phase lists what ships, where it is tested and when it is done. "BM" is the
 | first production stack, or the SVMM team asks | a `lever` package from this repo (design docs/06 option B) |
 | SVMM API covers what lever needs | SVMM backend behind `rodeo/lever/backend.py` |
 | a host floor of libvirt 11.0.0 or newer | VLAN on plain Linux bridges as an option |
+| a production deploy needs hosts and VMs in one plan | lever manages cloud hosts too (today they stay in `rodeo/providers/`, U5) |
 
 ## Where each kind of test runs
 
@@ -208,7 +210,7 @@ About 12 working days, with a few days of margin for a libvirt or Harvester surp
 | Item | Relation |
 |---|---|
 | #345 lever skeleton | its goal (plan, apply, destroy) is phases 3 and 4. Retitle it as the tracking issue for this plan, or close it with a pointer here |
-| #102 architecture v2 (Raúl) | engines (`native`, `lab-in-a-box`) sit above lever. lever is the VM layer the `native` engine would call. Worth a talk with Raúl so the vocabulary lines up |
+| #102 architecture v2 (Raúl) | the frame for everything. lever is the VM layer inside the `native` engine. Order and glossary in [unified-plan.md](unified-plan.md) |
 | #216 Instruqt mixed deployments (Raúl) | touches the `instruqt` target, which this plan leaves alone |
 | #331 Rancher workshop chapters, #214 portal language, #175 cost tags | workshop layer, unaffected |
 

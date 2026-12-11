@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .config import provisioner
 from .inventory import _fallback_flavor_name, build_inventory, plan_vm_rows, vm_flavor_map
 
 
@@ -142,7 +143,8 @@ def collect_drift(cfg: dict, actual: dict | None = None) -> DriftReport:
     if actual is not None:
         report.net_active = bool(actual.get("net_active"))
         # Only when the key is present: unit tests can omit net_xml.
-        if actual.get("net_xml") is not None:
+        # Lever owns the lab network, so `default` holds none of its DHCP hosts.
+        if actual.get("net_xml") is not None and provisioner(cfg) != "lever":
             _collect_dhcp_drift(cfg, report, str(actual["net_xml"]))
 
     for name, spec in vm_rows:

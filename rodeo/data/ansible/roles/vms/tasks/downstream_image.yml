@@ -82,7 +82,7 @@
 - name: Build downstream cloud-init seed ISOs
   ansible.builtin.command: >
     xorriso -as mkisofs
-    -V cidata -J -r
+    -V cidata -J -r{{ ' --modification-date=1970010100000100 --set_all_file_dates 1970010100000100' if lever_provisioned | default(false) | bool else '' }}
     -o '{{ image_dir }}/{{ item.name }}-cloud-init.iso'
     /tmp/{{ item.name }}-cloud-init/meta-data
     /tmp/{{ item.name }}-cloud-init/user-data

@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.45.0](https://github.com/avaleror/rodeo-cli/compare/v0.44.0...v0.45.0) (2026-12-11)
+
+
+### Features
+
+* **lever:** apply and destroy one stack on one host ([#374](https://github.com/avaleror/rodeo-cli/issues/374)) ([1cc1560](https://github.com/avaleror/rodeo-cli/commit/1cc1560b3b2abbe560c3f045b5d7a4b46aa1f02d))
+* **lever:** contract v0.3 and rodeo clean through lever destroy ([#376](https://github.com/avaleror/rodeo-cli/issues/376)) ([79f27be](https://github.com/avaleror/rodeo-cli/commit/79f27bee0c263a786f3f190865117db64e19a2e0))
+* **lever:** plan reports a NAT range that overlaps an active network ([#380](https://github.com/avaleror/rodeo-cli/issues/380)) ([df87468](https://github.com/avaleror/rodeo-cli/commit/df874684762636566a490d21b69015c78b33deaf))
+* **lever:** provisioner flag and the vms phase hook, no profile on lever yet ([#375](https://github.com/avaleror/rodeo-cli/issues/375)) ([b3d1075](https://github.com/avaleror/rodeo-cli/commit/b3d10755499e71f1e503f3439b8569d3d2a08d65))
+* **lever:** rancher-test on lever (lever phase 4c) ([#379](https://github.com/avaleror/rodeo-cli/issues/379)) ([08a1256](https://github.com/avaleror/rodeo-cli/commit/08a12560f0cf31a7ad5eb67e4e824ae80380993c))
+* **lever:** rodeo up writes the lab's lever inventory beside its state ([#371](https://github.com/avaleror/rodeo-cli/issues/371)) ([59b03de](https://github.com/avaleror/rodeo-cli/commit/59b03ded33e9258cac6c54fa0e45dcd30dce74bc))
+
+
+### Bug Fixes
+
+* **lever:** hardening from the [#378](https://github.com/avaleror/rodeo-cli/issues/378) review (T2 to T5) ([#381](https://github.com/avaleror/rodeo-cli/issues/381)) ([80e63d2](https://github.com/avaleror/rodeo-cli/commit/80e63d28f45afbf1290d9a15fac4e8d9ff5ef5c9))
+* **player:** keep the rest of a step after a stray &lt;/div&gt; ([#368](https://github.com/avaleror/rodeo-cli/issues/368)) ([3fdb21d](https://github.com/avaleror/rodeo-cli/commit/3fdb21d5e21ecdf0d41f1a337b6c695f1121c886))
+* **virt-rodeo:** create the prod/default KeyPair the track expects ([#369](https://github.com/avaleror/rodeo-cli/issues/369)) ([f061e1a](https://github.com/avaleror/rodeo-cli/commit/f061e1a881af6ba8a3d68c2b4ad212bd4a1143b0))
+
+
+### Documentation
+
+* **lever:** short plan on main, matching the code ([#382](https://github.com/avaleror/rodeo-cli/issues/382)) ([c8e8200](https://github.com/avaleror/rodeo-cli/commit/c8e8200a422236cd0eead79983f1bd663a830c36))
+
 ## [0.44.0](https://github.com/avaleror/rodeo-cli/compare/v0.43.1...v0.44.0) (2026-12-09)
 
 

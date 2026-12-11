@@ -117,15 +117,19 @@ def test_stopping_default_refuses_when_its_vms_run():
 
 def test_lever_hosts_stop_the_default_network():
     (t,) = _stop_default_tasks()
-    mod = t["community.libvirt.virt_net"]
-    assert mod["name"] in ("default", "{{ libvirt_network_name }}")
-    assert mod.get("autostart") in (False, "no", "false")
+    # virt_net ignores autostart when it handles state, so autostart has its own task.
+    off = task("images.yml", "Turn off autostart of libvirt's default network")
+    assert "autostart" not in t["community.libvirt.virt_net"]
+    assert off["community.libvirt.virt_net"].get("autostart") in (False, "no", "false")
+    assert off["when"] == t["when"]
     nets = {"libvirt_network_name": "default", "libvirt_nets": {"list_nets": ["default"]}}
-    assert runs(t, **vars_(True), **nets)
-    assert not runs(t, **vars_(False), **nets)
-    # A host without a 'default' network is fine: nothing to stop. A failed stop fails.
-    assert not runs(t, **vars_(True), libvirt_network_name="default", libvirt_nets={"list_nets": []})
-    assert "failed_when" not in t
+    for x in (t, off):
+        assert x["community.libvirt.virt_net"]["name"] in ("default", "{{ libvirt_network_name }}")
+        assert runs(x, **vars_(True), **nets)
+        assert not runs(x, **vars_(False), **nets)
+        # A host without a 'default' network is fine: nothing to stop. A failed stop fails.
+        assert not runs(x, **vars_(True), libvirt_network_name="default", libvirt_nets={"list_nets": []})
+        assert "failed_when" not in x
 
 
 class FakeLv:

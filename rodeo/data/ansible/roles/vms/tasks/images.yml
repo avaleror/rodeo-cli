@@ -1,7 +1,7 @@
 ---
 # Lever's lab network reuses the default range (192.168.122.0/24) and libvirt
-# cannot run two active networks on one range. Stop it, never undefine it: the
-# ansible path still needs it. A host without it is fine.
+# cannot run two active networks on one range. Stop it and turn its autostart
+# off, never undefine it: the ansible path still needs it. A host without it is fine.
 # Stopping it under running VMs would cut another lab off its network: refuse,
 # the way network_setup.yml refuses to redefine it.
 - name: List running domains attached to libvirt's default network
@@ -37,6 +37,15 @@
   community.libvirt.virt_net:
     name: "{{ libvirt_network_name }}"
     state: inactive
+  when:
+    - lever_provisioned | default(false) | bool
+    - libvirt_network_name in libvirt_nets.list_nets
+
+# virt_net returns right after it handles `state` and never reads `autostart`,
+# so autostart needs its own task or a reboot starts default on lever's range.
+- name: Turn off autostart of libvirt's default network
+  community.libvirt.virt_net:
+    name: "{{ libvirt_network_name }}"
     autostart: false
   when:
     - lever_provisioned | default(false) | bool

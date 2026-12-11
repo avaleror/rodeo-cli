@@ -6,6 +6,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from ..inventory import harvester_vm_names
 from ..profiles import get_profile
 from ..state import load_state
 
@@ -83,7 +84,8 @@ def status_report(cfg: dict) -> dict[str, Any]:
     profile = get_profile(cfg.get("type", "suse-virt"))
     plan_name = cfg.get("name", "default")
     state = load_state(plan_name)
-    vip = cfg.get("network", {}).get("vip", "")
+    # Only Harvester labs have a cluster VIP; the config default is set for every lab
+    vip = cfg.get("network", {}).get("vip", "") if harvester_vm_names(cfg) else ""
     no_cache = getattr(profile, "no_cache_phases", frozenset()) or frozenset()
 
     vm_names = list(cfg.get("vms", {}).keys()) or list(profile.vm_names)

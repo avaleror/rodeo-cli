@@ -36,7 +36,7 @@ DEFAULT_PLAYER_DOMAIN = "rodeocli.com"
 POLL_SECONDS = 120
 
 # Flags that describe the workshop; with -f pointing at an existing file they are refused.
-_BUILD_FLAGS = ("profile", "count", "name", "region", "instance_type", "instance_tier",
+_BUILD_FLAGS = ("profile", "count", "spares", "name", "region", "instance_type", "instance_tier",
                 "subnet_id", "ttl_hours", "no_deadman", "title", "guide_url", "player_domain",
                 "no_player", "placement", "geo", "allow_other_geo")
 
@@ -163,6 +163,20 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
 TRACK_REF_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
+def remember_flags(path: Path, **flags: str | None) -> None:
+    """Keep the flags given (ref, track_ref, images_bucket) under ``lab:`` in
+    *path*, so a resume with only ``-f`` runs with the same values."""
+    given = {k: v for k, v in flags.items() if v}
+    if not given:
+        return
+    data = yaml.safe_load(path.read_text())
+    lab = data.setdefault("lab", {})
+    if all(lab.get(k) == v for k, v in given.items()):
+        return
+    lab.update(given)
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+
+
 def uses_player(inventory: FleetInventory) -> bool:
     """The workshop runs the student UI (see ``runs_player``)."""
     from ..fleet.inventory import runs_player
@@ -172,9 +186,12 @@ def uses_player(inventory: FleetInventory) -> bool:
 
 def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: float,
                   echo: Any = click.echo, sleep: Any = time.sleep,
-                  clock: Any = time.monotonic) -> tuple[str, list[str]]:
+                  clock: Any = time.monotonic, spares: int = 0) -> tuple[str, list[str]]:
     """Poll every lab until all are complete: ``("ok", [])``, ``("failed", ids)``
-    as soon as one fails, or ``("timeout", ids still building)``."""
+    as soon as one fails, or ``("timeout", ids still building)``.
+
+    With *spares* a failure is not final while at most *spares* labs failed:
+    the wait goes on until every lab is ok or failed, then returns the failed."""
     from ..fleet.deploy import apply_status_to_job
     from ..fleet.job import job_path_for, load_job, save_job
     from ..fleet import portal
@@ -212,7 +229,7 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
             ", ".join("{} {} {}/{}".format(hid, progress[hid]["current"] or "?",
                                            progress[hid]["done"], progress[hid]["total"])
                       for hid in building)))
-        if failed:
+        if failed and (len(failed) > spares or len(failed) == len(building)):
             return "failed", failed
         if not building:
             return "ok", []
@@ -227,6 +244,9 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
               help="Inventory to deploy. With --profile it is written first and must not exist yet.")
 @click.option("--profile", default=None, help="Lab profile on every host (e.g. virt-workshop).")
 @click.option("--count", default=None, type=click.IntRange(1, 200), help="Number of labs (hosts).")
+@click.option("--spares", default=None, type=click.IntRange(0, 200),
+              help="Extra labs on top of --count (default: 0). Up to this many labs may fail: "
+                   "fleet up terminates them and goes on with the rest (docs/fleet.md).")
 @click.option("--name", default=None, help="Workshop name, tags its AWS resources (default: <profile>-<date>).")
 @click.option("--region", default=None,
               help="AWS home region: the portal and operator, and the first labs (default: the "
@@ -281,15 +301,29 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                  track_ref: str | None = None, images_bucket: str | None = None,
                  trust_source_flag: bool = False, player_domain: str | None = None,
                  no_player: bool = False, placement: str | None = None, geo: str | None = None,
-                 allow_other_geo: bool = False, test_mode: bool = False) -> None:
+                 allow_other_geo: bool = False, test_mode: bool = False,
+                 spares: int | None = None) -> None:
     """Provision, deploy and open a whole workshop: one command, start to finish."""
-    from .fleet_cmd import (_approve_source, console, fleet_access_cmd, fleet_cert_cmd, fleet_deploy_cmd,
+    from .fleet_cmd import (_approve_source, console, fleet_access_cmd, fleet_cert_cmd,
+                            fleet_deploy_cmd, fleet_deprovision_cmd,
                             fleet_dns_cmd, fleet_lab_images_cmd, fleet_open_access_cmd,
                             fleet_player_setup_cmd, fleet_provision_cmd)
     from .fleet_portal_cmd import portal_info_cmd, portal_publish_cmd, portal_up_cmd
 
     if test_mode and player_domain:
         raise click.UsageError("--player-domain and --test-mode exclude each other")
+    # Checked before they are kept in the file: a bad value there would break every later load.
+    if track_ref and not TRACK_REF_RE.match(track_ref):
+        console.print("[red]✗  --track-ref takes a commit SHA (40 hex)[/red]")
+        raise SystemExit(1)
+    if ref:
+        from ..install_source import validate_ref
+
+        try:
+            ref = validate_ref(ref)
+        except ConfigError as exc:
+            console.print(f"[red]✗  {escape(str(exc))}[/red]")
+            raise SystemExit(1)
     given = {k: v for k, v in ctx.params.items() if k in _BUILD_FLAGS and v not in (None, False)}
     if inventory_path.exists():
         if given:
@@ -301,6 +335,9 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
         if not profile or not count:
             raise click.UsageError(f"{inventory_path} does not exist: give --profile and --count "
                                    "to write it, or -f <existing workshop.yaml>")
+        if count + (spares or 0) > 200:
+            raise click.UsageError(f"--count {count} plus --spares {spares} is {count + spares} labs; "
+                                   "a workshop holds at most 200")
         from ..labseed import canonical_profile
 
         profile = canonical_profile(profile)
@@ -316,7 +353,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                     f"'{profile}' keeps the dead-man switch (longer run: --ttl-hours, at most 168)")
         try:
             ttl: float | str = "off" if no_deadman else (6 if ttl_hours is None else ttl_hours)
-            data = build_inventory(profile=profile, count=count, name=name, region=region,
+            data = build_inventory(profile=profile, count=count + (spares or 0), name=name, region=region,
                                    instance_type=instance_type, instance_tier=instance_tier,
                                    subnet_id=subnet_id, ttl_hours=ttl,
                                    portal=portal, title=title, guide_url=guide_url,
@@ -326,10 +363,15 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
         except ConfigError as exc:
             console.print(f"[red]✗  {escape(str(exc))}[/red]")
             raise SystemExit(1)
+        if spares:
+            data["provider"]["spares"] = spares
         inventory_path.parent.mkdir(parents=True, exist_ok=True)
         inventory_path.write_text(yaml.safe_dump(data, sort_keys=False))
-        console.print(f"\n  Wrote [cyan]{inventory_path}[/cyan] ({data['name']}, {count} lab(s), "
+        console.print(f"\n  Wrote [cyan]{inventory_path}[/cyan] ({data['name']}, {count} lab(s)"
+                      f"{' + %d spare(s)' % spares if spares else ''}, "
                       f"{data['provider']['region']})")
+
+    remember_flags(inventory_path, ref=ref, track_ref=track_ref, images_bucket=images_bucket)
 
     def step(text: str) -> None:
         console.print(f"\n[bold cyan]==> {text}[/bold cyan]")
@@ -339,6 +381,8 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
     except ConfigError as exc:
         console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
+    # A flag not given on a resume comes from the file (remember_flags kept the given ones).
+    track_ref, images_bucket = inventory.track_ref, inventory.images_bucket
     # Before provisioning: an unapproved git lab.source would only be refused at deploy.
     from ..fleet.deploy import require_trusted_source
 
@@ -418,7 +462,31 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
 
     step(f"Wait for the labs (up to {wait_minutes} min)")
     inventory = load_inventory(inventory_path)
-    outcome, hosts = wait_for_labs(inventory, inventory_path, minutes=wait_minutes)
+    spare_count = int((inventory.provider or {}).get("spares") or 0)
+    outcome, hosts = wait_for_labs(inventory, inventory_path, minutes=wait_minutes, spares=spare_count)
+    if outcome == "failed" and len(hosts) <= spare_count:
+        # Within the spares: the failed labs go (out of the portal and the
+        # file) and the workshop goes on with the rest.
+        step(f"Drop {len(hosts)} failed lab(s), {spare_count} spare(s)")
+        console.print(f"  [yellow]⚠  {', '.join(hosts)}: failed, terminated; the spares cover them[/yellow]")
+        ctx.invoke(fleet_deprovision_cmd, inventory_path=inventory_path, host_ids=tuple(hosts), yes=True)
+        inventory = load_inventory(inventory_path)
+        left = {h.id for h in inventory.hosts}
+        dropped = len([h for h in hosts if h not in left])
+        hosts = [h for h in hosts if h in left]
+        if dropped:
+            # The spares are spent: a later resume must not provision replacements.
+            data = yaml.safe_load(inventory_path.read_text())
+            prov = data["provider"]
+            prov["count"] = max(1, int(prov["count"]) - dropped)
+            prov["spares"] = max(0, int(prov.get("spares") or 0) - dropped)
+            inventory_path.write_text(yaml.safe_dump(data, sort_keys=False))
+            inventory = load_inventory(inventory_path)
+        # A lab the terminate missed must never reach the player or the portal.
+        if hosts:
+            console.print(f"  [red]✗  {', '.join(hosts)}: still in {inventory_path} after the "
+                          "terminate[/red]")
+        outcome = "failed" if hosts else "ok"
     if outcome != "ok":
         what = "failed" if outcome == "failed" else f"not ready after {wait_minutes} min"
         console.print(f"\n  [red]✗  {', '.join(hosts)}: {what}[/red]")

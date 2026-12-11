@@ -295,6 +295,10 @@ class FleetInventory:
     # so `--ref` knows not to point the installer back at the default URL —
     # install.sh must come from the same ref it checks out.
     install_url_explicit: bool = False
+    # Kept by `fleet up` so a resume needs no flags: the track commit the
+    # player pins (40 hex) and the S3 bucket with lab images.
+    track_ref: str | None = None
+    images_bucket: str | None = None
     # None = unknown (git-source labs, or profile not declared here) — fleet
     # access shows every URL it knows how to build. Set explicitly when a
     # profile doesn't expose one of the UIs, e.g. ["harvester"] for
@@ -394,6 +398,13 @@ def load_inventory(path: str | Path) -> FleetInventory:
     # checks out.
     install_url, lab_ref = resolve_install_source(lab)
     install_url_explicit = bool(str(lab.get("install_url") or "").strip())
+    track_ref = lab.get("track_ref")
+    if track_ref is not None and not (isinstance(track_ref, str)
+                                      and re.fullmatch(r"[0-9a-f]{40}", track_ref)):
+        raise ConfigError("lab.track_ref must be a commit SHA (40 hex)")
+    images_bucket = lab.get("images_bucket")
+    if images_bucket is not None and not (isinstance(images_bucket, str) and images_bucket.strip()):
+        raise ConfigError("lab.images_bucket must be an S3 bucket name")
 
     components_raw = lab.get("components")
     lab_components: list[str] | None = None
@@ -435,9 +446,18 @@ def load_inventory(path: str | Path) -> FleetInventory:
                 c = int(provider["count"])
             except (TypeError, ValueError) as exc:
                 raise ConfigError("provider.count must be an integer") from exc
-            if c < 1 or c > 64:
-                raise ConfigError("provider.count must be between 1 and 64")
+            if c < 1 or c > 200:
+                raise ConfigError("provider.count must be between 1 and 200")
             provider["count"] = c
+        if provider.get("spares") is not None:
+            try:
+                sp = int(provider["spares"])
+            except (TypeError, ValueError) as exc:
+                raise ConfigError("provider.spares must be an integer") from exc
+            # Below the provisioned count: at least one lab is not a spare.
+            if sp < 0 or sp >= int(provider.get("count") or 0):
+                raise ConfigError("provider.spares must be 0 or more and below provider.count")
+            provider["spares"] = sp
         if "student_access" in provider:
             access = str(provider["student_access"] or "").strip().lower()
             if access not in _VALID_STUDENT_ACCESS:
@@ -515,6 +535,8 @@ def load_inventory(path: str | Path) -> FleetInventory:
         install_url=install_url,
         ref=lab_ref,
         install_url_explicit=install_url_explicit,
+        track_ref=track_ref,
+        images_bucket=images_bucket,
         lab_components=lab_components,
         provider=provider,
         operator_secrets=list(secrets_raw),

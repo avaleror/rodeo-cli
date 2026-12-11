@@ -39,6 +39,7 @@ class ClusterPhase:
     VIP_TIMEOUT        = 3600   # Harvester install: 20-60 min in nested KVM
     KUBECONFIG_TIMEOUT = 1800   # SSH for rke2.yaml lags a few min after VIP responds
     NODES_TIMEOUT      = 5400   # 3 nodes Ready: up to 90 min
+    NODES_STALL        = 600    # joiner CAPI machines but none for the first node, 10 min in a row: fail (not on instruqt)
     VIP_POLL           = 30
     SSH_POLL           = 15
     NODES_POLL         = 20
@@ -206,7 +207,7 @@ class ClusterPhase:
 
             yield LogLine(f"Waiting for {self.ready_count} Harvester nodes Ready (up to 90 min)...")
             if not (yield from self._wait_nodes_ready(drain=drain)):
-                self.error = f"Timed out after {self.NODES_TIMEOUT // 60} min waiting for nodes"
+                self.error = self.error or f"Timed out after {self.NODES_TIMEOUT // 60} min waiting for nodes"
                 return
 
             # Drain any remaining rancher-setup events and wait for it to finish.
@@ -382,6 +383,9 @@ class ClusterPhase:
         t0 = time.monotonic()
         last_log = -self.NODES_LOG_EVERY  # force a log on the first check
         drain_done = drain is None
+        stall_check = self.cfg.get("deployment_target") != "instruqt"
+        first = self.harvester_nodes[0] if self.harvester_nodes else None
+        stall_since: float | None = None
 
         while True:
             elapsed = time.monotonic() - t0
@@ -400,6 +404,24 @@ class ClusterPhase:
             if elapsed >= self.NODES_TIMEOUT:
                 yield LogLine(f"  ✗ Only {ready}/{self.ready_count} nodes Ready after {self.NODES_TIMEOUT // 60} min")
                 return False
+
+            # A first node that never registers in its embedded Rancher leaves the
+            # others waiting for a plan forever; only a rebuild fixes it.
+            if stall_check and first:
+                machines = self._capi_machines()
+                if machines and first not in machines:
+                    if stall_since is None:
+                        stall_since = elapsed
+                    if elapsed - stall_since >= self.NODES_STALL:
+                        self.error = (
+                            f"The first Harvester node ({first}) never registered in its embedded "
+                            f"Rancher, so the other nodes cannot join ({ready}/{self.ready_count} Ready). "
+                            "Only a rebuild fixes it: rodeo clean, then rodeo up"
+                        )
+                        yield LogLine(f"  ✗ {self.error}")
+                        return False
+                else:
+                    stall_since = None
 
             if elapsed - last_log >= self.NODES_LOG_EVERY:
                 m, s = divmod(int(elapsed), 60)
@@ -440,6 +462,22 @@ class ClusterPhase:
             1 for line in result.stdout.splitlines()
             if len(line.split()) >= 2 and line.split()[1].split(",")[0] == "Ready"
         )
+
+    def _capi_machines(self) -> list[str | None] | None:
+        """nodeRef name of every CAPI machine in fleet-local (None = no node yet);
+        None when kubectl fails."""
+        try:
+            result = subprocess.run(
+                ["kubectl", "--kubeconfig", str(_kubeconfig_path()), "get",
+                 "machines.cluster.x-k8s.io", "-n", "fleet-local", "-o", "json"],
+                capture_output=True, text=True, timeout=30,
+            )
+            if result.returncode != 0:
+                return None
+            items = json.loads(result.stdout).get("items", [])
+        except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
+            return None
+        return [((m.get("status") or {}).get("nodeRef") or {}).get("name") for m in items]
 
     def _apply_longhorn_settings(self) -> Generator[DeployEvent, None, None]:
         """Best-effort: lower Longhorn's reserved-disk-space floor for this lab's

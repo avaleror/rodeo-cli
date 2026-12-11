@@ -360,6 +360,8 @@ made by lever looks like one made by Ansible to every command that is not lever.
   It never deletes it. A host with no `default` network skips the stop, and a stop that fails
   fails the deploy. When running VMs still use `default`, the role fails first and names
   them, the way `network_setup.yml` refuses to redefine the network under running VMs.
+- With `lever_provisioned`, xorriso stamps a fixed 1970 date on each seed ISO and its files,
+  so the same user-data gives the same bytes and a rerun leaves lever's seeds alone.
 - The boot phase no longer starts `default` on a lever lab.
 - `rodeo clean` of a lever lab, once lever destroy has succeeded, turns `default`'s autostart
   back on and starts it, so an Ansible lab on the same host finds `virbr0` again. A failed

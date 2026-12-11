@@ -367,7 +367,31 @@ made by lever looks like one made by Ansible to every command that is not lever.
   VMs remain, clean then removes `default` as it always has, and the next Ansible deploy
   defines it again.
 - While both share `192.168.122.0/24`, a host runs a lever lab or an Ansible lab, never both.
+- `community.libvirt.virt_net` returns right after it handles `state` and never reads
+  `autostart`, so turning `default`'s autostart off is its own task. With both in one task the
+  network stayed inactive with autostart on, and a reboot would start it on lever's range.
+- The `--reconcile` drift check skips DHCP drift on lever labs. It read the lab's DHCP hosts
+  from `default`, which holds none of them on a lever lab, so every rerun reset from `vms`.
+  Memory and vCPU drift still reset `vms`.
+- Preflight checks `jsonschema` on a lever lab, and `install.sh` gives KVM hosts the `[lever]`
+  extra. Without it `lever apply` failed after the whole Ansible payload had run.
+
+### Verified on bare metal (2026-12-10 and 12-11)
+
+Host: 16 CPUs, 62 GiB, libvirt 11.4. `rancher-test` with `--provisioner lever`:
+
+- On a host with no `default`, then on a host with libvirt's stock `default`: lever made the
+  network, three volumes and three domains. Rancher was up in about 2:45 and both downstream
+  clusters (`k3s-single`, `rke2-single`) went `READY` in 5 to 6.5 minutes.
+- A second `rodeo up` skipped every phase, and `lever plan` was all `ok`.
+- With an Ansible `rancher-test` running, a lever deploy stopped in the vms role and named the
+  three VMs. Nothing on the host changed.
+- After a reboot, `lever-4c-lab` came back active, `default` stayed down with autostart off,
+  `libvirt-guests` restarted the three VMs, and Rancher answered 69 s after boot with both
+  clusters `READY`.
+- `rodeo clean` removed the domains, network, volumes, seed, images, hash cache and inventory.
+  An Ansible `rancher-test` deployed on the same host afterwards worked end to end.
 
 ### What stays out
 
-Other profiles. The full bare-metal run of `rancher-test` on lever comes before this merges.
+Other profiles, and making lever the default for `rancher-test`: the bundled plan stays on `ansible` until Andrés moves it.

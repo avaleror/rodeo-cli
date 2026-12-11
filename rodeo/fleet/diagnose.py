@@ -59,7 +59,13 @@ def collect_script(
         'for f in $(ls -t "$HOME/.rodeo/logs"/*.log 2>/dev/null | head -n 6); do '
         'bn=$(basename "$f"); '
         '[ "$bn" = "fleet-up.log" ] && continue; '
+        'case "$bn" in harvester-stall-*) continue;; esac; '
         'tail -n "$N" "$f" > "$TMP/logs/$bn"; '
+        "done; "
+        # Join-stall evidence comes back whole (50 MB cap), never tailed.
+        'for f in "$HOME/.rodeo/logs"/harvester-stall-*.log; do '
+        '[ -f "$f" ] || continue; '
+        'head -c 52428800 "$f" > "$TMP/logs/$(basename "$f")"; '
         "done; fi; "
         'if [ -d "$HOME/.rodeo/state" ]; then '
         'mkdir -p "$TMP/meta/state"; '

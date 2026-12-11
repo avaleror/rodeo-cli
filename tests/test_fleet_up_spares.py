@@ -18,7 +18,8 @@ def calls(monkeypatch):
     seen: list[tuple[str, dict]] = []
     for module, names in ((fleet_cmd, ("fleet_provision_cmd", "fleet_deploy_cmd", "fleet_open_access_cmd",
                                        "fleet_access_cmd", "fleet_lab_images_cmd", "fleet_dns_cmd",
-                                       "fleet_cert_cmd", "fleet_player_setup_cmd", "fleet_deprovision_cmd")),
+                                       "fleet_cert_cmd", "fleet_player_setup_cmd", "fleet_deprovision_cmd",
+                                       "fleet_diagnose_cmd")),
                           (fleet_portal_cmd, ("portal_up_cmd", "portal_publish_cmd", "portal_info_cmd"))):
         for name in names:
             monkeypatch.setattr(module, name, lambda _n=name, **kw: seen.append((_n, kw)))

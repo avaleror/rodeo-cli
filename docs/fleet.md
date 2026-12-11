@@ -301,7 +301,12 @@ The dropped labs also come off `provider.count` and `provider.spares`, so a
 later resume does not provision replacements. A lab whose first Harvester node
 never registers in its embedded Rancher (the other nodes then wait forever) now
 fails after 10 minutes of that, so it no longer holds the others for the whole
-`--wait-minutes`.
+`--wait-minutes`. That stall leaves its evidence on the lab host in
+`~/.rodeo/logs/harvester-stall-<utc>.log` (full rancherd and rancher-system-agent
+journals of every Harvester node, the CAPI machines, the Rancher log).
+`rodeo fleet diagnose` brings that file back whole, and `fleet up` runs it on
+the failed labs before it drops them. Before a manual `rodeo clean`, run
+`rodeo fleet diagnose -f workshop.yaml --host <id>` to keep it.
 
 Spares nobody claims cost money until the end: remove them once the students
 are in with `rodeo fleet deprovision -f workshop.yaml --unclaimed all --yes`

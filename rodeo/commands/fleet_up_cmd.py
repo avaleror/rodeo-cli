@@ -305,7 +305,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                  spares: int | None = None) -> None:
     """Provision, deploy and open a whole workshop: one command, start to finish."""
     from .fleet_cmd import (_approve_source, console, fleet_access_cmd, fleet_cert_cmd,
-                            fleet_deploy_cmd, fleet_deprovision_cmd,
+                            fleet_deploy_cmd, fleet_deprovision_cmd, fleet_diagnose_cmd,
                             fleet_dns_cmd, fleet_lab_images_cmd, fleet_open_access_cmd,
                             fleet_player_setup_cmd, fleet_provision_cmd)
     from .fleet_portal_cmd import portal_info_cmd, portal_publish_cmd, portal_up_cmd
@@ -469,6 +469,12 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
         # file) and the workshop goes on with the rest.
         step(f"Drop {len(hosts)} failed lab(s), {spare_count} spare(s)")
         console.print(f"  [yellow]⚠  {', '.join(hosts)}: failed, terminated; the spares cover them[/yellow]")
+        # The evidence (e.g. harvester-stall-*.log) reaches the laptop before the host goes.
+        try:
+            ctx.invoke(fleet_diagnose_cmd, inventory_path=inventory_path, labels=(), host_ids=tuple(hosts),
+                       concurrency=8, output_fmt="text", failed_only=False, outdir_opt=None, lines=500)
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 - collection must not stop the drop
+            console.print(f"  [yellow]⚠  could not collect diagnostics ({exc}); dropping anyway[/yellow]")
         ctx.invoke(fleet_deprovision_cmd, inventory_path=inventory_path, host_ids=tuple(hosts), yes=True)
         inventory = load_inventory(inventory_path)
         left = {h.id for h in inventory.hosts}

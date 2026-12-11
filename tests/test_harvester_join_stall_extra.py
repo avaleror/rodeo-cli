@@ -1,6 +1,8 @@
 """harvester-join-stall: what the acceptance test does not pin."""
 from __future__ import annotations
 
+import pytest
+
 import json
 import subprocess
 
@@ -8,6 +10,12 @@ from rodeo.engine import cluster as cluster_mod
 from rodeo.engine.cluster import ClusterPhase
 
 from .conftest import drain
+
+
+@pytest.fixture(autouse=True)
+def _no_real_commands(monkeypatch):
+    # the stall saves evidence with ssh and kubectl; these tests never reach a real host
+    monkeypatch.setattr(ClusterPhase, "_save_stall_evidence", lambda self: iter(()))
 
 
 def _phase(monkeypatch, counts, machines, target=None):

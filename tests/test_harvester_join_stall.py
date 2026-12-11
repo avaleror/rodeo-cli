@@ -4,10 +4,18 @@ the first Harvester node, for 10 minutes in a row. A slow but healthy join (firs
 machine present) waits as long as it needs. Not on the instruqt target."""
 from __future__ import annotations
 
+import pytest
+
 from rodeo.engine import cluster as cluster_mod
 from rodeo.engine.cluster import ClusterPhase
 
 from .conftest import drain
+
+
+@pytest.fixture(autouse=True)
+def _no_real_commands(monkeypatch):
+    # the stall saves evidence with ssh and kubectl; these tests never reach a real host
+    monkeypatch.setattr(ClusterPhase, "_save_stall_evidence", lambda self: iter(()))
 
 
 class _Clock:

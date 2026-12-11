@@ -419,6 +419,7 @@ class ClusterPhase:
                             "Only a rebuild fixes it: rodeo clean, then rodeo up"
                         )
                         yield LogLine(f"  ✗ {self.error}")
+                        yield from self._save_stall_evidence()
                         return False
                 else:
                     stall_since = None
@@ -447,6 +448,41 @@ class ClusterPhase:
 
             if self._sleep(self.NODES_POLL):
                 return False
+
+    def _save_stall_evidence(self) -> Iterator[LogLine]:
+        """Best-effort: full rancherd/system-agent journals of every Harvester node,
+        the CAPI machines and the Rancher log, in one file on this host."""
+        kube = ["kubectl", "--kubeconfig", str(_kubeconfig_path())]
+        node_cmd = ("sudo systemctl is-active rancherd rancher-system-agent rke2-server rke2-agent; "
+                    "sudo journalctl -u rancherd -u rancher-system-agent --no-pager -o short-iso")
+        vms = self.cfg.get("vms") or {}
+        # The node ip is the ssh destination after "--": argv, not shell (as in _fetch_kubeconfig).
+        cmds = [(node, ["ssh", "-i", str(self.ssh_key), *ssh_opts(), "--",
+                        f"{self.harvester_user}@" + str(vms.get(node, {}).get("ip")), node_cmd])
+                for node in self.harvester_nodes]
+        cmds += [("kubectl", kube + ["get", "machines.cluster.x-k8s.io", "-n", "fleet-local", "-o", "yaml"]),
+                 ("kubectl", kube + ["get", "clusters.provisioning.cattle.io", "-n", "fleet-local", "-o", "yaml"]),
+                 ("kubectl", kube + ["logs", "-n", "cattle-system", "deploy/rancher", "--tail=5000"])]
+        try:
+            stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+            path = rodeo_logs_dir() / f"harvester-stall-{stamp}.log"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("w", encoding="utf-8") as f:
+                for label, cmd in cmds:
+                    f.write(f"===== {label}: {' '.join(cmd)}\n")
+                    try:
+                        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+                        f.write(r.stdout or "")
+                        if r.stderr:
+                            f.write(f"--- stderr\n{r.stderr}")
+                        f.write(f"--- exit {r.returncode}\n\n")
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        f.write(f"--- failed: {exc}\n\n")
+                    f.flush()
+        except Exception as exc:  # noqa: BLE001 - evidence must never break the phase
+            yield LogLine(f"  ⚠ could not save the stall evidence: {exc}")
+            return
+        yield LogLine(f"  Stall evidence saved: {path}")
 
     def _count_ready_nodes(self) -> int:
         try:

@@ -95,7 +95,8 @@ def test_dropping_a_lab_spends_its_spare_so_a_resume_provisions_nothing_new(tmp_
 
     seen = []
     for name in ("fleet_provision_cmd", "fleet_deploy_cmd", "fleet_open_access_cmd", "fleet_access_cmd",
-                 "fleet_lab_images_cmd", "fleet_dns_cmd", "fleet_cert_cmd", "fleet_player_setup_cmd"):
+                 "fleet_lab_images_cmd", "fleet_dns_cmd", "fleet_cert_cmd", "fleet_player_setup_cmd",
+                 "fleet_diagnose_cmd"):
         monkeypatch.setattr(fleet_cmd, name, lambda _n=name, **kw: seen.append(_n))
 
     def _deprovision(**kw):

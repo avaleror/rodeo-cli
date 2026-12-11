@@ -98,13 +98,16 @@ def status_cmd(
     console.print("[bold]  VMs[/bold]")
     console.print(table)
 
-    vip_ok = report["vip_reachable"]
-    vip_style = "green" if vip_ok else "red"
-    vip_label = "reachable" if vip_ok else "unreachable"
-    console.print(
-        f"\n  [bold]Cluster VIP[/bold]  "
-        f"[{vip_style}]{vip} — {vip_label}[/{vip_style}]\n"
-    )
+    if vip:
+        vip_ok = report["vip_reachable"]
+        vip_style = "green" if vip_ok else "red"
+        vip_label = "reachable" if vip_ok else "unreachable"
+        console.print(
+            f"\n  [bold]Cluster VIP[/bold]  "
+            f"[{vip_style}]{vip} — {vip_label}[/{vip_style}]\n"
+        )
+    else:
+        console.print()
 
     if report.get("phases"):
         console.print("  [bold]Phases[/bold]")

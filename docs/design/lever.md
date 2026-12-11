@@ -322,3 +322,76 @@ bridges to libvirt. Labs on `ansible` get the same file as before. The vars file
   carries the mark, so the next apply sees its own object and finishes it. A test pins this.
 - `autostart` is a libvirt flag, not XML, so plan does not show it and apply sets it on every
   pass. "The second apply changed nothing" means no row changed, not "no libvirt calls".
+
+## Phase 4c: rancher-test on lever
+
+### What ships
+
+- Only `rancher-test` sets `lever_vms`, so `provisioner: lever` is accepted for it. `rancher`
+  and every other profile still refuse it. The bundled `rancher-test` plan stays on `ansible`.
+- `rodeo/lab_stack.py` builds the v0.3 stack from the plan and `build_inventory(cfg)`. Any
+  profile can reuse it later by passing its own base image and seed per VM.
+- What the stack holds:
+  - One NAT network `lab` with the cidr and domain (`rodeo.lab`) of today's `default` network.
+    `dns_hosts` carries `virtualization.<domain>` on the plan's `network.vip`, plus
+    `<hostname>.<domain>` for a node whose hostname differs from its name. Lever already adds
+    `<vm name>.<domain>` for every VM with a fixed ip.
+  - One VM per inventory node, in node order, with the domain name, UUID, lowercase MAC and ip
+    the Ansible path gives it, memory, vCPU and disk size from the plan's `resources`, and
+    `rodeo:plan=<plan>` as description.
+  - One `root` disk backed by the Ansible-built `downstream-base.qcow2` (a `file://` URL and its
+    sha256, hashed once and kept in `downstream-base.qcow2.sha256` while size and mtime match), with `libvirt.disk_cache` / `disk_io` from the plan or `none` / `native`, and the
+    Ansible-built `<vm>-cloud-init.iso` as `user_data`. A missing file is an error naming it.
+  - Stack name: the plan name lowercased, other characters turned into `-`, at most 32 chars.
+    Owner `rodeo`, host this machine.
+
+### Why the identity stays
+
+Domain names, UUIDs, MACs and the `rodeo:plan=` description are what `rodeo ssh`, `rodeo clean`
+(its plan check reads the description) and start/stop already look up. Keeping them means a lab
+made by lever looks like one made by Ansible to every command that is not lever.
+
+### The Ansible side
+
+- With `lever_provisioned`, the vms role builds the payload only: `downstream-base.qcow2`, the
+  cloud-init seeds and the `/etc/hosts` lines. It skips `rancher-vda.qcow2` and the per-node
+  overlays, since lever makes those disks.
+- Before lever applies, the role stops libvirt's `default` network and turns its autostart off.
+  It never deletes it. A host with no `default` network skips the stop, and a stop that fails
+  fails the deploy. When running VMs still use `default`, the role fails first and names
+  them, the way `network_setup.yml` refuses to redefine the network under running VMs.
+- The boot phase no longer starts `default` on a lever lab.
+- `rodeo clean` of a lever lab, once lever destroy has succeeded, turns `default`'s autostart
+  back on and starts it, so an Ansible lab on the same host finds `virbr0` again. A failed
+  destroy, an Ansible lab or a host without `default` leaves the network alone. When no other
+  VMs remain, clean then removes `default` as it always has, and the next Ansible deploy
+  defines it again.
+- While both share `192.168.122.0/24`, a host runs a lever lab or an Ansible lab, never both.
+- `community.libvirt.virt_net` returns right after it handles `state` and never reads
+  `autostart`, so turning `default`'s autostart off is its own task. With both in one task the
+  network stayed inactive with autostart on, and a reboot would start it on lever's range.
+- The `--reconcile` drift check skips DHCP drift on lever labs. It read the lab's DHCP hosts
+  from `default`, which holds none of them on a lever lab, so every rerun reset from `vms`.
+  Memory and vCPU drift still reset `vms`.
+- Preflight checks `jsonschema` on a lever lab, and `install.sh` gives KVM hosts the `[lever]`
+  extra. Without it `lever apply` failed after the whole Ansible payload had run.
+
+### Verified on bare metal (2026-12-10 and 12-11)
+
+Host: 16 CPUs, 62 GiB, libvirt 11.4. `rancher-test` with `--provisioner lever`:
+
+- On a host with no `default`, then on a host with libvirt's stock `default`: lever made the
+  network, three volumes and three domains. Rancher was up in about 2:45 and both downstream
+  clusters (`k3s-single`, `rke2-single`) went `READY` in 5 to 6.5 minutes.
+- A second `rodeo up` skipped every phase, and `lever plan` was all `ok`.
+- With an Ansible `rancher-test` running, a lever deploy stopped in the vms role and named the
+  three VMs. Nothing on the host changed.
+- After a reboot, `lever-4c-lab` came back active, `default` stayed down with autostart off,
+  `libvirt-guests` restarted the three VMs, and Rancher answered 69 s after boot with both
+  clusters `READY`.
+- `rodeo clean` removed the domains, network, volumes, seed, images, hash cache and inventory.
+  An Ansible `rancher-test` deployed on the same host afterwards worked end to end.
+
+### What stays out
+
+Other profiles, and making lever the default for `rancher-test`: the bundled plan stays on `ansible` until Andrés moves it.

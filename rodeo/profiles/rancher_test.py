@@ -22,3 +22,15 @@ class RancherTestProfile(RancherProfile):
         "rancher": {**RancherProfile.resources["rancher"], "vcpu": 8},
         "rke2-node": {**RancherProfile.resources["rke2-node"], "vcpu": 4},
     }
+    # Only the small lab runs on lever for now; `rancher` stays on the Ansible path.
+    lever_vms = True
+
+    def lever_stack(self, cfg: dict, stack_id: str) -> dict:
+        """Every VM boots the Ansible-built downstream-base.qcow2 with its own seed."""
+        from pathlib import Path
+
+        from ..lab_stack import lab_stack
+
+        images = Path(cfg["storage"]["image_dir"])
+        return lab_stack(cfg, stack_id, images / "downstream-base.qcow2",
+                         lambda vm: images / f"{vm}-cloud-init.iso")

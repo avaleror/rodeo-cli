@@ -39,6 +39,8 @@
   loop: "{{ downstream_nodes }}"
   loop_control:
     label: "{{ item.name }}"
+  # With provisioner: lever, lever creates these overlays itself.
+  when: not (lever_provisioned | default(false) | bool)
 
 - name: Create downstream cloud-init staging directories
   ansible.builtin.file:

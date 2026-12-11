@@ -19,6 +19,8 @@ from pathlib import Path
 
 from rich.console import Console
 
+from .config import provisioner
+
 console = Console()
 
 DEFAULT_IMAGE_DIR = "/var/lib/libvirt/images"
@@ -118,6 +120,14 @@ def _in_libvirt_group() -> bool:
     except KeyError:
         return True  # no libvirt group on this host — nothing to warn about
     return libvirt_gid in os.getgroups()
+
+
+def lever_checks(cfg: dict) -> list[tuple[str, bool, str, bool]]:
+    """Python modules a ``provisioner: lever`` lab needs; none for Ansible labs."""
+    if provisioner(cfg) != "lever":
+        return []
+    return [("python: jsonschema", _module_present("jsonschema"),
+             "Python module 'jsonschema' not importable, lever needs it: pip install 'rodeo-cli[lever]'", False)]
 
 
 def detect_pkg_mgr() -> str:
@@ -402,6 +412,7 @@ def run_preflight(cfg: dict, root: Path, phases_to_run: list[str] | None = None)
             f"python: {mod}", _module_present(mod),
             f"Python module '{mod}' not importable — run: sudo rodeo install-deps", False,
         ))
+    checks.extend(lever_checks(cfg))
     for tool in OPTIONAL_TOOLS:
         checks.append((tool, shutil.which(tool) is not None,
                        f"{tool} not found in PATH (needed for 'attach', 'ssh', and some fallbacks)", True))

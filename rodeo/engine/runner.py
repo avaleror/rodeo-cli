@@ -565,13 +565,16 @@ class DeployRunner:
         try:
             from .libvirt import LibvirtDriver
             with LibvirtDriver(uri) as lv:
-                yield LogLine("Ensuring libvirt network (virbr0) is up...")
-                try:
-                    lv.net_start("default")
-                    lv.net_set_autostart("default", True)
-                    yield LogLine("  virbr0 active.")
-                except Exception as exc:
-                    yield LogLine(f"  ⚠  network start: {exc}")
+                if provisioner(self.cfg) == "lever":
+                    yield LogLine("Lab network is lever's, leaving libvirt's default network down.")
+                else:
+                    yield LogLine("Ensuring libvirt network (virbr0) is up...")
+                    try:
+                        lv.net_start("default")
+                        lv.net_set_autostart("default", True)
+                        yield LogLine("  virbr0 active.")
+                    except Exception as exc:
+                        yield LogLine(f"  ⚠  network start: {exc}")
                 for name in vm_names:
                     if name in edge_node_names and not (image_dir / f"{name}-vda.qcow2").exists():
                         yield LogLine(

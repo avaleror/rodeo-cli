@@ -62,14 +62,14 @@ def test_lever_is_refused_on_instruqt(lever_profile):
         _validate_provisioner(cfg(provisioner="lever"), "instruqt")
 
 
-@pytest.mark.parametrize("type_name", ["rancher", "suse-virt", "suse-edge", "no-such-type"])
+@pytest.mark.parametrize("type_name", ["suse-virt", "suse-edge", "no-such-type"])
 def test_lever_is_refused_on_profiles_without_a_lever_path(type_name):
     with pytest.raises(ConfigError, match="not available for type"):
         _validate_provisioner({"type": type_name, "provisioner": "lever"}, "baremetal")
 
 
-def test_no_bundled_profile_has_lever_yet():
-    for name in ("rancher", "suse-virt", "suse-edge", "suse-telco"):
+def test_only_rancher_profiles_have_lever_yet():
+    for name in ("suse-virt", "suse-edge", "suse-telco"):
         assert get_profile(name).lever_vms is False
 
 

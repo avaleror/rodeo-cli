@@ -1,6 +1,6 @@
 """The lab's lever inventory: ``~/.rodeo/state/<plan>.inventory.json``.
 
-Lever phase 2 (docs/design/lever-plan.md): ``rodeo up`` writes, beside the lab
+Lever phase 2 (docs/design/lever-plan.md, "Two inventories"): ``rodeo up`` writes, beside the lab
 state, the lever v0.2 inventory of the lab as libvirt holds it. Nothing reads it
 yet. Each lab gets a stack id, kept in its state file, so later phases have a
 stable identity for it.

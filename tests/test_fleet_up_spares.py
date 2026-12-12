@@ -172,3 +172,24 @@ def test_count_plus_spares_over_the_limit_is_refused_before_any_file(tmp_path, c
     assert "200" in r.output
     assert not path.exists()
     assert _names(calls) == []
+
+
+def test_on_timeout_a_failed_lab_within_spares_is_dropped_and_only_the_slow_one_reported(
+        tmp_path, calls, monkeypatch):
+    path = _file(tmp_path, 4, spares=1, monkeypatch=monkeypatch)
+    calls.clear()
+    _scripted_wait(monkeypatch, [
+        {"s1": "ok", "s2": "failed", "s3": "ok", "s4": "running"},
+        {"s1": "ok", "s2": "failed", "s3": "ok", "s4": "running"},
+    ])
+    ticks = iter([0, 0, 10**6])  # deadline, first poll in time, second poll past it
+    real_wait = up.wait_for_labs
+    monkeypatch.setattr(up, "wait_for_labs", lambda *a, **k: real_wait(*a, clock=lambda: next(ticks), **k))
+    r = CliRunner().invoke(fleet_cmd.fleet_cmd, ["up", "-f", str(path), "--test-mode"])
+    assert r.exit_code == 1
+    dep = dict(calls)["fleet_deprovision_cmd"]
+    assert tuple(dep["host_ids"]) == ("s2",)
+    assert "s4: not ready" in r.output
+    assert "s2: not ready" not in r.output and "s2, s4" not in r.output
+    assert load_inventory(path).provider["count"] == 3
+    assert "fleet_player_setup_cmd" not in _names(calls)

@@ -186,12 +186,15 @@ def uses_player(inventory: FleetInventory) -> bool:
 
 def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: float,
                   echo: Any = click.echo, sleep: Any = time.sleep,
-                  clock: Any = time.monotonic, spares: int = 0) -> tuple[str, list[str]]:
+                  clock: Any = time.monotonic, spares: int = 0,
+                  failed_out: list[str] | None = None) -> tuple[str, list[str]]:
     """Poll every lab until all are complete: ``("ok", [])``, ``("failed", ids)``
     as soon as one fails, or ``("timeout", ids still building)``.
 
     With *spares* a failure is not final while at most *spares* labs failed:
-    the wait goes on until every lab is ok or failed, then returns the failed."""
+    the wait goes on until every lab is ok or failed, then returns the failed.
+    *failed_out*, when given, receives the failed ids of the last poll (on a
+    timeout they are among the ids returned, mixed with the slow ones)."""
     from ..fleet.deploy import apply_status_to_job
     from ..fleet.job import job_path_for, load_job, save_job
     from ..fleet import portal
@@ -216,6 +219,8 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
                     for h in inventory.hosts}
         failed = [hid for hid, p in progress.items() if p["state"] == "failed"]
         building = [hid for hid, p in progress.items() if p["state"] != "ok"]
+        if failed_out is not None:
+            failed_out[:] = failed
         if with_portal:
             # Labs already ok may be published: re-importing them would unpublish them.
             records = [] if listed else portal.building_records(inventory, building)
@@ -463,7 +468,14 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
     step(f"Wait for the labs (up to {wait_minutes} min)")
     inventory = load_inventory(inventory_path)
     spare_count = int((inventory.provider or {}).get("spares") or 0)
-    outcome, hosts = wait_for_labs(inventory, inventory_path, minutes=wait_minutes, spares=spare_count)
+    failed_ids: list[str] = []
+    outcome, hosts = wait_for_labs(inventory, inventory_path, minutes=wait_minutes, spares=spare_count,
+                                   failed_out=failed_ids)
+    slow: list[str] = []
+    if outcome == "timeout" and failed_ids and len(failed_ids) <= spare_count:
+        # A failed lab within the spares is dropped even when another one is only slow.
+        slow = [h for h in hosts if h not in failed_ids]
+        outcome, hosts = "failed", list(failed_ids)
     if outcome == "failed" and len(hosts) <= spare_count:
         # Within the spares: the failed labs go (out of the portal and the
         # file) and the workshop goes on with the rest.
@@ -493,6 +505,9 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
             console.print(f"  [red]✗  {', '.join(hosts)}: still in {inventory_path} after the "
                           "terminate[/red]")
         outcome = "failed" if hosts else "ok"
+        if slow:
+            # A failed lab the terminate missed was reported just above.
+            outcome, hosts = "timeout", slow
     if outcome != "ok":
         what = "failed" if outcome == "failed" else f"not ready after {wait_minutes} min"
         console.print(f"\n  [red]✗  {', '.join(hosts)}: {what}[/red]")

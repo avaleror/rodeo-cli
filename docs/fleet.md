@@ -296,7 +296,10 @@ With spares, `fleet up` does not stop at the first failed lab. It waits until
 every lab is ready or failed. If at most S labs failed, it terminates them with
 `rodeo fleet deprovision --host <id> --yes` (they leave the portal and
 workshop.yaml), prints which labs it dropped, and goes on with the player and
-the portal for the rest. More than S failed labs stop the run as without spares.
+the portal for the rest. More than S failed labs stop the run as without spares. If
+`--wait-minutes` runs out while some labs are still building, the failed labs
+within S are dropped all the same and only the slow ones are reported: resume
+with `rodeo fleet up -f workshop.yaml` once they finish.
 The dropped labs also come off `provider.count` and `provider.spares`, so a
 later resume does not provision replacements. A lab whose first Harvester node
 never registers in its embedded Rancher (the other nodes then wait forever) now

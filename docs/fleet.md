@@ -277,6 +277,52 @@ building and shows its deploy progress, updated on every poll; labs become
 claimable only at the `portal publish` step. Outside `fleet up`, `rodeo fleet
 portal publish --watch` gives the same view. Tear down with `rodeo fleet deprovision -f workshop.yaml --yes`.
 
+`fleet up` keeps `--ref`, `--track-ref` and `--images-bucket` in workshop.yaml
+(`lab.ref`, `lab.track_ref`, `lab.images_bucket`), so the resume needs only
+`-f workshop.yaml`. A flag given on the resume wins and replaces the kept value.
+The deploy reads a kept `lab.ref` as it always has. A workshop.yaml without
+these keys resumes as before: give the flags again.
+
+Spare labs (`--spares`). On a real event one lab in ten or twenty can fail to build. `--spares S` on a
+new workshop provisions `--count` plus S labs and keeps S in workshop.yaml
+(`provider.spares`). For a big event plan 10 to 15 percent: 10 to 15 spares
+for 100 students.
+
+```bash
+rodeo fleet up --profile virt-rodeo --count 100 --spares 12
+```
+
+With spares, `fleet up` does not stop at the first failed lab. It waits until
+every lab is ready or failed. If at most S labs failed, it terminates them with
+`rodeo fleet deprovision --host <id> --yes` (they leave the portal and
+workshop.yaml), prints which labs it dropped, and goes on with the player and
+the portal for the rest. More than S failed labs stop the run as without spares. If
+`--wait-minutes` runs out while some labs are still building, the failed labs
+within S are dropped all the same and only the slow ones are reported: resume
+with `rodeo fleet up -f workshop.yaml` once they finish.
+The dropped labs also come off `provider.count` and `provider.spares`, so a
+later resume does not provision replacements. A lab whose first Harvester node
+never registers in its embedded Rancher (the other nodes then wait forever) now
+fails after 10 minutes of that, so it no longer holds the others for the whole
+`--wait-minutes`. That stall leaves its evidence on the lab host in
+`~/.rodeo/logs/harvester-stall-<utc>.log` (full rancherd and rancher-system-agent
+journals of every Harvester node, the CAPI machines, the Rancher log).
+`rodeo fleet diagnose` brings that file back whole, and `fleet up` runs it on
+the failed labs before it drops them. Before a manual `rodeo clean`, run
+`rodeo fleet diagnose -f workshop.yaml --host <id>` to keep it.
+
+Spares nobody claims cost money until the end: remove them once the students
+are in with `rodeo fleet deprovision -f workshop.yaml --unclaimed all --yes`
+(or `--unclaimed N` for some of them).
+
+To rebuild a failed lab by hand instead (for example when the run stopped with
+more failures than spares), on that lab's host run `rodeo clean --yes`, then:
+
+```bash
+rodeo fleet retry -f workshop.yaml --host <id> --all-selected
+rodeo fleet up -f workshop.yaml
+```
+
 ## Hundreds of labs: spread over regions (`--placement auto`)
 
 One AWS region stops a big event twice. Its on-demand vCPU quota is per
@@ -907,7 +953,7 @@ Validation rules (fail closed):
 - `provider.student_access` ∈ `{operator, open}` when set (default `operator`); see [Student network access](#student-network-access-aws).
 - `provider.ttl_hours` more than 0 and at most 168 when set (default 6); it cannot be turned off, except `off` for [kvm-hosts](guide-kvm-hosts.md) labs.
 - `provider.host_to_host: true` lets the hosts reach each other on any port (set by default for kvm-hosts). See the [dead-man switch](reference/plan.md#provider-when-deployment_target-aws).
-- `provider.count` integer 1–64 when set; if `hosts:` non-empty and count omitted, ensure exactly those ids (reuse/create by `rodeo-host-id`).
+- `provider.count` integer 1 to 200 when set; if `hosts:` non-empty and count omitted, ensure exactly those ids (reuse/create by `rodeo-host-id`).
 - SSH identity on cloud hosts is a per-workshop key under `~/.rodeo/ssh/labs/<workshop>/` (see SSH below). BYO hosts use `~/.rodeo/ssh/id_ed25519` or `defaults.identity_file`. `provider.key_name` is ignored.
 - Type-specific required keys enforced by that adapter’s `validate()` only.
 

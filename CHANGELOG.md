@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.46.0](https://github.com/avaleror/rodeo-cli/compare/v0.45.0...v0.46.0) (2026-12-12)
+
+
+### Features
+
+* **fleet:** spares, 200-lab workshops, resume without flags, fail fast on a stuck Harvester join and keep its evidence ([#387](https://github.com/avaleror/rodeo-cli/issues/387)) ([a3cf90f](https://github.com/avaleror/rodeo-cli/commit/a3cf90f9afdf5324ab4fc9921acecce98e5bac8a))
+
+
+### Bug Fixes
+
+* **lever:** build the cloud-init seeds byte for byte the same under lever ([#383](https://github.com/avaleror/rodeo-cli/issues/383)) ([4fcb622](https://github.com/avaleror/rodeo-cli/commit/4fcb6223098439240bd85c1cef2300e0e35f8f86))
+* **status:** no cluster VIP line on a lab without Harvester ([#384](https://github.com/avaleror/rodeo-cli/issues/384)) ([845b3ac](https://github.com/avaleror/rodeo-cli/commit/845b3ac2df257c6610c78de19edad6cb36b8e3f0))
+
 ## [0.45.0](https://github.com/avaleror/rodeo-cli/compare/v0.44.0...v0.45.0) (2026-12-11)
 
 

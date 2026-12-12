@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..gitsha import SHA_RE
 from ..fleet.portal import CADDY_SHA512, CADDY_VERSION, STUDENT_SETUP_SCRIPT, STUDENT_USER
 from .fromstory import build_track, has_story
 from .profile import PlayerProfile, has_profile
@@ -89,7 +90,6 @@ STUDENT_GROUP = "rodeo-student"
 PLAYER_PORT = 8680
 TTYD_PORT = 7681
 
-_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _NAME_RE = re.compile(r"^(?=.{1,200}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 
 
@@ -141,7 +141,7 @@ class SetupOptions:
             if not has_story(lab):
                 raise ValueError(f"{self.chapters} has no chapters: expected story/NN-<name>.md")
         elif self.repo:
-            if not _SHA_RE.match(self.track_ref):
+            if not SHA_RE.match(self.track_ref):
                 raise ValueError("--track-ref must be a full 40-character commit SHA (pin the track)")
             if not self.repo.startswith("https://"):
                 raise ValueError("--track-repo must be an https:// git URL")

@@ -13,16 +13,15 @@ git (``lab.source``) are read on each host instead, so they need neither.
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass
 
 from ..config import ConfigError
+from ..gitsha import SHA_RE
 from ..player.runner import check_timeout_ok
 from .fanout import fanout
 from .inventory import FleetHost, FleetInventory, player_id
 from .ssh_exec import run_remote
 
-_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 SETUP_TIMEOUT = 1200.0
 
 
@@ -105,7 +104,7 @@ def require_track_ref(inventory: FleetInventory, track_ref: str | None) -> str |
     prof = player_profile(inventory)
     if not prof.track_repo:
         return None
-    if not (track_ref and _SHA_RE.match(track_ref)):
+    if not (track_ref and SHA_RE.match(track_ref)):
         raise ConfigError(f"lab profile {prof.name} has a track: give --track-ref <commit SHA, "
                           "40 hex> to pin it")
     return track_ref

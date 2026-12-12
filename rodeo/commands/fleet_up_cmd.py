@@ -16,8 +16,6 @@ failed run is resumed with the same ``rodeo fleet up -f workshop.yaml``.
 from __future__ import annotations
 
 import os
-
-import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -28,6 +26,7 @@ import yaml
 from rich.markup import escape
 
 from ..config import ConfigError
+from ..gitsha import SHA_RE
 from ..fleet.inventory import FleetInventory, load_inventory
 
 LAB_DIR = "/root/rodeo-lab"
@@ -158,9 +157,6 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
             out["player"] = {"domain": player_domain or DEFAULT_PLAYER_DOMAIN}
     out["hosts"] = []
     return out
-
-
-TRACK_REF_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
 def remember_flags(path: Path, **flags: str | None) -> None:
@@ -318,7 +314,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
     if test_mode and player_domain:
         raise click.UsageError("--player-domain and --test-mode exclude each other")
     # Checked before they are kept in the file: a bad value there would break every later load.
-    if track_ref and not TRACK_REF_RE.match(track_ref):
+    if track_ref and not SHA_RE.match(track_ref):
         console.print("[red]✗  --track-ref takes a commit SHA (40 hex)[/red]")
         raise SystemExit(1)
     if ref:

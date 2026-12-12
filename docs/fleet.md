@@ -281,7 +281,8 @@ portal publish --watch` gives the same view. Tear down with `rodeo fleet deprovi
 (`lab.ref`, `lab.track_ref`, `lab.images_bucket`), so the resume needs only
 `-f workshop.yaml`. A flag given on the resume wins and replaces the kept value.
 The deploy reads a kept `lab.ref` as it always has. A workshop.yaml without
-these keys resumes as before: give the flags again.
+these keys resumes as before: give the flags again. A resume that changes one
+of the kept values rewrites workshop.yaml, and any comments in it are lost.
 
 Spare labs (`--spares`). On a real event one lab in ten or twenty can fail to build. `--spares S` on a
 new workshop provisions `--count` plus S labs and keeps S in workshop.yaml

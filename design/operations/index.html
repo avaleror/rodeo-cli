@@ -1,0 +1,2135 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A declarative CLI that deploys hands-on lab infrastructure (Harvester HCI, Rancher Prime, SUSE Edge) on KVM.">
+      
+      
+      
+        <link rel="canonical" href="https://rodeocli.com/design/operations/">
+      
+      
+      
+      
+        
+          <link rel="alternate" href="./" hreflang="en">
+        
+          <link rel="alternate" href="../../zh-TW/design/operations/" hreflang="zh-TW">
+        
+      
+      
+      <link rel="icon" href="../../assets/logo/favicon.ico">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Operations, stage 1a of the agentic design - rodeo-cli</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/custom.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="rodeo-cli">
+  <meta property="og:title" content="Operations, stage 1a of the agentic design - rodeo-cli">
+  <meta property="og:description" content="A declarative CLI that deploys hands-on lab infrastructure (Harvester HCI, Rancher Prime, SUSE Edge) on KVM.">
+  <meta property="og:url" content="https://rodeocli.com/design/operations/">
+  <meta property="og:image" content="https://rodeocli.com/assets/social-card.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="627">
+  <meta property="og:image:alt" content="rodeo-cli logo: a green horseshoe around a terminal prompt">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Operations, stage 1a of the agentic design - rodeo-cli">
+  <meta name="twitter:description" content="A declarative CLI that deploys hands-on lab infrastructure (Harvester HCI, Rancher Prime, SUSE Edge) on KVM.">
+  <meta name="twitter:image" content="https://rodeocli.com/assets/social-card.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#operations-stage-1a" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="rodeo-cli" class="md-header__button md-logo" aria-label="rodeo-cli" data-md-component="logo">
+      
+  <img src="../../assets/logo/horseshoe-mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            rodeo-cli
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Operations, stage 1a of the agentic design
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      <div class="md-header__option">
+  <div class="md-select">
+    
+    <button class="md-header__button md-icon" aria-label="Select language">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.87 15.07-2.54-2.51.03-.03A17.5 17.5 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2zm-2.62 7 1.62-4.33L19.12 17z"/></svg>
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        
+          <li class="md-select__item">
+            <a href="./" hreflang="en" class="md-select__link">
+              English
+            </a>
+          </li>
+        
+          <li class="md-select__item">
+            <a href="../../zh-TW/design/operations/" hreflang="zh-TW" class="md-select__link">
+              繁體中文
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</div>
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/avaleror/rodeo-cli" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    avaleror/rodeo-cli
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../get-started/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Get started
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../install/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Install on Linux and macOS
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guide-harvester/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Profiles
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../custom-rodeos/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Create your own rodeo
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../rodeo-builder/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Rodeo Builder
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../fleet/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Fleet (multi-host workshops)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../player/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Lab player
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../mcp/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  MCP server (agents)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/plan/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../examples/bare-metal/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Examples
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../runbook/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Troubleshooting
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../architecture/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  For contributors
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="rodeo-cli" class="md-nav__button md-logo" aria-label="rodeo-cli" data-md-component="logo">
+      
+  <img src="../../assets/logo/horseshoe-mark.svg" alt="logo">
+
+    </a>
+    rodeo-cli
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/avaleror/rodeo-cli" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    avaleror/rodeo-cli
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../get-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Install on Linux and macOS
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiles
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Profiles
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide-harvester/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SUSE Virtualization (Harvester)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide-rancher/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rancher Prime
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide-suse-edge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SUSE Edge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide-suse-telco/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SUSE Telco Cloud
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide-kvm-hosts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plain KVM hosts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../custom-rodeos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Create your own rodeo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../rodeo-builder/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rodeo Builder
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fleet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fleet (multi-host workshops)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../player/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Lab player
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP server (agents)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/plan/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    rodeo-plan.yaml
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/definition/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    definition.yaml
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_11" >
+        
+          
+          <label class="md-nav__link" for="__nav_11" id="__nav_11_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_11">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/bare-metal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bare metal
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/aws-macos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AWS from a Mac
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/instruqt/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Instruqt track
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/workshop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workshop fleet inventory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing & CI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../runbook/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_13" >
+        
+          
+          <label class="md-nav__link" for="__nav_13" id="__nav_13_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    For contributors
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_13_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_13">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    For contributors
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../releasing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Releasing and validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../claim-portal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claim portal
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--shipped for AWS fleets in v0.18.0 (2026-10-02). Student SSH on port 2222 shipped in v0.20.1 and was removed in"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../claim-portal-plan/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claim portal (implementation plan)
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--approved design; F5.0 live-checked 2026-09-30; F5.1-F5.4 implemented 2026-09-30, live end-to-end check pending"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-problem" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Problem
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-decisions-already-taken-andres-2026-12-03" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Decisions already taken (Andrés, 2026-12-03)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-opt-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Opt-in
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-the-operation-object-schema-v0" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. The Operation object (schema v0)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-the-store" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. The store
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-the-runner" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. The runner
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-entry-points" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Entry points
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-reading-and-waiting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Reading and waiting
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-nightly-trace-gate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Nightly trace gate
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-shorter-dead-man-switch-for-agents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Shorter dead-man switch for agents
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-the-rodeo-system-user-one-pager" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. The rodeo system user (one-pager)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#12-decisions-needed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. Decisions needed
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#13-work-packages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13. Work packages
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="operations-stage-1a">Operations (stage 1a)<a class="headerlink" href="#operations-stage-1a" title="Permanent link">&para;</a></h1>
+<h2 id="1-problem">1. Problem<a class="headerlink" href="#1-problem" title="Permanent link">&para;</a></h2>
+<p>Every way of changing a lab (<code>rodeo up</code>, <code>rodeo deploy</code>, MCP tools, the Builder,
+<code>rodeo fleet *</code>) runs its own process and keeps its own record: a tmux session, a
+pid file on an AWS host, a Builder job, <code>workshop.yaml</code>. Nothing answers, for any
+lab and from any client, "what is running on this lab, who started it, how far is
+it, how did it end". An agent that started a deploy through MCP and lost its
+session cannot find it again except through the AWS-specific <code>status --cloud</code>.</p>
+<p>Stage 0 left one seam for this: <code>hooks.begin_operation(lab_dir, action)</code>, already
+called by <code>up</code>, <code>deploy</code>, <code>builder.deploy</code>, <code>fleet.deploy|retry|provision|deprovision</code>
+and every mutating MCP tool. With no plugin it returns <code>None</code> and nothing changes.</p>
+<p>Stage 1a gives that seam a core implementation: one <strong>Operation</strong> record per change,
+in one store per host, run by one runner that outlives the CLI, MCP and SSH, readable
+and waitable from every entry point.</p>
+<h2 id="2-decisions-already-taken-andres-2026-12-03">2. Decisions already taken (Andrés, 2026-12-03)<a class="headerlink" href="#2-decisions-already-taken-andres-2026-12-03" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>Who builds:</strong> agents implement (through <code>slow</code>, failing regression test first,
+   ponytail review), Andrés decides, reviews and runs the live tests, <strong>Raúl is the
+   second human reviewer</strong> (it touches MCP, Builder and fleet).</li>
+<li><strong>Where:</strong> rodeo-cli <code>main</code>, <strong>opt-in</strong>. Without the opt-in every command, file,
+   exit code and log stays byte for byte what it is today. It builds on
+   <code>rodeo/deployment/</code> (#205), not on the v2 <code>dev</code> branch.</li>
+<li><strong>Scope:</strong> stage 1a only. Approvals with passkeys, the secrets broker, the audit
+   trail and the Doctor are stage 1b. The plan hash and TTL are stored in 1a so 1b
+   can sign them, but nothing in 1a asks for an approval.</li>
+</ol>
+<h2 id="3-opt-in">3. Opt-in<a class="headerlink" href="#3-opt-in" title="Permanent link">&para;</a></h2>
+<p><code>RODEO_OPERATIONS=1</code> in the environment, or <code>operations: {enabled: true}</code> in
+<code>~/.rodeo/config.yaml</code>. Off (the default): <code>begin_operation</code> keeps returning <code>None</code>
+and no store is opened. A plugin that registers its own operation hook still wins,
+as today.</p>
+<p>The opt-in goes away only by a later decision, after the trace gate (section 9) has
+been green for two weeks.</p>
+<h2 id="4-the-operation-object-schema-v0">4. The Operation object (schema v0)<a class="headerlink" href="#4-the-operation-object-schema-v0" title="Permanent link">&para;</a></h2>
+<p>JSON, stored as columns plus a JSON body. The JSON Schema ships as
+<code>rodeo/data/schema/operation-v0.json</code> and every write is validated against it in
+tests.</p>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">op-20261203T121500Z-7f3k9q</span><span class="w">      </span><span class="c1"># sortable, unique per store</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nt">v</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">up</span><span class="w">                          </span><span class="c1"># the entry point: up, deploy, mcp.rodeo_up,</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">                                    </span><span class="c1"># builder.deploy, fleet.deploy, ...</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="nt">lab</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/home/andres/labs/rancher-test</span><span class="w"> </span><span class="c1"># realpath of the lab dir, or the workshop file</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="nt">principal</span><span class="p">:</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">  </span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">human | agent | builder</span><span class="w">     </span><span class="c1"># agent = an MCP client; builder = a Builder job</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">  </span><span class="nt">via</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cli | mcp | builder | fleet</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="w">  </span><span class="nt">user</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">andres</span><span class="w">                      </span><span class="c1"># the invoking user (SUDO_USER when relaunched)</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="w">  </span><span class="nt">client</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">claude-code/2.1</span><span class="w">           </span><span class="c1"># MCP clientInfo when via=mcp</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="nt">parent</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span><span class="w">                        </span><span class="c1"># fleet: the fleet op; each host gets a child op</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">planned | running | succeeded | failed | cancelled | lost</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="l l-Scalar l-Scalar-Plain">created_at / started_at / ended_at</span><span class="w">  </span><span class="c1"># UTC ISO 8601</span>
+</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="nt">plan</span><span class="p">:</span>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="w">  </span><span class="nt">steps</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[{</span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="nv">vms</span><span class="p p-Indicator">,</span><span class="nt"> intent</span><span class="p">:</span><span class="w"> </span><span class="s">"create</span><span class="nv"> </span><span class="s">4</span><span class="nv"> </span><span class="s">VMs"</span><span class="p p-Indicator">,</span><span class="nt"> risk</span><span class="p">:</span><span class="w"> </span><span class="nv">create</span><span class="p p-Indicator">},</span><span class="w"> </span><span class="nv">...</span><span class="p p-Indicator">]</span><span class="w">  </span><span class="c1"># from profile.phases</span>
+</span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="w">  </span><span class="nt">hash</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sha256:...</span><span class="w">                  </span><span class="c1"># steps + inputs + resolved component digests, never secret values</span>
+</span><span id="__span-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a><span class="w">  </span><span class="nt">ttl_s</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">900</span><span class="w">                        </span><span class="c1"># planned ops expire (1b signs within it)</span>
+</span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a><span class="nt">runner</span><span class="p">:</span>
+</span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a><span class="w">  </span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unit | inproc | remote | fleet</span>
+</span><span id="__span-0-20"><a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a><span class="w">  </span><span class="nt">unit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">rodeo-op-20261203T121500Z-7f3k9q</span><span class="w">   </span><span class="c1"># kind=unit</span>
+</span><span id="__span-0-21"><a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a><span class="w">  </span><span class="nt">host</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">13.49.77.139</span><span class="w">                </span><span class="c1"># kind=remote: the AWS/GCP/remote host</span>
+</span><span id="__span-0-22"><a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a><span class="w">  </span><span class="nt">pid</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">7754</span>
+</span><span id="__span-0-23"><a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a><span class="w">  </span><span class="nt">pid_start</span><span class="p">:</span><span class="w"> </span><span class="s">"13103"</span><span class="w">                </span><span class="c1"># /proc start time, so a reused pid is not taken for it</span>
+</span><span id="__span-0-24"><a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a><span class="nt">steps</span><span class="p">:</span><span class="w">                              </span><span class="c1"># filled from DeployRunner events</span>
+</span><span id="__span-0-25"><a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="nv">vms</span><span class="p p-Indicator">,</span><span class="nt"> state</span><span class="p">:</span><span class="w"> </span><span class="nv">succeeded</span><span class="p p-Indicator">,</span><span class="nt"> started_at</span><span class="p">:</span><span class="w"> </span><span class="nv">...</span><span class="p p-Indicator">,</span><span class="nt"> ended_at</span><span class="p">:</span><span class="w"> </span><span class="nv">...</span><span class="p p-Indicator">,</span><span class="nt"> rc</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">}</span>
+</span><span id="__span-0-26"><a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a><span class="nt">exit_code</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
+</span><span id="__span-0-27"><a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a><span class="nt">error</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span><span class="w">                         </span><span class="c1"># one line, redacted</span>
+</span><span id="__span-0-28"><a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a><span class="nt">events</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">.rodeo/events.jsonl</span><span class="w">         </span><span class="c1"># per-lab JSONL (stage 0), now carrying op ids</span>
+</span><span id="__span-0-29"><a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a><span class="nt">deployment</span><span class="p">:</span><span class="w">                         </span><span class="c1"># from rodeo/deployment (#205)</span>
+</span><span id="__span-0-30"><a id="__codelineno-0-30" name="__codelineno-0-30" href="#__codelineno-0-30"></a><span class="w">  </span><span class="nt">placement</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">aws</span>
+</span><span id="__span-0-31"><a id="__codelineno-0-31" name="__codelineno-0-31" href="#__codelineno-0-31"></a><span class="w">  </span><span class="nt">instances</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[{</span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="nv">primary</span><span class="p p-Indicator">,</span><span class="nt"> provider_id</span><span class="p">:</span><span class="w"> </span><span class="nv">i-0b5b8c2f20e7d8001</span><span class="p p-Indicator">}]</span>
+</span><span id="__span-0-32"><a id="__codelineno-0-32" name="__codelineno-0-32" href="#__codelineno-0-32"></a><span class="nt">traceparent</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span><span class="w">                   </span><span class="c1"># from MCP _meta, kept for OpenTelemetry later</span>
+</span></code></pre></div>
+<p>State machine:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>planned ──apply──&gt; running ──&gt; succeeded
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>   │                  ├──────&gt; failed
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>   │                  ├──────&gt; cancelled   (systemctl stop / SIGTERM / MCP cancel)
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>   └── ttl ──&gt; (expired, deleted)  └──&gt; lost   (runner gone without a terminal state)
+</span></code></pre></div>
+<p><code>lost</code> is written by whoever reads the store and finds a <code>running</code> op whose runner
+is gone (unit inactive, pid dead or reused). The runner itself always writes
+<code>succeeded</code>, <code>failed</code> or <code>cancelled</code> before it exits.</p>
+<h2 id="5-the-store">5. The store<a class="headerlink" href="#5-the-store" title="Permanent link">&para;</a></h2>
+<p>One SQLite file per machine that runs labs, WAL mode, opened only by rodeo code:</p>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Location</th>
+<th>Owner</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1a, before the <code>rodeo</code> user</td>
+<td><code>~/.rodeo/operations.db</code> of the invoking user (<code>home_of_invoking_user()</code>, so a <code>sudo</code> relaunch writes the same file), 0600</td>
+<td>that user</td>
+</tr>
+<tr>
+<td>1a, with the <code>rodeo</code> user (WP1a.7)</td>
+<td><code>/var/lib/rodeo/operations.db</code>, 0640 <code>rodeo:rodeo</code></td>
+<td><code>rodeo</code></td>
+</tr>
+<tr>
+<td>laptop, steps before a host exists</td>
+<td><code>~/.rodeo/operations.db</code></td>
+<td>the user; the op moves to the host store once the host is acquired</td>
+</tr>
+</tbody>
+</table>
+<p>Tables: <code>operations</code> (id, lab, action, state, timestamps, body JSON) and
+<code>steps</code> (op id, step id, state, timestamps, rc). Indexes on <code>(lab, state)</code>.</p>
+<p><strong>One writer per lab.</strong> <code>begin</code> runs <code>BEGIN IMMEDIATE</code>, looks for a <code>running</code> op on
+the same lab whose runner is alive, and either refuses (exit 75 and the existing
+op id, the code <code>remote_up</code> already uses for "already running") or inserts the new
+op, in the same transaction. No clock, no heartbeat, no lease on a single host.
+Fleet ops lock the workshop file; their per-host children lock each host's lab.</p>
+<p><strong>Retention.</strong> Terminal ops older than 30 days are deleted on open; <code>rodeo op prune</code>
+does it on demand.</p>
+<h2 id="6-the-runner">6. The runner<a class="headerlink" href="#6-the-runner" title="Permanent link">&para;</a></h2>
+<p><code>runner.kind</code> says how an op runs. 1a keeps every current execution path and only
+records it, except one new kind:</p>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>When</th>
+<th>How it runs</th>
+<th>How its end is known</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>inproc</code></td>
+<td>the default on the laptop, macOS, and any host without systemd</td>
+<td>the command itself, as today</td>
+<td>the command writes the terminal state in a <code>finally</code></td>
+</tr>
+<tr>
+<td><code>unit</code></td>
+<td>opt-in on a systemd host (the KVM hosts)</td>
+<td><code>systemd-run --unit rodeo-op-&lt;id&gt; --collect rodeo op run &lt;id&gt;</code> (system unit)</td>
+<td>the runner writes it; <code>lost</code> if the unit is gone without one</td>
+</tr>
+<tr>
+<td><code>remote</code></td>
+<td><code>up --target aws|gcp|remote</code> from a laptop</td>
+<td>the host job from <code>rodeo/deployment/hostjob.py</code>, unchanged</td>
+<td>the host's own store (it runs <code>rodeo up</code> with the opt-in), read over SSH; else the <code>AWS_UP_*</code> markers as today</td>
+</tr>
+<tr>
+<td><code>fleet</code></td>
+<td><code>rodeo fleet *</code></td>
+<td>the fleet commands, unchanged</td>
+<td>aggregate of the child ops</td>
+</tr>
+</tbody>
+</table>
+<p>Why a system unit: it outlives the CLI, the MCP client and SSH (the behaviour of
+52d2807, made general); cancel is <code>systemctl stop</code>, which kills the whole control
+group (ansible, ssh, helm) while the VMs survive in <code>machine.slice</code>; and it is the
+place the <code>rodeo</code> user will later run as. Not <code>--user</code> units: they die at logout
+without linger.</p>
+<p>Steps come from the event-sink seam: <code>PhaseStarted</code>/<code>PhaseDone</code>/<code>PhaseFailed</code>/
+<code>PhaseSkipped</code> update the <code>steps</code> rows. 1a does not split a deploy into new steps
+or change phase skipping; <code>state.py</code> keeps owning phase completion.</p>
+<h2 id="7-entry-points">7. Entry points<a class="headerlink" href="#7-entry-points" title="Permanent link">&para;</a></h2>
+<p>The core registers itself as the default operation hook when the opt-in is on.
+Nothing in the callers changes except:</p>
+<ul>
+<li><code>begin_operation</code> returns the op id, and the callers that today ignore it pass it
+  on: the events log adds <code>op</code> to each line; <code>up --detach</code> and MCP <code>rodeo_up</code> add
+  <code>operation</code> to their JSON.</li>
+<li>A matching <code>end_operation(op_id, state, rc)</code> seam is added and called from the
+  same places' <code>finally</code>. With no hook it does nothing.</li>
+<li><code>rodeo/deployment/lifecycle.acquire|release</code> record the instances on the op.</li>
+<li>MCP passes <code>principal.kind=agent</code>, <code>client</code> and <code>traceparent</code> from the request.</li>
+</ul>
+<h2 id="8-reading-and-waiting">8. Reading and waiting<a class="headerlink" href="#8-reading-and-waiting" title="Permanent link">&para;</a></h2>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>rodeo<span class="w"> </span>op<span class="w"> </span>list<span class="w"> </span><span class="o">[</span>--lab<span class="w"> </span>DIR<span class="o">]</span><span class="w"> </span><span class="o">[</span>--state<span class="w"> </span>running<span class="o">]</span><span class="w"> </span><span class="o">[</span>--output<span class="w"> </span>json<span class="o">]</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>rodeo<span class="w"> </span>op<span class="w"> </span>show<span class="w"> </span>OP_ID<span class="w"> </span><span class="o">[</span>--output<span class="w"> </span>json<span class="o">]</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>rodeo<span class="w"> </span>op<span class="w"> </span>events<span class="w"> </span>OP_ID<span class="w"> </span><span class="o">[</span>--follow<span class="o">]</span><span class="w">          </span><span class="c1"># the lab's events filtered by op</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>rodeo<span class="w"> </span>op<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>OP_ID<span class="w"> </span><span class="o">[</span>--timeout<span class="w"> </span><span class="m">3600</span><span class="o">]</span><span class="w">      </span><span class="c1"># exit 0 succeeded, 1 failed, 130 cancelled, 75 timeout</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>rodeo<span class="w"> </span>op<span class="w"> </span>cancel<span class="w"> </span>OP_ID<span class="w">                     </span><span class="c1"># systemctl stop / process-group kill</span>
+</span></code></pre></div>
+<p><code>op wait</code> works for every runner kind (<code>remote</code> reads the host store over SSH,
+<code>fleet</code> waits for all children). MCP gets read-only <code>rodeo_operation_status</code> and
+<code>rodeo_operation_wait</code> (bounded, returns <code>running</code> at its timeout so the client polls
+again), and <code>rodeo_operation_cancel</code> behind <code>--allow-write</code>.</p>
+<h2 id="9-nightly-trace-gate">9. Nightly trace gate<a class="headerlink" href="#9-nightly-trace-gate" title="Permanent link">&para;</a></h2>
+<p>A nightly <code>rancher-test</code> on AWS (<code>scripts/smoke-aws.sh</code> with the opt-in, about
+0.25 USD a run, about 8 USD a month) records the op trace: step ids, their order,
+terminal states, exit code. A refactor that changes the trace fails the gate before
+a user sees it. Runs under the 6 h dead-man switch and <code>cloud prune</code>. <strong>Needs
+Andrés's budget approval</strong>, and a home for the AWS credentials of a scheduled run
+(not GitHub Actions on the public repo).</p>
+<h2 id="10-shorter-dead-man-switch-for-agents">10. Shorter dead-man switch for agents<a class="headerlink" href="#10-shorter-dead-man-switch-for-agents" title="Permanent link">&para;</a></h2>
+<p>When <code>principal.kind</code> is <code>agent</code>, AWS and GCP labs get <code>ttl_hours: 2</code> unless the
+plan sets one; the 168 h cap stays. A human can always raise it. Default 2 h is a
+proposal (section 12).</p>
+<h2 id="11-the-rodeo-system-user-one-pager">11. The <code>rodeo</code> system user (one-pager)<a class="headerlink" href="#11-the-rodeo-system-user-one-pager" title="Permanent link">&para;</a></h2>
+<p><strong>Why.</strong> Until it exists, an agent running as the user can do whatever the user
+can: read <code>~/.rodeo</code> secrets, edit the store, start deploys around the CLI. Every
+1a control is then a mistake filter, not a boundary, and the docs must say so.</p>
+<p><strong>What it owns.</strong> <code>/var/lib/rodeo/</code> (the store, the off-host recorder spool in 1b),
+<code>/etc/rodeo/</code> (system config, polkit rule). Lab directories, secrets and SSH keys
+stay where they are in 1a; moving them is a separate decision.</p>
+<p><strong>How the CLI talks to it.</strong> The CLI never writes the store directly once the user
+exists: it asks the system to start <code>rodeo-op-&lt;id&gt;</code> units through <code>systemd-run</code>, as
+root via the existing <code>sudo</code> relaunch, or via a polkit rule that lets members of the
+<code>rodeo-operators</code> group start and stop only <code>rodeo-op-*</code> units. Reads go through a
+group-readable store. The units run as root in 1a, as deploys do today.</p>
+<p><strong>libvirt.</strong> <code>rodeo</code> joins the <code>libvirt</code> group; nothing else changes for VMs.</p>
+<p><strong>Migration.</strong> None for existing labs: the first opted-in command on a host creates
+the user, the directories and the polkit rule (<code>rodeo setup operations</code>, root,
+idempotent), and imports nothing. Ops recorded in <code>~/.rodeo/operations.db</code> before it
+stay there, read-only.</p>
+<p><strong>Open:</strong> whether an agent's user is kept out of <code>rodeo-operators</code> (so it can read
+but not start ops without a human) is the 1b approval question; 1a puts the
+invoking user in the group.</p>
+<h2 id="12-decisions-needed">12. Decisions needed<a class="headerlink" href="#12-decisions-needed" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Decision</th>
+<th>Recommendation</th>
+<th>Who</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>Opt-in name: <code>RODEO_OPERATIONS=1</code> + <code>operations.enabled</code></td>
+<td>yes</td>
+<td>Andrés</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>Store per host in <code>~/.rodeo/operations.db</code> until the <code>rodeo</code> user, then <code>/var/lib/rodeo/</code></td>
+<td>yes</td>
+<td>Andrés, Raúl</td>
+</tr>
+<tr>
+<td>D3</td>
+<td><code>unit</code> runner only on systemd hosts, <code>inproc</code> elsewhere</td>
+<td>yes</td>
+<td>Andrés</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>Nightly trace gate on AWS, about 8 USD a month, and where its credentials live</td>
+<td>yes, from a host Andrés owns</td>
+<td>Andrés</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>Agent principals get a 2 h dead-man default</td>
+<td>yes</td>
+<td>Andrés</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>The <code>rodeo</code> user and polkit rule as in section 11</td>
+<td>review first; WP1a.7 waits for it</td>
+<td>Andrés, Raúl</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>How this meets v2's instance registry: ops reference <code>deployment.instances</code> from #205; the v2 registry (open question 2 in #102) becomes the reader of the same store</td>
+<td>agree before WP1a.5</td>
+<td>Raúl</td>
+</tr>
+</tbody>
+</table>
+<h2 id="13-work-packages">13. Work packages<a class="headerlink" href="#13-work-packages" title="Permanent link">&para;</a></h2>
+<p>Each is one <code>slow</code> task: a failing regression test first, <code>Gate: pr</code>, a ponytail
+review, then a PR reviewed by Andrés and Raúl. Nothing changes without the opt-in.</p>
+<table>
+<thead>
+<tr>
+<th>WP</th>
+<th>Delivers</th>
+<th>Needs</th>
+<th>Live run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1a.1</td>
+<td>Operation v0 JSON Schema, <code>rodeo/operations/</code> model and SQLite store, one writer per lab, <code>lost</code> detection, retention</td>
+<td>D1, D2</td>
+<td>no</td>
+</tr>
+<tr>
+<td>1a.2</td>
+<td>core operation hook behind the opt-in; <code>end_operation</code> seam; every entry point records its op; steps from events; <code>op</code> in events lines and <code>--detach</code> JSON</td>
+<td>1a.1</td>
+<td>no</td>
+</tr>
+<tr>
+<td>1a.3</td>
+<td><code>rodeo op list/show/events</code>; MCP <code>rodeo_operation_status</code></td>
+<td>1a.2</td>
+<td>no</td>
+</tr>
+<tr>
+<td>1a.4</td>
+<td><code>unit</code> runner: <code>systemd-run</code>, <code>rodeo op run</code>, cancel, terminal states</td>
+<td>1a.2, D3</td>
+<td>one KVM deploy (budgeted AWS host)</td>
+</tr>
+<tr>
+<td>1a.5</td>
+<td><code>op wait</code> for all runner kinds; MCP <code>rodeo_operation_wait</code>/<code>_cancel</code>; remote store over SSH; fleet aggregate</td>
+<td>1a.3, 1a.4, D7</td>
+<td>one AWS <code>up --detach</code> + 1-host fleet</td>
+</tr>
+<tr>
+<td>1a.6</td>
+<td>agent dead-man default</td>
+<td>D5</td>
+<td>no</td>
+</tr>
+<tr>
+<td>1a.7</td>
+<td><code>rodeo setup operations</code>: user, directories, polkit rule; store moves to <code>/var/lib/rodeo</code></td>
+<td>D6</td>
+<td>one KVM deploy</td>
+</tr>
+<tr>
+<td>1a.8</td>
+<td>nightly trace gate</td>
+<td>D4, 1a.5</td>
+<td>nightly</td>
+</tr>
+</tbody>
+</table>
+<p>Exit gate for stage 1a (from the rodeo-ai design): Builder, CLI and MCP share
+operations, and the trace gate is green for two weeks.</p>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.indexes", "content.code.copy", "content.code.annotate", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

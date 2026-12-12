@@ -1,0 +1,2412 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A declarative CLI that deploys hands-on lab infrastructure (Harvester HCI, Rancher Prime, SUSE Edge) on KVM.">
+      
+      
+      
+        <link rel="canonical" href="https://rodeocli.com/design/lever/">
+      
+      
+      
+      
+        
+          <link rel="alternate" href="./" hreflang="en">
+        
+          <link rel="alternate" href="../../zh-TW/design/lever/" hreflang="zh-TW">
+        
+      
+      
+      <link rel="icon" href="../../assets/logo/favicon.ico">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>lever - rodeo-cli</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/custom.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="rodeo-cli">
+  <meta property="og:title" content="lever - rodeo-cli">
+  <meta property="og:description" content="A declarative CLI that deploys hands-on lab infrastructure (Harvester HCI, Rancher Prime, SUSE Edge) on KVM.">
+  <meta property="og:url" content="https://rodeocli.com/design/lever/">
+  <meta property="og:image" content="https://rodeocli.com/assets/social-card.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="627">
+  <meta property="og:image:alt" content="rodeo-cli logo: a green horseshoe around a terminal prompt">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="lever - rodeo-cli">
+  <meta name="twitter:description" content="A declarative CLI that deploys hands-on lab infrastructure (Harvester HCI, Rancher Prime, SUSE Edge) on KVM.">
+  <meta name="twitter:image" content="https://rodeocli.com/assets/social-card.png">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#lever" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="rodeo-cli" class="md-header__button md-logo" aria-label="rodeo-cli" data-md-component="logo">
+      
+  <img src="../../assets/logo/horseshoe-mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            rodeo-cli
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              lever
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      <div class="md-header__option">
+  <div class="md-select">
+    
+    <button class="md-header__button md-icon" aria-label="Select language">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.87 15.07-2.54-2.51.03-.03A17.5 17.5 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2zm-2.62 7 1.62-4.33L19.12 17z"/></svg>
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        
+          <li class="md-select__item">
+            <a href="./" hreflang="en" class="md-select__link">
+              English
+            </a>
+          </li>
+        
+          <li class="md-select__item">
+            <a href="../../zh-TW/design/lever/" hreflang="zh-TW" class="md-select__link">
+              繁體中文
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</div>
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/avaleror/rodeo-cli" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    avaleror/rodeo-cli
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../get-started/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Get started
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../install/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Install on Linux and macOS
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guide-harvester/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Profiles
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../custom-rodeos/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Create your own rodeo
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../rodeo-builder/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Rodeo Builder
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../fleet/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Fleet (multi-host workshops)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../player/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Lab player
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../mcp/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  MCP server (agents)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/plan/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../examples/bare-metal/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Examples
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../runbook/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Troubleshooting
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../architecture/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  For contributors
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="rodeo-cli" class="md-nav__button md-logo" aria-label="rodeo-cli" data-md-component="logo">
+      
+  <img src="../../assets/logo/horseshoe-mark.svg" alt="logo">
+
+    </a>
+    rodeo-cli
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/avaleror/rodeo-cli" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    avaleror/rodeo-cli
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../get-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Install on Linux and macOS
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Profiles
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Profiles
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide-harvester/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SUSE Virtualization (Harvester)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide-rancher/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rancher Prime
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide-suse-edge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SUSE Edge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide-suse-telco/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SUSE Telco Cloud
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide-kvm-hosts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plain KVM hosts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../custom-rodeos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Create your own rodeo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../rodeo-builder/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rodeo Builder
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fleet/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fleet (multi-host workshops)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../player/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Lab player
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP server (agents)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/plan/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    rodeo-plan.yaml
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/definition/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    definition.yaml
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_11" >
+        
+          
+          <label class="md-nav__link" for="__nav_11" id="__nav_11_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_11">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/bare-metal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bare metal
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/aws-macos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AWS from a Mac
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/instruqt/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Instruqt track
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/workshop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workshop fleet inventory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing & CI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../runbook/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_13" >
+        
+          
+          <label class="md-nav__link" for="__nav_13" id="__nav_13_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    For contributors
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_13_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_13">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    For contributors
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../releasing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Releasing and validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../claim-portal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claim portal
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--shipped for AWS fleets in v0.18.0 (2026-10-02). Student SSH on port 2222 shipped in v0.20.1 and was removed in"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../claim-portal-plan/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claim portal (implementation plan)
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--approved design; F5.0 live-checked 2026-09-30; F5.1-F5.4 implemented 2026-09-30, live end-to-end check pending"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#phase-1-pr-1-contract-v02-stack-loader-ownership-mark" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 1 PR 1: contract v0.2, stack loader, ownership mark
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 1 PR 1: contract v0.2, stack loader, ownership mark">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-ships" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What ships
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-stays-out" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What stays out
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#credit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Credit
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-1-pr-2-identity-and-byte-stable-renderer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 1 PR 2: identity and byte-stable renderer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 1 PR 2: identity and byte-stable renderer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-ships_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What ships
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-stays-out_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What stays out
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-1-pr-3-read-only-plan-against-libvirt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 1 PR 3: read-only plan against libvirt
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 1 PR 3: read-only plan against libvirt">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-ships_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What ships
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-test-driver-needed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the test driver needed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-stays-out_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What stays out
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#verified-on-libvirt-ci-testdefault" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verified on libvirt (CI, test:///default)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-3-apply-and-destroy-on-one-host" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 3: apply and destroy on one host
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 3: apply and destroy on one host">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-ships_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What ships
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#verified-on-a-real-host-libvirt-1140-qemu-10013-2026-12-10" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verified on a real host (libvirt 11.4.0, QEMU 10.0.13, 2026-12-10)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tests
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-stays-out_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What stays out
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-4a-the-provisioner-flag-and-the-hook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 4a: the provisioner flag and the hook
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 4a: the provisioner flag and the hook">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-ships_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What ships
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-stays-out_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What stays out
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-4b-contract-v03-and-rodeo-clean-through-lever" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 4b: contract v0.3 and rodeo clean through lever
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 4b: contract v0.3 and rodeo clean through lever">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#contract-v03-stack-only" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Contract v0.3 (stack only)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rodeo-clean" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        rodeo clean
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#host-layer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Host layer
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#network-overlap-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Network overlap check
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hardening-after-the-review-in-378" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hardening after the review in #378
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#phase-4c-rancher-test-on-lever" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Phase 4c: rancher-test on lever
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Phase 4c: rancher-test on lever">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-ships_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What ships
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-the-identity-stays" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why the identity stays
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-ansible-side" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The Ansible side
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#verified-on-bare-metal-2026-12-10-and-12-11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Verified on bare metal (2026-12-10 and 12-11)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-stays-out_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What stays out
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="lever">lever<a class="headerlink" href="#lever" title="Permanent link">&para;</a></h1>
+<p>lever is the infra-only provisioning core inside rodeo-cli: stacks of VMs, networks and disks on
+one KVM host, described in a file and checked against libvirt. The model is rodeo-lever-design
+docs/13, the plan is docs/16. <code>rodeo up</code> calls <code>apply</code> when a lab sets <code>provisioner: lever</code>, and
+<code>rodeo clean</code> calls <code>destroy</code> for every lab state that holds a stack id. No bundled profile sets
+the flag, so a default <code>rodeo up</code> never reaches this code.</p>
+<p>Standing rules. The stack schema only grows: v0.2 documents stay valid and render as before.
+<code>deployment_target: instruqt</code> stays on Ansible. The default provisioner stays <code>ansible</code>. While a
+lever lab reuses <code>192.168.122.0/24</code>, one host runs one provisioner at a time.</p>
+<h2 id="phase-1-pr-1-contract-v02-stack-loader-ownership-mark">Phase 1 PR 1: contract v0.2, stack loader, ownership mark<a class="headerlink" href="#phase-1-pr-1-contract-v02-stack-loader-ownership-mark" title="Permanent link">&para;</a></h2>
+<h3 id="what-ships">What ships<a class="headerlink" href="#what-ships" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Three JSON Schemas under <code>rodeo/data/schema/</code>, all <code>"v": "0.2"</code>, <code>$id</code>
+  <code>https://lever.example/schema/&lt;kind&gt;/0.2</code> (placeholder until the product has a name, Q10).
+  Every object refuses unknown keys.</li>
+<li><code>stack.schema.json</code>: required random <code>id</code> (UUID, no fallback to the name), <code>name</code>
+    (lowercase, max 32 chars), <code>owner</code>, <code>host</code>. Networks are typed by <code>kind</code>: <code>nat</code> with a
+    required <code>cidr</code> and an optional <code>pxe</code> block, <code>bridge</code> with a host bridge, <code>vlan</code> with a parent
+    and a tag 1 to 4094. VMs carry memory, vCPUs, <code>firmware</code> (<code>bios</code> or <code>efi</code>), <code>autostart</code>,
+    disks (size, optional image), an optional CD-ROM, named NICs, an opaque <code>user_data</code> path,
+    and the <code>uuid</code>, <code>domain</code> and per-NIC <code>mac</code> overrides. Images need both <code>url</code> and <code>sha256</code>.
+    MACs must be lowercase unicast.</li>
+<li><code>inventory.schema.json</code>: stack id and name, host, and per VM the domain, UUID, readiness
+    (<code>defined</code>, <code>powered_on</code>, <code>ssh_ok</code>), <code>reboot_needed</code> and one entry per NIC with its MAC and IP.</li>
+<li><code>plan.schema.json</code>: one row per object (<code>domain</code>, <code>network</code>, <code>pool</code>, <code>volume</code>) in one of
+    six states: <code>create</code>, <code>conflict</code>, <code>update</code>, <code>drift</code>, <code>ok</code>, <code>delete</code>. A conflict row can
+    name its holder (<code>unmarked</code> or the other stack id).</li>
+<li><code>rodeo.lever.schema</code>: <code>validate(kind, doc)</code> returns the doc or raises <code>LeverSchemaError</code>
+  with the failing paths. <code>load_stack(path)</code> reads YAML or JSON, validates, then checks what a
+  schema cannot: unique VM, network and per-VM NIC and disk names, every NIC on a network of the
+  stack, and the 64-char cap on <code>&lt;stack&gt;-&lt;vm&gt;</code> and <code>&lt;stack&gt;-&lt;net&gt;</code> names (a <code>domain:</code> override
+  lifts it for a VM).</li>
+<li><code>rodeo.lever.marks</code>: <code>read_mark(xml)</code> reads the <code>&lt;lever:stack&gt;</code> element (namespace
+  <code>https://lever.example/ns/stack/1</code>) under <code>&lt;metadata&gt;</code> of a domain or network. <code>split_owned</code>
+  applies the lever ownership rule: only objects whose <code>lever:id</code> equals the stack id are ours.
+  Unmarked objects and other stacks' objects are foreign. The lab rule in
+  <code>rodeo/engine/libvirt.py</code> (unmarked is cleanable) is unchanged and still used by labs.</li>
+<li><code>tests/test_lever_import_lint.py</code>: <code>rodeo/lever/</code> may import no <code>rodeo.*</code> module outside
+  <code>rodeo.lever</code>.</li>
+<li><code>jsonschema&gt;=4.18</code> in the <code>dev</code> extra and a new <code>lever</code> extra. It is imported only inside
+  <code>validate</code>, so <code>import rodeo.lever</code> works without it. It stays out of the core dependencies.</li>
+</ul>
+<h3 id="what-stays-out">What stays out<a class="headerlink" href="#what-stays-out" title="Permanent link">&para;</a></h3>
+<p>Identity (UUID and MAC derivation), the renderer, plan, apply, destroy, the CLI, the backend
+protocol and the JSONL event envelope. Those are phase 1 PR 2 and PR 3 and later phases.</p>
+<h3 id="credit">Credit<a class="headerlink" href="#credit" title="Permanent link">&para;</a></h3>
+<p>PR #346 (branch <code>cursor/option-a-lever-skeleton-1461</code>) is the prior art for the error class,
+the <code>validate</code> error formatting and the import-lint test. Its identity scheme, its reuse of the
+lab <code>rodeo:plan=</code> marker and its apply code were not taken, for the reasons in docs/17.</p>
+<h2 id="phase-1-pr-2-identity-and-byte-stable-renderer">Phase 1 PR 2: identity and byte-stable renderer<a class="headerlink" href="#phase-1-pr-2-identity-and-byte-stable-renderer" title="Permanent link">&para;</a></h2>
+<h3 id="what-ships_1">What ships<a class="headerlink" href="#what-ships_1" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>rodeo.lever.identity</code>, all pure functions of the stack (docs/13 Identity):</li>
+<li><code>LEVER_NS</code> = <code>8263e936-68fc-48ee-b7d4-88d8bed161b7</code>, fixed for good.</li>
+<li><code>vm_uuid</code>: <code>uuid5(LEVER_NS, "&lt;stack id&gt;/&lt;vm&gt;")</code>.</li>
+<li><code>nic_mac</code>: <code>0e</code> plus the first 5 bytes of <code>sha256("&lt;stack id&gt;/&lt;vm&gt;/&lt;nic name&gt;")</code>, so 40 bits
+    of hash. Keyed on the NIC name, so inserting a NIC moves no other MAC.</li>
+<li><code>nat_bridge</code>: <code>lv</code> plus 10 hex of <code>sha256("&lt;stack id&gt;/&lt;net&gt;")</code>, 12 chars.</li>
+<li><code>new_stack_id</code>: a random UUID v4.</li>
+<li><code>resolve(stack)</code>: per VM the domain (<code>&lt;stack&gt;-&lt;vm&gt;</code>), UUID and NICs with network and MAC.
+    <code>domain:</code>, <code>uuid:</code> and <code>mac:</code> overrides win. Domain and NAT network names over 64 chars
+    raise <code>LeverError</code>, no truncation.</li>
+<li><code>collisions(stack)</code>: one readable line per UUID, MAC or domain name used twice inside the
+    stack, naming every user. Overrides are checked too. The per-host check is plan's job (PR 3).</li>
+<li><code>rodeo.lever.render</code>:</li>
+<li><code>render(stack)</code> returns <code>{path: bytes}</code> under <code>rendered/&lt;host&gt;/</code>: <code>domain-&lt;domain&gt;.xml</code> per
+    VM and <code>network-&lt;stack&gt;-&lt;net&gt;.xml</code> per NAT network. Bridge and VLAN networks render no file.
+    A bridge NIC attaches to the host bridge, a VLAN NIC to <code>brv&lt;tag&gt;</code> (D5 path B, host prep
+    creates it).</li>
+<li>Domains: <code>q35</code>, <code>host-passthrough</code> CPU, memory in MiB, virtio NICs and disks. Disks are
+    <code>type='volume'</code> in pool <code>lever</code> (D6), volume <code>&lt;short id&gt;-&lt;vm&gt;-&lt;disk&gt;.qcow2</code>, short id = first
+    8 hex of the stack id. The CD-ROM is <code>/var/lib/lever/images/&lt;sha256&gt;.iso</code> and, when
+    <code>user_data</code> is set, a second CD-ROM <code>/var/lib/lever/seeds/&lt;stack id&gt;/&lt;vm&gt;.iso</code>, both SATA and
+    read-only. <code>firmware: efi</code> renders <code>&lt;os firmware='efi'&gt;</code> with secure boot and enrolled keys
+    off, the same choice as the Metal3 VMs in <code>vm.xml.j2</code>, and no loader or nvram path (E5).
+    Boot order: a NIC keeps the number its <code>boot:</code> sets (the acceptance test pins <code>boot: 1</code>
+    to order 1); the first disk and the image CD-ROM always get one too, the lowest numbers
+    no NIC uses, disk first, so a <code>boot: 3</code> NIC gives disk 1, CD-ROM 2, NIC 3 as in
+    <code>vm.xml.j2</code>. Serial console and VNC on 127.0.0.1.</li>
+<li>NAT networks: gateway is the first address of the CIDR, DHCP range is the upper half of it,
+    one static <code>&lt;host&gt;</code> per NIC that sets <code>ip:</code> (render fails if the IP is outside the CIDR or is
+    the gateway). The optional <code>pxe</code> block (E3) adds dnsmasq options: TFTP root, and with
+    <code>script_url</code> the two-stage iPXE split from <code>network-pxe.xml.j2</code>, else a plain <code>dhcp-boot</code>.</li>
+<li>Both kinds carry the <code>&lt;lever:stack&gt;</code> mark (id, name, owner, host). <code>generation</code> and
+    <code>spec-hash</code> are live-only and never rendered.</li>
+<li>Bytes: a <code>&lt;!-- lever schema 1 --&gt;</code> header, single-quoted attributes, two-space indent, LF,
+    trailing newline, stack order. Built as plain strings, no template engine, so the bytes
+    depend on nothing but this module. No <code>&lt;emulator&gt;</code>, <code>&lt;address&gt;</code>, ids or <code>passwd</code>.</li>
+<li><code>spec_hash(bytes)</code> is <code>sha256:&lt;hex&gt;</code> of the file. <code>check(stack, root)</code> lists the paths under
+    <code>root/rendered/&lt;host&gt;/</code> that differ, are missing or are extra.</li>
+<li>Golden trees in <code>tests/fixtures/lever/render/</code>: the acceptance stack and a one-node stack shaped
+  like a suse-virt Harvester node (UEFI, 3 disks, 5 NICs over NAT, bridge and two VLANs).</li>
+</ul>
+<h3 id="what-stays-out_1">What stays out<a class="headerlink" href="#what-stays-out_1" title="Permanent link">&para;</a></h3>
+<p>Loading the XML into libvirt (PR 3 uses <code>test:///default</code> in CI), plan, apply, the per-host
+collision check, the pool XML, seed ISO building, <code>autostart</code> (a libvirt flag, not XML) and any
+CLI. The v0.2 schemas are unchanged. <code>rodeo up</code> and <code>rodeo/inventory.py</code> do not use any of this.</p>
+<h2 id="phase-1-pr-3-read-only-plan-against-libvirt">Phase 1 PR 3: read-only plan against libvirt<a class="headerlink" href="#phase-1-pr-3-read-only-plan-against-libvirt" title="Permanent link">&para;</a></h2>
+<h3 id="what-ships_2">What ships<a class="headerlink" href="#what-ships_2" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>rodeo.lever.backend</code>: a <code>Backend</code> protocol with four read methods (<code>domain_names</code>,
+  <code>domain_xml(name, inactive)</code>, <code>network_names</code>, <code>network_xml(name, inactive)</code>, empty string when
+  the object is absent) and <code>LibvirtBackend(uri)</code>. It opens the connection with
+  <code>libvirt.openReadOnly</code>, so it cannot write, and asks for <code>VIR_DOMAIN_XML_INACTIVE</code> or
+  <code>VIR_NETWORK_XML_INACTIVE</code> when <code>inactive=True</code>. <code>libvirt</code> is imported on first use; without it
+  the error names <code>libvirt-python</code>.</li>
+<li><code>rodeo.lever.plan.plan(stack, backend)</code> returns a plan document valid against the v0.2 plan
+  schema: one row per rendered domain and NAT network, plus <code>delete</code> rows.</li>
+<li><code>create</code>: no object with that name on the host.</li>
+<li><code>conflict</code>: the name is held by an unmarked object (<code>holder: unmarked</code>) or by another stack
+    (<code>holder: &lt;its id&gt;</code>).</li>
+<li><code>update</code>: the rendered <code>spec_hash</code> differs from <code>lever:spec-hash</code> in the inactive XML. The
+    diff lists the managed fields that differ; when none do, one <code>spec-hash: old -&gt; new</code> line.</li>
+<li><code>drift</code>: hashes equal, managed fields of the rendered XML and the INACTIVE XML differ (E1).</li>
+<li><code>ok</code>: hashes and managed fields equal.</li>
+<li><code>delete</code>: on the host, marked with our id, not in the stack. Foreign leftovers are not listed.</li>
+<li>Domain rows that exist carry <code>reboot_needed</code>: true when live and inactive managed fields differ.</li>
+<li>Diff lines read <code>field: host value -&gt; rendered value</code>, for example
+    <code>memory: 8192 MiB -&gt; 4096 MiB</code> (what apply would change it to).</li>
+<li>In-stack UUID, MAC or domain name collisions stop the plan with an error.</li>
+<li><code>managed(xml)</code> is the one normaliser both sides go through (docs/13 Managed fields, schema 1).
+  Domains keep name, uuid, memory and currentMemory (converted to KiB, shown in MiB;
+  currentMemory defaults to memory), vcpu, machine type (<code>pc-q35-*</code> is <code>q35</code>, <code>pc-i440fx-*</code> is
+  <code>pc</code>), firmware (<code>efi</code> from <code>firmware='efi'</code> or a pflash loader, else <code>bios</code>), cpu mode, disks by
+  target dev (device, bus, source, boot order, cache, io, readonly), NICs by MAC (type, source
+  network or bridge, model, boot order, vlan), graphics types, serial types, tpm model and the
+  mark's id, name, owner and host. Everything else is dropped: addresses, aliases, ids, emulator,
+  auto controllers, NIC target and link, seclabel, loader and nvram paths (E5), generation and
+  spec-hash. Networks keep name, forward mode, bridge name, IPs, DHCP range and hosts, dnsmasq
+  options and the mark. libvirt's uuid, bridge MAC, stp and delay and <code>connections</code> are dropped.</li>
+<li><code>python -m rodeo.lever plan STACK [--uri URI]</code> (default <code>qemu:///system</code>) prints the plan JSON
+  and exits 0 when every row is ok, 2 when something would change, 1 on error. Internal only: no
+  <code>rodeo lever</code> Click group until phase 4 (D7).</li>
+<li>Tests: <code>tests/test_lever_plan.py</code> (acceptance, fake backend that returns XML shaped the way
+  libvirt reports it), <code>tests/test_lever_plan_extra.py</code> (normaliser, owner update, network delete)
+  and <code>tests/test_lever_libvirt.py</code>, which skips without <code>libvirt-python</code>. It defines a small
+  rendered stack on <code>test:///default</code>, stamps generation and spec-hash with <code>setMetadata</code> the way
+  apply will, starts the domains, and expects only <code>ok</code> rows through <code>LibvirtBackend</code>.</li>
+<li>CI: one new job, <code>lever-libvirt</code>, on Ubuntu with <code>libvirt-dev</code> and <code>libvirt-python</code>. It fails
+  if <code>libvirt</code> does not import, so the real-libvirt test cannot be skipped silently there.</li>
+</ul>
+<h3 id="what-the-test-driver-needed">What the test driver needed<a class="headerlink" href="#what-the-test-driver-needed" title="Permanent link">&para;</a></h3>
+<p>The test driver only knows domain type <code>test</code>, so the libvirt test swaps <code>type='kvm'</code> for
+<code>type='test'</code> before define. The hash still comes from the rendered bytes and domain type is not a
+managed field. Volume disks and <code>firmware='efi'</code> are defined as rendered. This was written without
+a local libvirt: the CI job is the first real run, and anything else the driver refuses gets
+written down here.</p>
+<h3 id="what-stays-out_2">What stays out<a class="headerlink" href="#what-stays-out_2" title="Permanent link">&para;</a></h3>
+<p>Apply, destroy, pools and volumes rows, the per-host UUID and MAC collision check, desired power
+state per row, the <code>live | config | reboot</code> column and "seed changed" notes. Plan never writes to
+libvirt: no define, undefine, create, destroy or setMetadata in <code>plan.py</code> or <code>backend.py</code>.</p>
+<h3 id="verified-on-libvirt-ci-testdefault">Verified on libvirt (CI, <code>test:///default</code>)<a class="headerlink" href="#verified-on-libvirt-ci-testdefault" title="Permanent link">&para;</a></h3>
+<ul>
+<li>The rendered domain and NAT network XML defines without changes, apart from the domain type the test driver needs (<code>test</code>).</li>
+<li><code>virDomainSetMetadata</code> and <code>virNetworkSetMetadata</code> take the mark element without a prefix or <code>xmlns</code> declaration (<code>&lt;stack&gt;&lt;id&gt;...&lt;/id&gt;&lt;/stack&gt;</code>) and add the namespace from the <code>key</code> and <code>uri</code> arguments. An element that declares the namespace itself fails with "failed to create a new XML namespace". Phase 3 apply must write the mark this way.</li>
+</ul>
+<h2 id="phase-3-apply-and-destroy-on-one-host">Phase 3: apply and destroy on one host<a class="headerlink" href="#phase-3-apply-and-destroy-on-one-host" title="Permanent link">&para;</a></h2>
+<h3 id="what-ships_3">What ships<a class="headerlink" href="#what-ships_3" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>python -m rodeo.lever apply STACK [--uri URI]</code> and <code>python -m rodeo.lever destroy STACK</code>. Both
+  print a JSON report and exit 0, or exit 1 with the error on stderr. Internal only: <code>rodeo up</code>
+  and <code>rodeo destroy</code> do not call them yet (phase 4).</li>
+<li><code>rodeo.lever.apply.apply(stack, backend, writer)</code> runs plan and acts on its rows:</li>
+<li>any <code>conflict</code> row stops it before a single change, naming every holder.</li>
+<li><code>create</code>: define the rendered XML, stamp the mark with <code>setMetadata</code> (generation 1 and the
+    spec-hash of the rendered bytes), start it.</li>
+<li><code>update</code> and <code>drift</code>: redefine the config and stamp generation + 1. A running domain keeps
+    running and goes into <code>reboot_needed</code>. A running network keeps running too, since a restart
+    would cut every VM on it, and goes into <code>restart_needed</code>.</li>
+<li><code>ok</code>: make sure it runs, and that a domain has the <code>autostart</code> the stack asks for.</li>
+<li><code>delete</code>: domains first, then networks, then the stack's volumes that no disk uses.</li>
+<li>The report lists every action, <code>reboot_needed</code>, <code>restart_needed</code> and the observed inventory
+    (v0.2 schema).</li>
+<li>Networks are defined before storage and domains. A network redefine keeps the UUID libvirt
+  holds: rendered networks carry none, and libvirt refuses a redefine whose generated UUID differs.</li>
+<li>Storage: one <code>lever</code> dir pool per host at <code>/var/lib/lever/pool</code> (D6), autostarted. A disk is the
+  qcow2 volume <code>&lt;short id&gt;-&lt;vm&gt;-&lt;disk&gt;.qcow2</code>, created once and never resized. A disk with an image
+  uses the local copy as backing store. Images are fetched once to
+  <code>/var/lib/lever/images/&lt;sha256&gt;.img</code> (<code>.iso</code> for a CD-ROM), checked against their sha256 (a bad
+  file is never kept), and refused when larger than the disk.</li>
+<li><code>user_data</code> is an opaque seed file the caller builds (Q9). apply copies it to
+  <code>/var/lib/lever/seeds/&lt;stack id&gt;/&lt;vm&gt;.iso</code> when its content changed, and never reads it.</li>
+<li><code>rodeo.lever.writer.LibvirtWriter</code> is the only read-write libvirt code. Marks go through
+  <code>setMetadata</code> with <code>AFFECT_CONFIG</code>, plus <code>AFFECT_LIVE</code> on a running object.</li>
+<li><code>destroy</code> removes every domain and network whose mark carries the stack id, the stack's volumes
+  and its seeds directory. Unmarked objects and other stacks are never touched. The image cache
+  stays, since other stacks share it.</li>
+</ul>
+<h3 id="verified-on-a-real-host-libvirt-1140-qemu-10013-2026-12-10">Verified on a real host (libvirt 11.4.0, QEMU 10.0.13, 2026-12-10)<a class="headerlink" href="#verified-on-a-real-host-libvirt-1140-qemu-10013-2026-12-10" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>setMetadata</code> with <code>AFFECT_CONFIG</code> changes only <code>&lt;metadata&gt;</code> and fires only a METADATA_CHANGE
+  event, no DEFINED event. On a running domain <code>AFFECT_CONFIG</code> alone leaves the live mark stale.</li>
+<li>libvirt refuses a define that reuses a known UUID under another name, or a known name with
+  another UUID, whether the holder runs or not. plan's <code>conflict</code> row matches that.</li>
+<li>A two-VM stack (cirros images, one NAT network): plan after apply is all <code>ok</code>, a second apply
+  does nothing, the VMs boot from the backing image and get their fixed DHCP address. A memory
+  change is one <code>update</code>, a vCPU change made by hand is <code>drift</code> and apply puts it back, removing a
+  VM deletes it with its volumes. After a host reboot the autostart VM, the network and the pool
+  come back and plan is all <code>ok</code>. destroy leaves nothing of the stack and nothing else changed.</li>
+</ul>
+<h3 id="tests">Tests<a class="headerlink" href="#tests" title="Permanent link">&para;</a></h3>
+<p><code>tests/test_lever_apply.py</code> runs apply and destroy against an in-memory host that refuses name
+and UUID clashes and makes up a UUID for an XML without one, as libvirt does.
+<code>tests/test_lever_libvirt.py</code> adds apply, plan, a second apply and destroy on <code>test:///default</code>.</p>
+<h3 id="what-stays-out_3">What stays out<a class="headerlink" href="#what-stays-out_3" title="Permanent link">&para;</a></h3>
+<p><code>rodeo up</code> on lever (phase 4), resizing a volume, live network updates (a DHCP host change could
+use <code>virNetworkUpdate</code> where apply now reports <code>restart_needed</code>), multi-host stacks and the <code>rodeo
+lever</code> verbs.</p>
+<h2 id="phase-4a-the-provisioner-flag-and-the-hook">Phase 4a: the provisioner flag and the hook<a class="headerlink" href="#phase-4a-the-provisioner-flag-and-the-hook" title="Permanent link">&para;</a></h2>
+<h3 id="what-ships_4">What ships<a class="headerlink" href="#what-ships_4" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>provisioner: ansible | lever</code> in <code>rodeo-plan.yaml</code>, and <code>rodeo up --provisioner</code>, which saves
+  the value in the plan so the root re-exec and a remote host read it too. Leaving it out means
+  <code>ansible</code>, the path every lab uses today.</li>
+<li><code>validate_config</code> refuses <code>lever</code> on <code>deployment_target: instruqt</code> and on every profile whose
+  <code>lever_vms</code> is false. In this PR that is every bundled profile, so <code>lever</code> is opt-in and
+  refused everywhere until a profile moves (4c).</li>
+<li><code>RodeoProfile.lever_vms</code> and <code>RodeoProfile.lever_stack(cfg, stack_id)</code>: a profile that moves to
+  lever sets the first and returns its stack (contract v0.2) from the second.</li>
+<li>The hook: with <code>provisioner: lever</code>, the <code>vms</code> phase runs <code>DeployRunner.stream_lever_vms</code>.</li>
+<li>Ansible's <code>vms</code> role runs with <code>lever_provisioned: true</code>. It keeps images, seeds and DNS
+     and skips <code>storage_setup.yml</code>, <code>network_setup.yml</code> and <code>vm_setup.yml</code>.</li>
+<li>The profile's stack is checked against the schema and the cross-reference rules.</li>
+<li><code>lever apply</code> creates the lab's networks, disks and VMs. Each action is one log line, and
+     <code>reboot_needed</code> and <code>restart_needed</code> are warnings. A conflict or any error fails the phase.</li>
+<li>Phase names stay the same, so <code>--from vms</code> works. Moving a lab to lever changes the <code>vms</code>
+  phase key, so its next <code>rodeo up</code> runs <code>vms</code> again. Labs on <code>ansible</code> keep their key.</li>
+</ul>
+<h3 id="what-stays-out_4">What stays out<a class="headerlink" href="#what-stays-out_4" title="Permanent link">&para;</a></h3>
+<p>Contract v0.3 and <code>rodeo clean</code> through <code>lever destroy</code> (4b). The first profile on lever,
+<code>rancher-test</code>, with its per-VM disks left to lever (4c).</p>
+<h2 id="phase-4b-contract-v03-and-rodeo-clean-through-lever">Phase 4b: contract v0.3 and <code>rodeo clean</code> through lever<a class="headerlink" href="#phase-4b-contract-v03-and-rodeo-clean-through-lever" title="Permanent link">&para;</a></h2>
+<h3 id="contract-v03-stack-only">Contract v0.3 (stack only)<a class="headerlink" href="#contract-v03-stack-only" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>v</code> takes <code>0.2</code> or <code>0.3</code>. v0.3 adds optional fields, and a v0.2 stack stays valid and renders
+  byte for byte as before (the golden files did not change).</li>
+<li>Disk: <code>cache</code> (default <code>none</code>) and <code>io</code> (default <code>native</code>, or <code>threads</code> with a cache other than
+  <code>none</code> or <code>directsync</code>, since QEMU refuses <code>native</code> there). VM: <code>iothread</code> (default true, one
+  I/O thread for the VM's disks), <code>clock</code> (<code>tuned</code> by default, meaning rtc catchup, pit delay
+  and no hpet, or <code>plain</code>, utc only) and <code>description</code> (free text for the domain's <code>&lt;description&gt;</code>).</li>
+<li>These match what the Ansible <code>vm.xml.j2</code> template sets today, so a VM on lever keeps the disk
+  speed and clock behaviour of one made by Ansible.</li>
+<li>NAT network: <code>domain</code> (served only on that network, like <code>rodeo.lab</code> on <code>default</code> today) and
+  <code>dns_hosts</code> (extra names, such as <code>virtualization.rodeo.lab</code>). With a domain, every VM with a
+  fixed ip on the network also gets <code>&lt;vm name&gt;.&lt;domain&gt;</code>. Names for one ip share one <code>&lt;host&gt;</code>,
+  as libvirt wants.</li>
+<li><code>check_stack</code> refuses the new fields in a stack that says <code>v: 0.2</code>. plan and inventory do not
+  change and stay at v0.2.</li>
+<li><code>tests/test_lever_libvirt.py</code> runs apply, plan and destroy on <code>test:///default</code> with a v0.2
+  stack and a v0.3 stack.</li>
+</ul>
+<h3 id="rodeo-clean"><code>rodeo clean</code><a class="headerlink" href="#rodeo-clean" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Before its usual steps, <code>rodeo clean</code> hands the lab's stack id to <code>lever destroy</code>. That removes
+  the domains and networks carrying the stack's mark, the stack's volumes and its seeds.
+  <code>--all</code> does it for every plan with a stack id in its state.</li>
+<li>Every lab has a stack id since phase 2 (<code>rodeo/lab_inventory.py</code>). On a lab that never ran on
+  lever, 0 objects carry the mark and the call changes nothing. A failure there is a warning
+  and clean goes on, printed dim unless the plan says <code>provisioner: lever</code>.</li>
+<li>The stack id stays in the state, so a redeploy keeps the lab's identity
+  (<code>test_clean_keeps_the_stack_id</code> in <code>tests/test_clean_lever.py</code>).</li>
+<li>The usual steps still run after it. They own what Ansible made.</li>
+</ul>
+<h3 id="host-layer">Host layer<a class="headerlink" href="#host-layer" title="Permanent link">&para;</a></h3>
+<p>With <code>provisioner: lever</code>, the NetworkManager drop-in written by <code>kvm_host</code> also leaves <code>lv*</code>
+bridges to libvirt. Labs on <code>ansible</code> get the same file as before. The vars file now carries
+<code>provisioner</code>.</p>
+<h2 id="network-overlap-check">Network overlap check<a class="headerlink" href="#network-overlap-check" title="Permanent link">&para;</a></h2>
+<ul>
+<li>plan turns a NAT network row into <code>conflict</code> when another active libvirt network on the host
+  overlaps its range. libvirt refuses to start such a network, and before this check apply only
+  found out about it halfway through, after it had already changed other objects on the host.</li>
+<li>The row's <code>diff</code> names each clashing network, for example <code>cidr 192.168.122.0/24 overlaps
+  network default (192.168.122.0/24, active)</code>. <code>holder</code> keeps its meaning: <code>unmarked</code> or the
+  other stack id. plan stays at v0.2.</li>
+<li>An inactive network on the same range is fine. That is how lever labs reuse the range of
+  libvirt's <code>default</code> network once the lab layer has stopped it.</li>
+<li><code>Backend.network_active</code> is the one new read. Foreign networks are read once per plan.</li>
+<li>Host interfaces outside libvirt (a Docker bridge, the LAN) are not checked yet. That is the
+  rest of step 2 of the network roadmap in <code>lever-plan.md</code>.</li>
+</ul>
+<h2 id="hardening-after-the-review-in-378">Hardening after the review in #378<a class="headerlink" href="#hardening-after-the-review-in-378" title="Permanent link">&para;</a></h2>
+<ul>
+<li>An existing volume whose size differs from the disk's <code>size_gib</code> stops apply before any define,
+  naming the VM, the disk and both sizes. lever still never resizes. <code>LibvirtWriter</code> gained
+  <code>volume_capacity</code>.</li>
+<li>A conflict on an unmarked domain the stack wants now says the name belongs to a lab built
+  without lever and that <code>rodeo clean</code> on that lab comes first. lever still never adopts it.</li>
+<li>The hook in <code>rodeo up</code> talks to the lab's own <code>libvirt.uri</code>, like the rest of the runner
+  (<code>tests/test_lever_engine_hygiene.py</code> checks <code>qemu:///session</code> and a <code>qemu+ssh://</code> URI).</li>
+<li>lever no longer replaces libvirt-python's process-wide error handler. Missing objects already
+  come back as error codes (<code>VIR_ERR_NO_DOMAIN</code>, <code>VIR_ERR_NO_NETWORK</code>).</li>
+<li>A mark that fails right after a define does not strand the object: the rendered XML already
+  carries the mark, so the next apply sees its own object and finishes it. A test pins this.</li>
+<li><code>autostart</code> is a libvirt flag, not XML, so plan does not show it and apply sets it on every
+  pass. "The second apply changed nothing" means no row changed, not "no libvirt calls".</li>
+</ul>
+<h2 id="phase-4c-rancher-test-on-lever">Phase 4c: rancher-test on lever<a class="headerlink" href="#phase-4c-rancher-test-on-lever" title="Permanent link">&para;</a></h2>
+<h3 id="what-ships_5">What ships<a class="headerlink" href="#what-ships_5" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Only <code>rancher-test</code> sets <code>lever_vms</code>, so <code>provisioner: lever</code> is accepted for it. <code>rancher</code>
+  and every other profile still refuse it. The bundled <code>rancher-test</code> plan stays on <code>ansible</code>.</li>
+<li><code>rodeo/lab_stack.py</code> builds the v0.3 stack from the plan and <code>build_inventory(cfg)</code>. Any
+  profile can reuse it later by passing its own base image and seed per VM.</li>
+<li>What the stack holds:</li>
+<li>One NAT network <code>lab</code> with the cidr and domain (<code>rodeo.lab</code>) of today's <code>default</code> network.
+    <code>dns_hosts</code> carries <code>virtualization.&lt;domain&gt;</code> on the plan's <code>network.vip</code>, plus
+    <code>&lt;hostname&gt;.&lt;domain&gt;</code> for a node whose hostname differs from its name. Lever already adds
+    <code>&lt;vm name&gt;.&lt;domain&gt;</code> for every VM with a fixed ip.</li>
+<li>One VM per inventory node, in node order, with the domain name, UUID, lowercase MAC and ip
+    the Ansible path gives it, memory, vCPU and disk size from the plan's <code>resources</code>, and
+    <code>rodeo:plan=&lt;plan&gt;</code> as description.</li>
+<li>One <code>root</code> disk backed by the Ansible-built <code>downstream-base.qcow2</code> (a <code>file://</code> URL and its
+    sha256, hashed once and kept in <code>downstream-base.qcow2.sha256</code> while size and mtime match), with <code>libvirt.disk_cache</code> / <code>disk_io</code> from the plan or <code>none</code> / <code>native</code>, and the
+    Ansible-built <code>&lt;vm&gt;-cloud-init.iso</code> as <code>user_data</code>. A missing file is an error naming it.</li>
+<li>Stack name: the plan name lowercased, other characters turned into <code>-</code>, at most 32 chars.
+    Owner <code>rodeo</code>, host this machine.</li>
+</ul>
+<h3 id="why-the-identity-stays">Why the identity stays<a class="headerlink" href="#why-the-identity-stays" title="Permanent link">&para;</a></h3>
+<p>Domain names, UUIDs, MACs and the <code>rodeo:plan=</code> description are what <code>rodeo ssh</code>, <code>rodeo clean</code>
+(its plan check reads the description) and start/stop already look up. Keeping them means a lab
+made by lever looks like one made by Ansible to every command that is not lever.</p>
+<h3 id="the-ansible-side">The Ansible side<a class="headerlink" href="#the-ansible-side" title="Permanent link">&para;</a></h3>
+<ul>
+<li>With <code>lever_provisioned</code>, the vms role builds the payload only: <code>downstream-base.qcow2</code>, the
+  cloud-init seeds and the <code>/etc/hosts</code> lines. It skips <code>rancher-vda.qcow2</code> and the per-node
+  overlays, since lever makes those disks.</li>
+<li>Before lever applies, the role stops libvirt's <code>default</code> network and turns its autostart off.
+  It never deletes it. A host with no <code>default</code> network skips the stop, and a stop that fails
+  fails the deploy. When running VMs still use <code>default</code>, the role fails first and names
+  them, the way <code>network_setup.yml</code> refuses to redefine the network under running VMs.</li>
+<li>With <code>lever_provisioned</code>, xorriso stamps a fixed 1970 date on each seed ISO and its files,
+  so the same user-data gives the same bytes and a rerun leaves lever's seeds alone.</li>
+<li>The boot phase no longer starts <code>default</code> on a lever lab.</li>
+<li><code>rodeo clean</code> of a lever lab, once lever destroy has succeeded, turns <code>default</code>'s autostart
+  back on and starts it, so an Ansible lab on the same host finds <code>virbr0</code> again. A failed
+  destroy, an Ansible lab or a host without <code>default</code> leaves the network alone. When no other
+  VMs remain, clean then removes <code>default</code> as it always has, and the next Ansible deploy
+  defines it again.</li>
+<li>While both share <code>192.168.122.0/24</code>, a host runs a lever lab or an Ansible lab, never both.</li>
+<li><code>community.libvirt.virt_net</code> returns right after it handles <code>state</code> and never reads
+  <code>autostart</code>, so turning <code>default</code>'s autostart off is its own task. With both in one task the
+  network stayed inactive with autostart on, and a reboot would start it on lever's range.</li>
+<li>The <code>--reconcile</code> drift check skips DHCP drift on lever labs. It read the lab's DHCP hosts
+  from <code>default</code>, which holds none of them on a lever lab, so every rerun reset from <code>vms</code>.
+  Memory and vCPU drift still reset <code>vms</code>.</li>
+<li>Preflight checks <code>jsonschema</code> on a lever lab, and <code>install.sh</code> gives KVM hosts the <code>[lever]</code>
+  extra. Without it <code>lever apply</code> failed after the whole Ansible payload had run.</li>
+</ul>
+<h3 id="verified-on-bare-metal-2026-12-10-and-12-11">Verified on bare metal (2026-12-10 and 12-11)<a class="headerlink" href="#verified-on-bare-metal-2026-12-10-and-12-11" title="Permanent link">&para;</a></h3>
+<p>Host: 16 CPUs, 62 GiB, libvirt 11.4. <code>rancher-test</code> with <code>--provisioner lever</code>:</p>
+<ul>
+<li>On a host with no <code>default</code>, then on a host with libvirt's stock <code>default</code>: lever made the
+  network, three volumes and three domains. Rancher was up in about 2:45 and both downstream
+  clusters (<code>k3s-single</code>, <code>rke2-single</code>) went <code>READY</code> in 5 to 6.5 minutes.</li>
+<li>A second <code>rodeo up</code> skipped every phase, and <code>lever plan</code> was all <code>ok</code>.</li>
+<li>With an Ansible <code>rancher-test</code> running, a lever deploy stopped in the vms role and named the
+  three VMs. Nothing on the host changed.</li>
+<li>After a reboot, <code>lever-4c-lab</code> came back active, <code>default</code> stayed down with autostart off,
+  <code>libvirt-guests</code> restarted the three VMs, and Rancher answered 69 s after boot with both
+  clusters <code>READY</code>.</li>
+<li><code>rodeo clean</code> removed the domains, network, volumes, seed, images, hash cache and inventory.
+  An Ansible <code>rancher-test</code> deployed on the same host afterwards worked end to end.</li>
+</ul>
+<h3 id="what-stays-out_5">What stays out<a class="headerlink" href="#what-stays-out_5" title="Permanent link">&para;</a></h3>
+<p>Other profiles, and making lever the default for <code>rancher-test</code>: the bundled plan stays on <code>ansible</code> until Andrés moves it.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.top", "navigation.indexes", "content.code.copy", "content.code.annotate", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

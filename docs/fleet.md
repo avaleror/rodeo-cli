@@ -243,6 +243,7 @@ rodeo fleet operator down  -f workshop.yaml
 `rodeo fleet up` runs the whole instructor flow below in order: `provision`,
 `deploy`, `portal up`, wait until every lab is complete, `open-access` (with the player only),
 `portal publish` and `portal info` (or `access` without a portal).
+The deploy keeps `lab.concurrency` (or `-j`); every later step talks to up to 32 labs at a time.
 
 ```bash
 # a new workshop: writes workshop.yaml, then deploys it

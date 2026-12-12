@@ -34,6 +34,13 @@ LAB_DIR = "/root/rodeo-lab"
 # Student UI zone when --player-domain is not given (Route 53, in the AWS account).
 DEFAULT_PLAYER_DOMAIN = "rodeocli.com"
 POLL_SECONDS = 120
+# Labs talked to at a time after the deploy (status, images, player, access, portal).
+FANOUT_MAX = 32
+
+
+def fanout_width(n: int) -> int:
+    return max(1, min(n, FANOUT_MAX))
+
 
 # Flags that describe the workshop; with -f pointing at an existing file they are refused.
 _BUILD_FLAGS = ("profile", "count", "spares", "name", "region", "instance_type", "instance_tier",
@@ -208,7 +215,7 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
     with_portal = bool(inventory.portal and inventory.portal.enabled)
     listed = False
     while True:
-        statuses = fleet_status(inventory, inventory.hosts, concurrency=8)
+        statuses = fleet_status(inventory, inventory.hosts, concurrency=fanout_width(len(inventory.hosts)))
         job = None
         if job_file.is_file():
             # Unreachable hosts are still installing rodeo, not failed deploys.
@@ -454,10 +461,11 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
             step("Provision")
             ctx.invoke(fleet_provision_cmd, inventory_path=inventory_path, host_ids=(), output_fmt="text",
                        no_wait_ssh=False, no_write=False, no_portal=False)
+            inventory = load_inventory(inventory_path)  # the hosts provision just wrote
         if images_early:
             step("Lab images (the deploy needs them)")
             ctx.invoke(fleet_lab_images_cmd, inventory_path=inventory_path, bucket=images_bucket,
-                       prefix="images/", seconds=3600, run=False, concurrency=8)
+                       prefix="images/", seconds=3600, run=False, concurrency=fanout_width(len(inventory.hosts)))
         step("Deploy")
         ctx.invoke(fleet_deploy_cmd, inventory_path=inventory_path, labels=(), host_ids=(),
                    concurrency=concurrency, output_fmt="text", force=False, ref=ref)
@@ -484,7 +492,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
         # The evidence (e.g. harvester-stall-*.log) reaches the laptop before the host goes.
         try:
             ctx.invoke(fleet_diagnose_cmd, inventory_path=inventory_path, labels=(), host_ids=tuple(hosts),
-                       concurrency=8, output_fmt="text", failed_only=False, outdir_opt=None, lines=500)
+                       concurrency=fanout_width(len(inventory.hosts)), output_fmt="text", failed_only=False, outdir_opt=None, lines=500)
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - collection must not stop the drop
             console.print(f"  [yellow]⚠  could not collect diagnostics ({exc}); dropping anyway[/yellow]")
         ctx.invoke(fleet_deprovision_cmd, inventory_path=inventory_path, host_ids=tuple(hosts), yes=True)
@@ -519,7 +527,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
     if images_bucket and not images_early:
         step("Lab images")
         ctx.invoke(fleet_lab_images_cmd, inventory_path=inventory_path, bucket=images_bucket,
-                   prefix="images/", seconds=6 * 3600, run=True, concurrency=8)
+                   prefix="images/", seconds=6 * 3600, run=True, concurrency=fanout_width(len(inventory.hosts)))
     if with_player:
         if inventory.player is not None:
             step(f"Lab names in {inventory.player.domain}")
@@ -529,16 +537,16 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
             ctx.invoke(fleet_cert_cmd, inventory_path=inventory_path)  # reuses a valid one
         step("Lab player")
         ctx.invoke(fleet_player_setup_cmd, inventory_path=inventory_path, track_ref=track_ref,
-                   concurrency=8, output_fmt="text")
+                   concurrency=fanout_width(len(inventory.hosts)), output_fmt="text")
         inventory = load_inventory(inventory_path)
 
     if with_player and inventory.student_access == "open":
         step("Open the lab UIs to students")
         ctx.invoke(fleet_open_access_cmd, inventory_path=inventory_path, close=False,
-                   concurrency=8, output_fmt="text")
+                   concurrency=fanout_width(len(inventory.hosts)), output_fmt="text")
     if with_portal:
         step("Publish the labs")
-        ctx.invoke(portal_publish_cmd, inventory_path=inventory_path, concurrency=8,
+        ctx.invoke(portal_publish_cmd, inventory_path=inventory_path, concurrency=fanout_width(len(inventory.hosts)),
                    output_fmt="text", watch=False, interval=60)
         ctx.invoke(portal_info_cmd, inventory_path=inventory_path, output_fmt="text")
     else:

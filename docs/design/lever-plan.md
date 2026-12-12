@@ -32,8 +32,6 @@ changelog of what shipped. This file says where it stands and what comes next.
 
 1. Merge #379 after Andrés's OK.
 2. Pick the next profile with Andrés. Each flip is one profile, one PR, one bare-metal smoke.
-3. Network roadmap step 2, second half: check host interfaces outside libvirt (a Docker bridge,
-   the LAN) for overlap too.
 
 ## Network roadmap
 
@@ -43,12 +41,18 @@ range changes over time.
 | Step | What | When |
 |---|---|---|
 | 1 | NAT network per stack, owned by lever, range from the definition. `default` stopped (autostart off, never deleted) on lever labs | done, in #379 |
-| 2 | Overlap check, reported as `conflict` | libvirt networks done (#380), host interfaces next |
+| 2 | Overlap check, reported as `conflict` | done: libvirt networks (#380) and host interfaces |
 | 3 | Live updates with `virNetworkUpdate`: add or drop fixed IPs without a network restart | later |
 | 4 | An `isolated` kind with no way out, next to NAT, bridge and VLAN | when a lab needs it |
 | 5 | Per-host address management: lever picks ranges that never overlap and records them | when several labs share a host |
 | 6 | Content reads its IPs from the facts, never from fixed addresses (architecture v2, #102) | at Raúl's pace |
 | 7 | SVMM backend: lever networks map onto SVMM networks | when the SVMM API covers bridge and VLAN |
+
+A host interface is any interface with an IPv4 address (from `ip -j -4 addr`, loopback left
+out) whose name is not a bridge libvirt creates itself (a network with an `<ip>` and no bridge-mode
+forward) or this stack's own NAT bridge. A bridge-mode network on br0 still counts. A
+clash with one is a `conflict` with holder `host`.
+A remote libvirt URI (`qemu+ssh://host/system`) skips the host-interface check.
 
 ## Architecture v2
 

@@ -823,6 +823,16 @@
   // -- actions --------------------------------------------------------------
   const BUSY = {enter: "Setting up the chapter", check: "Checking your work", next: "Moving on",
                 skip: "Skipping ahead"};
+  // A passed check (or Next) runs cleanup and the next chapter's setup under
+  // the same move; say so once the check itself is over.
+  function busyLabel() {
+    const run = state.busy_script;
+    if ((state.busy === "check" || state.busy === "next") && run && run.kind !== "check") {
+      const pass = state.busy === "check" ? "Check passed. " : "";
+      return run.kind === "setup" ? `${pass}Setting up chapter ${run.chapter + 1}` : `${pass}Wrapping up chapter ${run.chapter + 1}`;
+    }
+    return BUSY[state.busy] || "Working";
+  }
   function primaryAction() {
     const ch = state.chapters[state.current], n = state.current + 1;
     if (state.completed.includes(state.chapters.length - 1)) return {label: "Track complete", action: null};
@@ -843,7 +853,7 @@
     btn.hidden = readingPast();
     if (state.busy) {
       btn.innerHTML = '<span class="spin"></span>';
-      btn.append(document.createTextNode(`${BUSY[state.busy] || "Working"}, ${state.busy_seconds || 0} s`));
+      btn.append(document.createTextNode(`${busyLabel()}, ${state.busy_seconds || 0} s`));
     } else {
       btn.textContent = p.label;
     }
@@ -884,7 +894,7 @@
 
     const status = $("status");
     status.replaceChildren();
-    if (state.busy) status.append(el("span", "spin"), document.createTextNode(`${BUSY[state.busy] || state.busy}, ${state.busy_seconds || 0} s`));
+    if (state.busy) status.append(el("span", "spin"), document.createTextNode(`${busyLabel()}, ${state.busy_seconds || 0} s`));
 
     const res = $("result"), last = state.last;
     const stepRes = document.querySelector(`#guideBody .step[data-step="${failStep()}"] .sresult`);

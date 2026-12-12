@@ -19,6 +19,7 @@ from typing import Any
 import yaml
 
 from .ssh_exec import forget_host_key, known_hosts_path
+from .yamlfile import save_yaml
 
 # Deprovision result ids that are not lab hosts.
 _NOT_HOSTS = frozenset({"portal", "security-group", "portal-security-group"})
@@ -78,7 +79,7 @@ def forget_cloud_hosts(
         notes.append(f"{hid}: removed from {p.name}, its host key and student key")
     if removed:
         raw["hosts"] = keep
-        p.write_text(yaml.dump(raw, default_flow_style=False, sort_keys=False))
+        save_yaml(p, raw)
 
     portal = raw.get("portal") if isinstance(raw.get("portal"), dict) else {}
     portal_running = bool(portal.get("public_ip")) and not portal_removed

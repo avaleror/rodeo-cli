@@ -9,6 +9,7 @@ from typing import Any, Literal
 import yaml
 
 from ..config import ConfigError
+from .yamlfile import save_yaml
 
 HostState = Literal["pending", "running", "ok", "failed", "skipped"]
 
@@ -100,7 +101,7 @@ def save_job(job: FleetJob, path: Path) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     job.updated_at = _now()
-    path.write_text(yaml.dump(job.to_dict(), default_flow_style=False, sort_keys=False))
+    save_yaml(path, job.to_dict())
     path.chmod(0o600)
 
 

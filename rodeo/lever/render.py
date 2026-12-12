@@ -1,4 +1,4 @@
-"""Render a v0.2 stack into byte-stable libvirt XML (docs/13 Deterministic rendering rules).
+"""Render a stack into byte-stable libvirt XML (docs/13 Deterministic rendering rules).
 
 Pure function of the stack: no host queries, no clock. Fixed order, two-space
 indent, LF, trailing newline, header with the schema version only. No <address>,
@@ -165,7 +165,7 @@ def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:
             f"    <interface type='{kind}'>",
             f"      <mac address={_a(r['mac'])}/>",
             f"      <source {source}/>",
-            "      <model type='virtio'/>",
+            f"      <model type={_a(nic.get('model', 'virtio'))}/>",
         ]
         if "boot" in nic:
             lines.append(f"      <boot order='{nic['boot']}'/>")
@@ -177,6 +177,15 @@ def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:
         "    <console type='pty'>",
         "      <target type='serial' port='0'/>",
         "    </console>",
+    ]
+    if "serial_log" in vm:
+        lines += [
+            "    <serial type='file'>",
+            f"      <source path={_a(vm['serial_log'])} append='on'/>",
+            "      <target port='1'/>",
+            "    </serial>",
+        ]
+    lines += [
         "    <graphics type='vnc' autoport='yes' listen='127.0.0.1'/>",
         "    <rng model='virtio'>",
         "      <backend model='random'>/dev/urandom</backend>",

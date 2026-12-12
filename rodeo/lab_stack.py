@@ -1,13 +1,18 @@
-"""Build a lever stack (contract v0.3) for a rodeo lab from its plan and inventory.
+"""Build a lever stack for a rodeo lab from its plan and inventory: contract v0.3 for
+the rancher labs, v0.4 for a lab with Harvester nodes.
 
 The stack keeps the identity the Ansible path gives a lab today (domain names, UUIDs,
 MACs, IPs, sizes, disk and clock tuning, rodeo.lab DNS names), so `rodeo ssh`,
 `rodeo clean` and start/stop work the same on a lab lever made. The profile brings
-the files: one base image for every VM's root disk and one seed per VM.
+the files: one base image for every VM's root disk and one seed per VM. Harvester
+nodes instead get an empty root disk, the Harvester ISO and their config ISO from
+storage.image_dir, five e1000 NICs and UEFI, and stay defined only, as on Ansible;
+the lab network then serves PXE like the pxe_server role.
 """
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import re
 import socket
 from pathlib import Path
@@ -58,16 +63,32 @@ def _need(path: Path, what: str) -> Path:
     return path
 
 
+NIC_ROLES = ("mgmt", "storage", "migration", "service1", "service2")
+
+
+def _harvester_vm(node: dict, images: Path, iso: dict) -> dict:
+    name = node["name"]
+    nics = [{"name": role, "network": "lab", "mac": node[f"{role}_mac"].lower(),
+             "model": "e1000"} for role in NIC_ROLES]
+    nics[0].update(ip=node["ip"], boot=2)
+    return {"firmware": "efi", "start": False,
+            "serial_log": f"/var/log/libvirt/qemu/{name}_serial.log",
+            "nics": nics, "cdrom": iso,
+            "user_data": str(_need(images / f"{node['config_iso_name']}.iso",
+                                   f"config ISO for {name}"))}
+
+
 def lab_stack(cfg: dict, stack_id: str, image: Path, seed: Callable[[str], Path]) -> dict:
-    """The v0.3 stack for *cfg*: one NAT network `lab`, one VM per inventory node.
-    *image* backs every root disk, *seed* gives a VM name's cloud-init seed."""
+    """The stack for *cfg*: one NAT network `lab`, one VM per inventory node.
+    *image* backs every non-Harvester root disk, *seed* gives a VM name's cloud-init seed."""
     inv = build_inventory(cfg)
     lnet = inv["libvirt_network"]
     plan = cfg.get("name", "default")
-    root = {"url": _need(image, "base image").as_uri(), "sha256": image_sha256(image)}
+    harvester = any(n["flavor"] == "harvester" for n in inv["vm_nodes"])
     libvirt = cfg.get("libvirt") or {}
     cache = libvirt.get("disk_cache") or "none"
     io = libvirt.get("disk_io") or ("native" if cache in ("none", "directsync") else "threads")
+    root = iso = None
 
     net: dict = {"name": "lab", "kind": "nat", "cidr": lnet["cidr"], "domain": lnet["domain"]}
     hosts = []
@@ -79,22 +100,42 @@ def lab_stack(cfg: dict, stack_id: str, image: Path, seed: Callable[[str], Path]
         if node.get("hostname", name) != name and node.get("ip"):
             hosts.append({"ip": node["ip"], "hostname": f"{node['hostname']}.{lnet['domain']}"})
         res = cfg["resources"][node["flavor"]]
-        nic = {"name": "mgmt", "network": "lab", "mac": node["mgmt_mac"].lower()}
-        if node.get("ip"):
-            nic["ip"] = node["ip"]
-        vms.append({
+        vm = {
             "name": name,
             "domain": domain_name(cfg, name),
             "uuid": node["uuid"],
             "memory_mib": res["memory_mib"],
             "vcpus": res["vcpu"],
-            "disks": [{"name": "root", "size_gib": res["disk_gb"], "image": root,
-                       "cache": cache, "io": io}],
-            "nics": [nic],
-            "user_data": str(_need(seed(name), f"seed for {name}")),
-            "description": f"rodeo:plan={plan}",
-        })
+        }
+        size = {"name": "root", "size_gib": res["disk_gb"]}
+        tune = {"cache": cache, "io": io}
+        if node["flavor"] == "harvester":
+            images = Path(cfg["storage"]["image_dir"])
+            if iso is None:
+                path = images / f"harvester-v{cfg['versions']['harvester']}-amd64.iso"
+                _need(path, f"Harvester ISO for {name}")
+                iso = {"url": path.as_uri(), "sha256": image_sha256(path)}
+            extra = _harvester_vm(node, images, iso)
+            vm.update(disks=[{**size, **tune}], **extra)
+        else:
+            if root is None:
+                _need(image, f"base image for {name}")
+                root = {"url": image.as_uri(), "sha256": image_sha256(image)}
+            nic = {"name": "mgmt", "network": "lab", "mac": node["mgmt_mac"].lower()}
+            if node.get("ip"):
+                nic["ip"] = node["ip"]
+            vm.update(disks=[{**size, "image": root, **tune}], nics=[nic],
+                      user_data=str(_need(seed(name), f"seed for {name}")))
+            if harvester:
+                vm["start"] = False
+        vm["description"] = f"rodeo:plan={plan}"
+        vms.append(vm)
     if hosts:
         net["dns_hosts"] = hosts
-    return {"v": "0.3", "id": stack_id, "name": stack_name(plan), "owner": "rodeo",
-            "host": socket.gethostname(), "networks": [net], "vms": vms}
+    if harvester:
+        pxe = inv["pxe"]
+        gw = lnet.get("gateway") or ipaddress.ip_network(lnet["cidr"], strict=False)[1]
+        net["pxe"] = {"tftp_root": pxe["tftp_root"], "boot_file": "ipxe.efi",
+                      "script_url": f"http://{gw}:{pxe['http_port']}/ipxe/boot.ipxe"}
+    return {"v": "0.4" if harvester else "0.3", "id": stack_id, "name": stack_name(plan),
+            "owner": "rodeo", "host": socket.gethostname(), "networks": [net], "vms": vms}

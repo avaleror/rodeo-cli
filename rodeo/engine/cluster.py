@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 from typing import Generator, Iterator
 
-from ..config import ConfigError
+from ..config import ConfigError, provisioner
 from .libvirt import LibvirtDriver
 from .runner import DeployEvent, LogLine, ProgressUpdate
 from ..paths import harvester_kubeconfig_path, rodeo_logs_dir
@@ -122,15 +122,19 @@ class ClusterPhase:
     def stream(self) -> Iterator[DeployEvent]:
         """Yield events. Check self.success after the generator is exhausted."""
         with LibvirtDriver(self.uri) as lv:
-            yield LogLine("Ensuring libvirt default network (virbr0) is up...")
-            try:
-                lv.net_start("default")
-                lv.net_set_autostart("default", True)
-                yield LogLine("  virbr0 active — iPXE dnsmasq ready.")
-            except Exception as exc:
-                self.error = f"default network: {exc}"
-                yield LogLine(f"  ✗  {self.error}")
-                return
+            if provisioner(self.cfg) == "lever":
+                # Lever's lab network reuses default's range and is already up.
+                yield LogLine("Lever owns the lab network: leaving libvirt's default network alone.")
+            else:
+                yield LogLine("Ensuring libvirt default network (virbr0) is up...")
+                try:
+                    lv.net_start("default")
+                    lv.net_set_autostart("default", True)
+                    yield LogLine("  virbr0 active — iPXE dnsmasq ready.")
+                except Exception as exc:
+                    self.error = f"default network: {exc}"
+                    yield LogLine(f"  ✗  {self.error}")
+                    return
 
             order = self.start_order or self.vm_names
             if not order:

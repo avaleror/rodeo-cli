@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://lever.example/schema/stack/0.3",
   "title": "lever stack",
-  "description": "Desired infra for one stack on one host (docs/13). VM UUIDs derive from uuid5(LEVER_NS, '<stack id>/<vm name>') with LEVER_NS = 8263e936-68fc-48ee-b7d4-88d8bed161b7. Workshop product fields are not allowed. v 0.3 only adds optional fields (disk cache and io, vm iothread, clock and description, nat network domain and dns_hosts): a v 0.2 stack stays valid and renders as before.",
+  "description": "Desired infra for one stack on one host (docs/13). VM UUIDs derive from uuid5(LEVER_NS, '<stack id>/<vm name>') with LEVER_NS = 8263e936-68fc-48ee-b7d4-88d8bed161b7. Workshop product fields are not allowed. v 0.3 only adds optional fields (disk cache and io, vm iothread, clock and description, nat network domain and dns_hosts): a v 0.2 stack stays valid and renders as before. v 0.4 adds nic model, vm start and vm serial_log, also optional: a v 0.3 stack renders as before.",
   "type": "object",
   "required": ["v", "id", "name", "owner", "host", "networks", "vms"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
-    "v": { "enum": ["0.2", "0.3"] },
+    "v": { "enum": ["0.2", "0.3", "0.4"] },
     "id": { "$ref": "#/$defs/uuid", "description": "Random UUID written once and kept. No fallback to the name." },
     "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": 32 },
     "owner": { "type": "string", "minLength": 1 },
@@ -123,7 +123,8 @@
         "network": { "type": "string", "minLength": 1 },
         "mac": { "$ref": "#/$defs/mac" },
         "ip": { "$ref": "#/$defs/ipv4" },
-        "boot": { "type": "integer", "minimum": 1 }
+        "boot": { "type": "integer", "minimum": 1 },
+        "model": { "enum": ["virtio", "e1000"], "default": "virtio", "description": "v 0.4. NIC model. Harvester nodes use e1000." }
       }
     },
     "vm": {
@@ -144,7 +145,9 @@
         "user_data": { "type": "string", "minLength": 1, "description": "Path to an opaque seed. Lever attaches it, never reads it." },
         "iothread": { "type": "boolean", "default": true, "description": "v 0.3. One I/O thread that serves the VM's disks." },
         "clock": { "enum": ["tuned", "plain"], "default": "tuned", "description": "v 0.3. tuned: rtc catchup, pit delay, no hpet. plain: utc only, as v 0.2." },
-        "description": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "v 0.3. Free text for the domain's <description>. Lever never reads it back." }
+        "description": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "v 0.3. Free text for the domain's <description>. Lever never reads it back." },
+        "start": { "type": "boolean", "default": true, "description": "v 0.4. false: define and update the domain, never start it and never wait for it. A running one is left running." },
+        "serial_log": { "type": "string", "pattern": "^/", "description": "v 0.4. Absolute path on the host. Rendered as a second serial device of type file (port 1), appended to." }
       }
     }
   }

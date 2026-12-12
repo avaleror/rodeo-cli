@@ -132,6 +132,8 @@
   async: 3600
   poll: 0
   register: disk_jobs
+  # With provisioner: lever, lever creates the volume and auto-selects firmware.
+  when: not (lever_provisioned | default(false) | bool)
 
 - name: Copy OVMF variable store for each Harvester node (async)
   ansible.builtin.command:
@@ -143,6 +145,8 @@
   async: 3600
   poll: 0
   register: ovmf_jobs
+  # With provisioner: lever, lever creates the volume and auto-selects firmware.
+  when: not (lever_provisioned | default(false) | bool)
 
 # --- Harvester config seed ISOs ---
 # Staging dirs and template rendering are fast sequential ops. ISOs are fired
@@ -170,7 +174,7 @@
 - name: Build Harvester config seed ISOs (async)
   ansible.builtin.command: >
     xorriso -as mkisofs
-    -V HarvesterConfig -J -r
+    -V HarvesterConfig -J -r{{ ' --modification-date=1970010100000100 --set_all_file_dates 1970010100000100' if lever_provisioned | default(false) | bool else '' }}
     -o '{{ image_dir }}/{{ item.config_iso_name }}.iso'
     '{{ config_dir }}/{{ item.config_iso_name }}'
   loop: "{{ vm_nodes | selectattr('flavor', 'equalto', 'harvester') | list }}"

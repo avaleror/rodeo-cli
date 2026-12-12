@@ -43,5 +43,19 @@ class SuseVirtProfile(RodeoProfile):
         "rancher":    {"ip": "192.168.122.9",  "user": "root"},
     }
 
+    # `provisioner: lever` off Instruqt: lever_stack() describes the VMs and the PXE
+    # network; Ansible still builds the images, config ISOs and PXE files.
+    lever_vms = True
+
+    def lever_stack(self, cfg: dict, stack_id: str) -> dict:
+        """Harvester nodes boot the ISO and their config ISO; rancher its own image and seed."""
+        from pathlib import Path
+
+        from ..lab_stack import lab_stack
+
+        images = Path(cfg["storage"]["image_dir"])
+        return lab_stack(cfg, stack_id, images / "rancher-vda.qcow2",
+                         lambda vm: images / "rancher-cloud-init.iso")
+
     def _default_user(self, node: dict) -> str:
         return "rancher" if node.get("flavor") == "harvester" else "root"

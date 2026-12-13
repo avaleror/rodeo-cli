@@ -30,6 +30,8 @@
 
 - name: Include PXE network tasks
   ansible.builtin.import_tasks: network.yml
+  # With provisioner: lever, lever's lab network carries the dnsmasq PXE options.
+  when: (provisioner | default('ansible')) != 'lever'
 
 - name: Include PXE firewall tasks
   ansible.builtin.import_tasks: firewall.yml

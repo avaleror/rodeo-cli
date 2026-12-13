@@ -72,6 +72,12 @@ def check_stack(doc: Any, where: str = "stack") -> dict:
             new = sorted({"domain", "dns_hosts"} & net.keys())
             if new:
                 problems.append(f"network {net['name']}: {', '.join(new)} need v 0.3")
+    if doc["v"] in ("0.2", "0.3"):
+        for vm in doc["vms"]:
+            new = sorted({"start", "serial_log"} & vm.keys()
+                         | {f"nic {n['name']} model" for n in vm["nics"] if "model" in n})
+            if new:
+                problems.append(f"vm {vm['name']}: {', '.join(new)} need v 0.4")
     for vm in doc["vms"]:
         for d in vm["disks"]:
             if d.get("io") == "native" and d.get("cache", "none") not in ("none", "directsync"):

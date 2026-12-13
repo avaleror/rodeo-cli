@@ -8,6 +8,8 @@ apply runs plan first and acts on its rows:
   domain is never restarted: it is reported in `reboot_needed`. A running network is
   never restarted either (that would cut every VM on it): `restart_needed`;
 - ok: make sure it runs and has the autostart the stack asks for;
+- a vm with `start: false` (v0.4) is defined, updated and marked the same way, but apply
+  never starts it and never waits for it. If it already runs, it is left running;
 - delete: remove what carries this stack's mark and is no longer in the stack.
 
 Storage: one `lever` dir pool per host (D6). A disk is a qcow2 volume
@@ -144,7 +146,7 @@ def apply(stack: dict, backend: Backend, writer, paths: Paths | None = None,
             if state != "create" and writer.domain_active(name):
                 report.reboot_needed.append(name)
         writer.set_domain_autostart(name, bool(vm.get("autostart", False)))
-        if not writer.domain_active(name):
+        if vm.get("start", True) and not writer.domain_active(name):
             writer.start_domain(name)
             report.did("domain", name, "start")
 
@@ -156,7 +158,7 @@ def apply(stack: dict, backend: Backend, writer, paths: Paths | None = None,
                 report.did(kind, r["name"], "delete")
     _drop_volumes(stack, writer, wanted, report)
 
-    _wait_running(writer, list(desired), wait_s)
+    _wait_running(writer, [d for d, vm in desired.items() if vm.get("start", True)], wait_s)
     out = report.as_dict()
     out["inventory"] = inventory(stack, backend)
     return out

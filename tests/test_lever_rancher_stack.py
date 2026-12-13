@@ -42,10 +42,10 @@ def stack_of(cfg):
     return get_profile(cfg["type"]).lever_stack(cfg, SID)
 
 
-def test_only_rancher_test_can_use_lever(lab):
+def test_rancher_test_and_harvester_labs_can_use_lever(lab):
     assert get_profile("rancher-test").lever_vms is True
     _validate_provisioner({"type": "rancher-test", "provisioner": "lever"}, "baremetal")
-    for name in ("rancher", "suse-virt", "suse-edge", "suse-telco"):
+    for name in ("rancher", "suse-edge", "suse-telco"):
         assert get_profile(name).lever_vms is False
 
 

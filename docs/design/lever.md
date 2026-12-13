@@ -397,3 +397,75 @@ Host: 16 CPUs, 62 GiB, libvirt 11.4. `rancher-test` with `--provisioner lever`:
 ### What stays out
 
 Other profiles, and making lever the default for `rancher-test`: the bundled plan stays on `ansible` until Andrés moves it.
+
+## Contract v0.4: what a Harvester node needs
+
+- `v` takes `0.4` as well. v0.4 adds three optional fields, and v0.2 and v0.3 stacks render byte
+  for byte as before. `check_stack` refuses them in a stack that says `v: 0.2` or `v: 0.3`.
+- NIC: `model`, `virtio` (default) or `e1000`. Harvester nodes on the Ansible path
+  (`vm.xml.j2`) use e1000.
+- VM: `start` (default true). With `start: false` apply defines, updates and marks the domain
+  as usual but never starts it and never waits for it; a domain that already runs is left
+  running. Harvester nodes are only defined in the vms phase, then `rodeo/engine/cluster.py`
+  starts them one by one, bootstrap node first.
+- VM: `serial_log`, an absolute path on the host. It renders as a second serial device of type
+  `file` on port 1, with `append='on'`, after the pty serial and console. The Ansible path logs
+  each Harvester node to `<serial_log_dir>/<vm>_serial.log`, and the tools that read that file
+  keep working.
+
+## Harvester labs on lever
+
+The suse-virt profile (harvester, harvester-2n, virt-workshop, virt-workshop-2n, virt-rodeo)
+sets `lever_vms`, so `provisioner: lever` is accepted off Instruqt. `rodeo/lab_stack.py` builds
+the stack with the same function as rancher-test; a lab with Harvester nodes says `v: 0.4`, a
+rancher-test stack stays v0.3 and byte for byte the same.
+
+What the stack holds, matching `vm.xml.j2`:
+
+- Each Harvester node: the inventory's domain name, UUID and size, `firmware: efi`,
+  `start: false`, `serial_log` at `/var/log/libvirt/qemu/<vm>_serial.log`, one empty `root` disk
+  of `disk_gb` that lever creates, five e1000 NICs on `lab` (mgmt, storage, migration, service1,
+  service2, from the node's MACs; mgmt has the node IP and `boot: 2`), the Harvester ISO as
+  `cdrom` and the node's config ISO as `user_data`.
+- The rancher VM: root disk backed by `rancher-vda.qcow2`, seed `rancher-cloud-init.iso`,
+  virtio, `start: false`.
+- The `lab` network: `pxe` with the inventory's `tftp_root`, `boot_file: ipxe.efi` and
+  `script_url: http://<gateway>:<http_port>/ipxe/boot.ipxe`, the options `network-pxe.xml.j2`
+  writes.
+
+What stays with Ansible: the Harvester ISO download, the config ISOs, the rancher image and
+seed (vms role, all under `storage.image_dir`) and the PXE files, nginx and `ipxe.efi` (pxe_server
+role). A missing file stops the stack build with a `ConfigError` naming the VM.
+
+### Bare-metal run, virt-workshop-2n (2026-12-12)
+
+Host 192.168.1.165 (Ryzen 7, 64 GB, images on a 2 TB SSD), `deployment_target: baremetal`, the
+example plan without its AWS `provider:` and `storage.backend`. Same plan both times:
+
+| Phase | Ansible | lever |
+|---|---|---|
+| vms | 5:06 | 0:58 |
+| pxe_server | 0:15 | 0:13 |
+| cluster | 20:27 | 18:32 |
+| rancher | 1:01 | 0:53 |
+| custom_scripts | 1:42 | 1:30 |
+| whole `rodeo up` | 29 min | 22 min |
+
+The vms phase is shorter because lever creates the Harvester disks without
+`preallocation=metadata` and skips the OVMF copies. Harvester installed by PXE from the `lab`
+network, and the serial log files filled as on Ansible.
+
+Then, on the lever lab:
+
+- `rodeo deploy --from vms` again: `lever: nothing to change`, every phase green.
+- Host reboot: all three VMs came back running (finalise's autostart and libvirt-guests), `w2n-lab`
+  active, `default` inactive, the VIP answered.
+- `rodeo clean --yes`: the three domains, `w2n-lab`, the three volumes and the seeds went, and
+  `default` was started and then removed as on the Ansible path.
+
+The first run failed in the vms phase: under lever the vms role skipped building
+`rancher-vda.qcow2`, which a Harvester lab's rancher VM needs (a rancher lab uses
+`downstream-base.qcow2`). The role now builds it under lever when the lab has no downstream nodes.
+
+Known limit: lever apply sets each domain's autostart from the stack (off) and `finalise` turns it
+on, so a run that stops between the two leaves the VMs without autostart until `finalise` runs.

@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.46.0](https://github.com/avaleror/rodeo-cli/compare/v0.45.0...v0.46.0) (2026-12-13)
+
+
+### Features
+
+* **fleet:** spares, 200-lab workshops, resume without flags, fail fast on a stuck Harvester join and keep its evidence ([#387](https://github.com/avaleror/rodeo-cli/issues/387)) ([a3cf90f](https://github.com/avaleror/rodeo-cli/commit/a3cf90f9afdf5324ab4fc9921acecce98e5bac8a))
+* **lever:** Harvester labs on provisioner lever ([#396](https://github.com/avaleror/rodeo-cli/issues/396)) ([#398](https://github.com/avaleror/rodeo-cli/issues/398)) ([d404eeb](https://github.com/avaleror/rodeo-cli/commit/d404eeb28b1de36e55cc64aa640e653859d34911))
+* **lever:** plan reports a NAT range that overlaps a host interface ([#395](https://github.com/avaleror/rodeo-cli/issues/395)) ([#397](https://github.com/avaleror/rodeo-cli/issues/397)) ([e4f575e](https://github.com/avaleror/rodeo-cli/commit/e4f575e3549f4f70d535feeaf217bd8db9b14729))
+
+
+### Bug Fixes
+
+* **fleet:** write workshop.yaml and the job file whole or not at all ([#389](https://github.com/avaleror/rodeo-cli/issues/389)) ([#392](https://github.com/avaleror/rodeo-cli/issues/392)) ([b7977f2](https://github.com/avaleror/rodeo-cli/commit/b7977f20d60d71dad5a9eede390df520cf2f40f3))
+* **lever:** build the cloud-init seeds byte for byte the same under lever ([#383](https://github.com/avaleror/rodeo-cli/issues/383)) ([4fcb622](https://github.com/avaleror/rodeo-cli/commit/4fcb6223098439240bd85c1cef2300e0e35f8f86))
+* **status:** no cluster VIP line on a lab without Harvester ([#384](https://github.com/avaleror/rodeo-cli/issues/384)) ([845b3ac](https://github.com/avaleror/rodeo-cli/commit/845b3ac2df257c6610c78de19edad6cb36b8e3f0))
+
+
+### Performance
+
+* **fleet:** fleet up talks to up to 32 labs at a time after the deploy ([#390](https://github.com/avaleror/rodeo-cli/issues/390)) ([#393](https://github.com/avaleror/rodeo-cli/issues/393)) ([94fb292](https://github.com/avaleror/rodeo-cli/commit/94fb292f566126c55fcef34c9b757e4eb5d4c28f))
+
+
+### Refactoring
+
+* one commit-SHA check, and the resume note on workshop.yaml comments ([#391](https://github.com/avaleror/rodeo-cli/issues/391)) ([#394](https://github.com/avaleror/rodeo-cli/issues/394)) ([52d9cc8](https://github.com/avaleror/rodeo-cli/commit/52d9cc8e2fa862ae6eb75945ec76e6928e425df0))
+
 ## [0.45.0](https://github.com/avaleror/rodeo-cli/compare/v0.44.0...v0.45.0) (2026-12-11)
 
 

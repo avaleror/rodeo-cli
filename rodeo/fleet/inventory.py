@@ -9,6 +9,7 @@ from typing import Any
 import yaml
 
 from ..config import ConfigError
+from ..gitsha import SHA_RE
 from ..deployment.placement import local_placements, placement_for
 from ..install_source import DEFAULT_INSTALL_URL, resolve_install_source
 from ..tracking import parse as parse_tracking
@@ -401,7 +402,7 @@ def load_inventory(path: str | Path) -> FleetInventory:
     install_url_explicit = bool(str(lab.get("install_url") or "").strip())
     track_ref = lab.get("track_ref")
     if track_ref is not None and not (isinstance(track_ref, str)
-                                      and re.fullmatch(r"[0-9a-f]{40}", track_ref)):
+                                      and SHA_RE.fullmatch(track_ref)):
         raise ConfigError("lab.track_ref must be a commit SHA (40 hex)")
     images_bucket = lab.get("images_bucket")
     if images_bucket is not None and not (isinstance(images_bucket, str) and images_bucket.strip()):

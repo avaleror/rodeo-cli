@@ -40,6 +40,7 @@ from typing import Any, Callable
 import yaml
 
 from ..config import ConfigError, trust_source
+from ..gitsha import SHA_RE
 from ..paths import invoking_home
 from ..privilege import find_rodeo_bin
 from ..profile_install import NAME_RE
@@ -55,7 +56,6 @@ MIN_TTL_HOURS = 1.0
 NO_CREDENTIALS = ("a fleet provisions cloud hosts: this machine has no cloud credentials "
                   "(set them up for the user rodeo builder runs as, then try again)")
 NO_BOTO3 = "a fleet needs the Python package boto3 (pip install boto3)"
-SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 # A lab the hosts clone: an https git URL, the only form rodeo trust and the hosts accept.
 SOURCE_RE = re.compile(r'^https://[^\s"\'<>]{4,300}$')
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$")

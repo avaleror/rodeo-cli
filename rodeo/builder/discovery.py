@@ -33,6 +33,7 @@ from typing import Any
 import yaml
 
 from .. import catalog, content, langbranch
+from ..gitsha import SHA_RE
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 EXAMPLES = DATA / "examples"
@@ -49,7 +50,6 @@ _COMMENT_RE = re.compile(r"<!--.*?(?:-->|$)", re.S)
 _NUMBER_PREFIX_RE = re.compile(r"^\d+-")
 _LEADING_NUMBER_RE = re.compile(r"^(\d+)")
 _FRONT_MATTER_RE = re.compile(r"\A---\n(.*?)\n---\n?", re.S)
-_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 _TITLE_LINE_RE = re.compile(r"^title:[ \t]*(.*?)[ \t]*$", re.M)
 _ESCAPE_RE = re.compile(r"\\U([0-9A-Fa-f]{8})|\\u([0-9A-Fa-f]{4})")
 _TIME_RE = re.compile(r"^\*\*Time:\*\*\s*(\d+)\s*min", re.M | re.I)
@@ -317,7 +317,7 @@ def source_fetch_commands(src: dict[str, Any], dest: Path) -> list[list[str]]:
             patterns.append("/{}/*".format(str(Path(src["checks"]).parent).strip("/")))
     clone = ["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--sparse", *NO_SYMLINKS]
     sparse = ["git", "-C", str(dest), "sparse-checkout", "set", "--no-cone", *patterns]
-    if not _COMMIT_RE.match(src["ref"] or ""):
+    if not SHA_RE.match(src["ref"] or ""):
         return [[*clone, *(["--branch", src["ref"]] if src["ref"] else []), "--", src["repo"], str(dest)], sparse]
     return [
         [*clone, "--no-checkout", "--", src["repo"], str(dest)],

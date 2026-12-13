@@ -1,7 +1,11 @@
 """Read-only view of one libvirt host. Plan needs nothing else."""
 from __future__ import annotations
 
+import ipaddress
+import json
+import subprocess
 from typing import Protocol
+from urllib.parse import urlsplit
 
 from .errors import LeverError
 
@@ -12,6 +16,8 @@ class Backend(Protocol):
     def network_names(self) -> list[str]: ...
     def network_xml(self, name: str, inactive: bool) -> str: ...
     def network_active(self, name: str) -> bool: ...
+    # Optional: plan reads it with getattr, so backends without it still work.
+    # def host_addresses(self) -> list[tuple[str, str]]: ...
 
 
 def _libvirt():
@@ -82,3 +88,28 @@ class LibvirtBackend:
             if e.get_error_code() == libvirt.VIR_ERR_NO_NETWORK:
                 return False
             raise LeverError(f"network {name}: {e}") from e
+
+    def host_addresses(self) -> list[tuple[str, str]]:
+        """(ifname, "addr/prefix") of every IPv4 address on the host, loopback left out.
+
+        Any failure reads as no addresses: plan never fails on this. A remote URI
+        (qemu+ssh://host/...) reads nothing: `ip` here would show this machine, not the host."""
+        if urlsplit(self.uri).netloc:
+            return []
+        try:
+            res = subprocess.run(["ip", "-j", "-4", "addr", "show"],
+                                 capture_output=True, text=True, timeout=10)
+            if res.returncode != 0:
+                return []
+            out = []
+            for link in json.loads(res.stdout):
+                for a in link.get("addr_info", []):
+                    if a.get("family") != "inet":
+                        continue
+                    addr = f"{a['local']}/{a['prefixlen']}"
+                    if not ipaddress.ip_interface(addr).is_loopback:
+                        out.append((link["ifname"], addr))
+            return out
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError,
+                AttributeError):
+            return []

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .backend import Backend
 from .errors import LeverError
-from .identity import collisions, network_name
+from .identity import collisions, nat_bridge, network_name
 from .marks import NS, read_mark
 from .render import render, spec_hash
 
@@ -177,7 +177,8 @@ def _active_ranges(backend: Backend, stack_id: str) -> list[tuple[str, str, list
 
 
 def _overlaps(rows: list[dict], stack: dict, backend: Backend) -> None:
-    """Turn a NAT network row into `conflict` when an active foreign network shares its range.
+    """Turn a NAT network row into `conflict` when an active foreign network shares its range,
+    or when an address on a host interface outside libvirt (Docker, the LAN) does.
 
     libvirt refuses to start a network whose range overlaps an active one."""
     cidrs = {network_name(stack, n["name"]): ipaddress.ip_network(n["cidr"], strict=False)
@@ -195,6 +196,30 @@ def _overlaps(rows: list[dict], stack: dict, backend: Backend) -> None:
             r.update(state="conflict", holder=clash[0][1], diff=[
                 f"cidr {cidr} overlaps network {name} ({net}, active)"
                 for name, _, net in clash])
+    todo = [r for r in todo if r["state"] != "conflict"]
+    read = getattr(backend, "host_addresses", None)
+    if not todo or read is None:
+        return
+    bridges = {nat_bridge(stack["id"], n["name"]) for n in stack.get("networks", [])
+               if n["kind"] == "nat"}
+    for name in backend.network_names():
+        xml = backend.network_xml(name, False)
+        if not xml:
+            continue
+        root = ET.fromstring(xml)
+        fwd = root.find("forward")
+        # bridge mode (or no <ip>) means an existing host bridge such as br0: still a host interface
+        if root.find("ip") is not None and (fwd is None or fwd.get("mode") != "bridge"):
+            bridges.update(b.get("name") for b in root.findall("bridge"))
+    host = [(ifname, addr) for ifname, addr in read() if ifname not in bridges]
+    for r in todo:
+        cidr = cidrs[r["name"]]
+        clash = [(ifname, addr) for ifname, addr in host
+                 if ipaddress.ip_interface(addr).network.overlaps(cidr)]
+        if clash:
+            r.update(state="conflict", holder="host", diff=[
+                f"cidr {cidr} overlaps host interface {ifname} ({addr})"
+                for ifname, addr in clash])
 
 
 def plan(stack: dict, backend: Backend) -> dict:

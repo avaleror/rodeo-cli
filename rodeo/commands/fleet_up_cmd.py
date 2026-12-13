@@ -29,6 +29,7 @@ from rich.markup import escape
 
 from ..config import ConfigError
 from ..fleet.inventory import FleetInventory, load_inventory
+from ..fleet.yamlfile import save_yaml
 
 LAB_DIR = "/root/rodeo-lab"
 # Student UI zone when --player-domain is not given (Route 53, in the AWS account).
@@ -174,7 +175,7 @@ def remember_flags(path: Path, **flags: str | None) -> None:
     if all(lab.get(k) == v for k, v in given.items()):
         return
     lab.update(given)
-    path.write_text(yaml.safe_dump(data, sort_keys=False))
+    save_yaml(path, data)
 
 
 def uses_player(inventory: FleetInventory) -> bool:
@@ -371,7 +372,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
         if spares:
             data["provider"]["spares"] = spares
         inventory_path.parent.mkdir(parents=True, exist_ok=True)
-        inventory_path.write_text(yaml.safe_dump(data, sort_keys=False))
+        save_yaml(inventory_path, data)
         console.print(f"\n  Wrote [cyan]{inventory_path}[/cyan] ({data['name']}, {count} lab(s)"
                       f"{' + %d spare(s)' % spares if spares else ''}, "
                       f"{data['provider']['region']})")
@@ -498,7 +499,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
             prov = data["provider"]
             prov["count"] = max(1, int(prov["count"]) - dropped)
             prov["spares"] = max(0, int(prov.get("spares") or 0) - dropped)
-            inventory_path.write_text(yaml.safe_dump(data, sort_keys=False))
+            save_yaml(inventory_path, data)
             inventory = load_inventory(inventory_path)
         # A lab the terminate missed must never reach the player or the portal.
         if hosts:

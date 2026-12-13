@@ -40,6 +40,7 @@ import yaml
 from ..config import ConfigError
 from .inventory import FleetHost, FleetInventory, require_provider
 from .ssh_exec import known_hosts_path, run_remote, ssh_argv
+from .yamlfile import save_yaml
 
 HOST_ID = "operator"
 REMOTE_WORKSHOPS = "rodeo-operator"     # under root's home on the operator host
@@ -82,8 +83,8 @@ def load_state(inventory: FleetInventory) -> OperatorHost | None:
 def save_state(inventory: FleetInventory, op: OperatorHost) -> None:
     path = state_path(inventory)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path.write_text(yaml.safe_dump({"ssh": op.ssh, "public_ip": op.public_ip,
-                                    "provider_id": op.provider_id, "ssh_user": op.ssh_user}))
+    save_yaml(path, {"ssh": op.ssh, "public_ip": op.public_ip,
+                     "provider_id": op.provider_id, "ssh_user": op.ssh_user})
     path.chmod(0o600)
 
 

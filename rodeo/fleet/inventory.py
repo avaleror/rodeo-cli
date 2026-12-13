@@ -12,6 +12,7 @@ from ..config import ConfigError
 from ..deployment.placement import local_placements, placement_for
 from ..install_source import DEFAULT_INSTALL_URL, resolve_install_source
 from ..tracking import parse as parse_tracking
+from .yamlfile import save_yaml
 
 # Who may reach the lab UI ports on a rodeo-managed AWS security group.
 # operator: this machine's /32 only (default). open: also 0.0.0.0/0, applied
@@ -161,7 +162,7 @@ def ensure_portal_id(inventory_path: Path, taken: Any = None) -> str:
         labels[PORTAL_ID_LABEL] = pid
         portal["labels"] = labels
         raw["portal"] = portal
-        p.write_text(yaml.dump(raw, default_flow_style=False, sort_keys=False))
+        save_yaml(p, raw)
     return pid
 
 
@@ -209,7 +210,7 @@ def ensure_player_ids(inventory_path: Path) -> dict[str, str]:
             changed = True
         out[str(entry["id"])] = pid
     if changed:
-        p.write_text(yaml.dump(raw, default_flow_style=False, sort_keys=False))
+        save_yaml(p, raw)
     return out
 
 
@@ -771,7 +772,7 @@ def merge_provisioned_hosts(
         written.append(entry)
 
     raw["hosts"] = [by_id[hid] for hid in order if hid in by_id]
-    p.write_text(yaml.dump(raw, default_flow_style=False, sort_keys=False))
+    save_yaml(p, raw)
     return written
 
 
@@ -787,7 +788,7 @@ def merge_portal(inventory_path: Path, *, ssh: str, public_ip: str, provider_id:
         labels["provider_id"] = provider_id
     portal["labels"] = labels
     raw["portal"] = portal
-    p.write_text(yaml.dump(raw, default_flow_style=False, sort_keys=False))
+    save_yaml(p, raw)
 
 
 def clear_portal(inventory_path: Path) -> None:
@@ -798,4 +799,4 @@ def clear_portal(inventory_path: Path) -> None:
     if isinstance(portal, dict):
         for k in ("ssh", "public_ip", "labels"):
             portal.pop(k, None)
-        p.write_text(yaml.dump(raw, default_flow_style=False, sort_keys=False))
+        save_yaml(p, raw)

@@ -45,6 +45,7 @@ from ..privilege import find_rodeo_bin
 from ..profile_install import NAME_RE
 from ..shellquote import q
 from .deploywork import _read_log
+from ..fleet.yamlfile import save_yaml
 
 LOG = ".builder-fleet.log"
 INVENTORY = "workshop.yaml"
@@ -264,7 +265,7 @@ class Fleeter:
                                lab_source=source or None, lab_branch=branch or None)
             except ConfigError as exc:
                 raise ValueError(str(exc)) from exc
-            inventory.write_text(yaml.safe_dump(data, sort_keys=False))
+            save_yaml(inventory, data)
         if source:
             # Every host clones this repository and runs its scripts as root. Asking for the
             # fleet on the page, with the repository named there, is the operator's approval,

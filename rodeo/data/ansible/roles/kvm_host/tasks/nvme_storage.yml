@@ -189,3 +189,26 @@
         fstype: xfs
         opts: defaults,nofail
         state: present
+
+# provisioner: lever keeps its base images, seeds and pool under /var/lib/lever, on the root
+# filesystem (10 GB on the AWS AMI). Bind-mount it from the pool so the Harvester ISO fits.
+# A bind mount keeps lever's paths, so rendered XML and stack hashes stay the same.
+- name: Put lever's files on the NVMe pool
+  when: (provisioner | default('ansible')) == 'lever'
+  block:
+    - name: Ensure lever's directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - "{{ image_dir }}/lever"
+        - /var/lib/lever
+
+    - name: Bind-mount lever's directory from the pool
+      ansible.posix.mount:
+        path: /var/lib/lever
+        src: "{{ image_dir }}/lever"
+        fstype: none
+        opts: "bind,nofail,x-systemd.requires-mounts-for={{ image_dir }}"
+        state: mounted

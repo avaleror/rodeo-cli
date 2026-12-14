@@ -300,6 +300,7 @@ class FleetInventory:
     # Kept by `fleet up` so a resume needs no flags: the track commit the
     # player pins (40 hex) and the S3 bucket with lab images.
     track_ref: str | None = None
+    provisioner: str = "ansible"  # who builds each lab's VMs (lab.provisioner)
     images_bucket: str | None = None
     # None = unknown (git-source labs, or profile not declared here) — fleet
     # access shows every URL it knows how to build. Set explicitly when a
@@ -348,6 +349,22 @@ class FleetInventory:
         if not isinstance(raw, list):
             raise ConfigError("defaults.ssh_options must be a list of strings")
         return [str(x) for x in raw]
+
+
+def _lab_provisioner(lab: dict, profile: str | None, target: str) -> str:
+    """lab.provisioner: ansible (default) or lever, checked like a lab plan's provisioner."""
+    from ..config import PROVISIONERS, _validate_provisioner
+
+    value = str(lab.get("provisioner") or "ansible").strip().lower()
+    if value not in PROVISIONERS:
+        raise ConfigError(f"lab.provisioner must be one of: {', '.join(PROVISIONERS)}")
+    if value == "lever":
+        if not profile:
+            raise ConfigError("lab.provisioner: lever needs lab.profile")
+        # A plan without `type:` (virt-rodeo ships none) is suse-virt, as in config.
+        kind = profile_plan_type(profile) or "suse-virt"
+        _validate_provisioner({"type": kind, "provisioner": value}, target)
+    return value
 
 
 def load_inventory(path: str | Path) -> FleetInventory:
@@ -407,6 +424,7 @@ def load_inventory(path: str | Path) -> FleetInventory:
     images_bucket = lab.get("images_bucket")
     if images_bucket is not None and not (isinstance(images_bucket, str) and images_bucket.strip()):
         raise ConfigError("lab.images_bucket must be an S3 bucket name")
+    lab_provisioner = _lab_provisioner(lab, lab_profile_s, lab_target)
 
     components_raw = lab.get("components")
     lab_components: list[str] | None = None
@@ -539,6 +557,7 @@ def load_inventory(path: str | Path) -> FleetInventory:
         install_url_explicit=install_url_explicit,
         track_ref=track_ref,
         images_bucket=images_bucket,
+        provisioner=lab_provisioner,
         lab_components=lab_components,
         provider=provider,
         operator_secrets=list(secrets_raw),

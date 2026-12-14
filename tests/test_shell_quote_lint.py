@@ -80,6 +80,10 @@ NOT_CONST = {"RANCHER_REPO_NAME", "RANCHER_REPO_URL"}
 
 # (module, expression) pairs that are safe without quoting, with the reason.
 ALLOWED: dict[tuple[str, str], str] = {
+    ("fleet/deploy.py", "provisioner_bits(inventory)"):
+        "a fixed ' --provisioner lever' or empty; lab.provisioner is checked against PROVISIONERS",
+    ("fleet/sync.py", "provisioner_bits(inventory)"):
+        "a fixed ' --provisioner lever' or empty; lab.provisioner is checked against PROVISIONERS",
     ("providers/remote_up.py", "running"): "a fixed printf fragment or empty, chosen by a bool",
     ("providers/remote_up.py", "_detached_job(up, base) if detach else _followed_job(up)"):
         "script fragments built in remote_up; up is assembled from shlex.quote'd parts",

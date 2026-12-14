@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.46.1](https://github.com/avaleror/rodeo-cli/compare/v0.46.0...v0.46.1) (2026-12-14)
+
+
+### Features
+
+* **fleet:** fleet up --provisioner lever ([#405](https://github.com/avaleror/rodeo-cli/issues/405)) ([#406](https://github.com/avaleror/rodeo-cli/issues/406)) ([baa95eb](https://github.com/avaleror/rodeo-cli/commit/baa95ebc1a984a0751ee59def6b75c6f00fb4028))
+
+
+### Bug Fixes
+
+* **lever:** a vms re-run keeps autostart on a finished lab ([#399](https://github.com/avaleror/rodeo-cli/issues/399)) ([#401](https://github.com/avaleror/rodeo-cli/issues/401)) ([a79afdb](https://github.com/avaleror/rodeo-cli/commit/a79afdb456e39ee37d82034cc9b5c84a29aad2e1))
+* **lever:** put lever's files on the instance-store pool ([#402](https://github.com/avaleror/rodeo-cli/issues/402)) ([#403](https://github.com/avaleror/rodeo-cli/issues/403)) ([a603a69](https://github.com/avaleror/rodeo-cli/commit/a603a69a3a6e2676a177db81f92ca28cb865aece))
+
 ## [0.46.0](https://github.com/avaleror/rodeo-cli/compare/v0.45.0...v0.46.0) (2026-12-13)
 
 

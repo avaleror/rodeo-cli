@@ -168,6 +168,30 @@ _LAB_DIRS = frozenset(
 )
 
 
+def keep_autostart(stack: dict, uri: str) -> None:
+    """Keep autostart on for VMs whose domain already has it (#399).
+
+    The lab stack leaves `autostart` out, so lever apply would switch it off on every
+    pass and only `finalise` turns it back on. A re-run of the vms phase on a finished
+    lab that stops before `finalise` would then leave the lab down after a host reboot.
+    A new domain still starts with autostart off until `finalise`."""
+    from ..lever.identity import resolve
+    from .libvirt import LibvirtDriver
+
+    names = resolve(stack)
+    todo = {names[vm["name"]]["domain"]: vm for vm in stack.get("vms", []) if "autostart" not in vm}
+    if not todo:
+        return
+    try:
+        with LibvirtDriver(uri) as lv:
+            infos = lv.list_vms(list(todo))
+    except Exception:  # can't read the flags: lever's default stands, as before #399
+        return
+    for info in infos:
+        if info.autostart:
+            todo[info.name]["autostart"] = True
+
+
 class DeployRunner:
     """Run the deploy pipeline and stream typed events.
 
@@ -379,6 +403,7 @@ class DeployRunner:
         uri = self.cfg.get("libvirt", {}).get("uri", "qemu:///system")
         try:
             stack = check_stack(profile.lever_stack(self.cfg, lab_inventory.stack_id(self._plan_name)))
+            keep_autostart(stack, uri)
             report = apply(stack, LibvirtBackend(uri), LibvirtWriter(uri))
         except Exception as exc:
             self._last_rc = 1

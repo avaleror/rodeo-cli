@@ -467,5 +467,7 @@ The first run failed in the vms phase: under lever the vms role skipped building
 `rancher-vda.qcow2`, which a Harvester lab's rancher VM needs (a rancher lab uses
 `downstream-base.qcow2`). The role now builds it under lever when the lab has no downstream nodes.
 
-Known limit: lever apply sets each domain's autostart from the stack (off) and `finalise` turns it
-on, so a run that stops between the two leaves the VMs without autostart until `finalise` runs.
+Autostart (#399): the lab stack leaves `autostart` out, so lever's default (off) applies to a new
+domain until `finalise` turns it on, as on the Ansible path. Before apply, the vms phase sets
+`autostart: true` on every VM whose domain already has it, so a re-run on a finished lab that stops
+before `finalise` no longer leaves the VMs without autostart.

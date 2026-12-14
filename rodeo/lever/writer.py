@@ -132,8 +132,11 @@ class LibvirtWriter:
             xml = (f"<pool type='dir'><name>{name}</name>"
                    f"<target><path>{path}</path></target></pool>")
             pool = self._call(f"define pool {name}", self._c().storagePoolDefineXML, xml, 0)
-            self._call(f"build pool {name}", pool.build, 0)
         if not pool.isActive():
+            # Build on every start, not only on define: the directory can be gone while the
+            # pool stays defined (a mount put over /var/lib/lever, #402). Building a dir pool
+            # whose directory exists changes nothing.
+            self._call(f"build pool {name}", pool.build, 0)
             self._call(f"start pool {name}", pool.create, 0)
         self._call(f"autostart pool {name}", pool.setAutostart, 1)
 

@@ -471,3 +471,13 @@ Autostart (#399): the lab stack leaves `autostart` out, so lever's default (off)
 domain until `finalise` turns it on, as on the Ansible path. Before apply, the vms phase sets
 `autostart: true` on every VM whose domain already has it, so a re-run on a finished lab that stops
 before `finalise` no longer leaves the VMs without autostart.
+
+### lever's files on the instance-store pool (#402)
+
+On AWS the root filesystem is 10 GB and the instance-store pool is mounted only on `image_dir`.
+lever's `/var/lib/lever` (base images, seeds, pool) sat on root, and copying the Harvester ISO ran
+out of space. With `provisioner: lever` the kvm_host role's NVMe step now bind-mounts
+`<image_dir>/lever` on `/var/lib/lever`. lever's paths do not change, so rendered XML and stack
+hashes stay the same. lever also builds its pool's directory every time it starts the pool, not
+only when it defines it, so a pool defined before the mount starts on the empty mounted directory.
+

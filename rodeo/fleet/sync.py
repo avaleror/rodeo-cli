@@ -49,7 +49,14 @@ def sync_script(inventory: FleetInventory) -> str:
         return (
             f"mkdir -p {lab} && "
             f"rodeo up --yes --no-tmux --no-deploy --profile {profile} "
-            f"--dir {lab} --target {target}"
+            f"--dir {lab} --target {target}{provisioner_bits(inventory)}"
         )
 
     raise ConfigError("lab.source or lab.profile required to sync")
+
+
+def provisioner_bits(inventory) -> str:
+    """` --provisioner lever` for a lever workshop; nothing for the default, so the
+    ansible scripts stay byte for byte the same."""
+    return " --provisioner lever" if inventory.provisioner == "lever" else ""
+

@@ -11,6 +11,7 @@ from typing import Any
 from ..config import ConfigError
 from ..deployment import hostjob
 from .bootstrap import bootstrap_script
+from .sync import provisioner_bits
 from .fanout import fanout
 from ..service.status import cacheable_phases_complete, phase_is_no_cache
 from .inventory import FleetHost, FleetInventory, require_deploy_config
@@ -66,7 +67,7 @@ def start_up_script(inventory: FleetInventory, session: str) -> str:
     steps_q = f"{student_key_script(inventory)}{trust_bits}"
     return hostjob.tmux_job(
         lab, steps_q,
-        f"{profile_bits}--dir {lab} --target {target} ", session,
+        f"{profile_bits}--dir {lab} --target {target}{provisioner_bits(inventory)} ", session,
     )
 
 

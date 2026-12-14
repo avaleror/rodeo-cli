@@ -168,7 +168,7 @@ def build_inventory(*, profile: str, count: int, name: str | None = None,
 
 
 def remember_flags(path: Path, **flags: str | None) -> None:
-    """Keep the flags given (ref, track_ref, images_bucket) under ``lab:`` in
+    """Keep the flags given (ref, track_ref, images_bucket, provisioner) under ``lab:`` in
     *path*, so a resume with only ``-f`` runs with the same values."""
     given = {k: v for k, v in flags.items() if v}
     if not given:
@@ -299,6 +299,9 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
               help="Private S3 bucket with lab images: fetched on every lab once it is ready "
                    "(as fleet lab-images --run); for suse-telco, before the deploy, which needs "
                    "the SL Micro base image.")
+@click.option("--provisioner", type=click.Choice(["ansible", "lever"]), default=None,
+              help="Who builds each lab's VMs, disks and networks: ansible (default) or lever "
+                   "(opt-in, profiles that support it). Kept in workshop.yaml as lab.provisioner.")
 @click.option("--trust-source", "trust_source_flag", is_flag=True, default=False,
               help="Approve the workshop's git lab.source (as fleet deploy --trust-source).")
 @click.pass_context
@@ -311,7 +314,7 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                  trust_source_flag: bool = False, player_domain: str | None = None,
                  no_player: bool = False, placement: str | None = None, geo: str | None = None,
                  allow_other_geo: bool = False, test_mode: bool = False,
-                 spares: int | None = None) -> None:
+                 spares: int | None = None, provisioner: str | None = None) -> None:
     """Provision, deploy and open a whole workshop: one command, start to finish."""
     from .fleet_cmd import (_approve_source, console, fleet_access_cmd, fleet_cert_cmd,
                             fleet_deploy_cmd, fleet_deprovision_cmd, fleet_diagnose_cmd,
@@ -380,7 +383,8 @@ def fleet_up_cmd(ctx: click.Context, inventory_path: Path, profile: str | None, 
                       f"{' + %d spare(s)' % spares if spares else ''}, "
                       f"{data['provider']['region']})")
 
-    remember_flags(inventory_path, ref=ref, track_ref=track_ref, images_bucket=images_bucket)
+    remember_flags(inventory_path, ref=ref, track_ref=track_ref, images_bucket=images_bucket,
+                   provisioner=provisioner)
 
     def step(text: str) -> None:
         console.print(f"\n[bold cyan]==> {text}[/bold cyan]")

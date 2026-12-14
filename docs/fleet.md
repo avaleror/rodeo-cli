@@ -278,12 +278,17 @@ building and shows its deploy progress, updated on every poll; labs become
 claimable only at the `portal publish` step. Outside `fleet up`, `rodeo fleet
 portal publish --watch` gives the same view. Tear down with `rodeo fleet deprovision -f workshop.yaml --yes`.
 
-`fleet up` keeps `--ref`, `--track-ref` and `--images-bucket` in workshop.yaml
-(`lab.ref`, `lab.track_ref`, `lab.images_bucket`), so the resume needs only
+`fleet up` keeps `--ref`, `--track-ref`, `--images-bucket` and `--provisioner` in workshop.yaml
+(`lab.ref`, `lab.track_ref`, `lab.images_bucket`, `lab.provisioner`), so the resume needs only
 `-f workshop.yaml`. A flag given on the resume wins and replaces the kept value.
 The deploy reads a kept `lab.ref` as it always has. A workshop.yaml without
 these keys resumes as before: give the flags again. A resume that changes one
 of the kept values rewrites workshop.yaml, and any comments in it are lost.
+
+`--provisioner lever` builds every lab with lever instead of Ansible's vms role, the same opt-in
+as `rodeo up --provisioner lever`: only on profiles that support it (the Harvester ones, such as
+virt-rodeo, and rancher-test), never on Instruqt. Each host's `rodeo up` gets the flag. Without
+it nothing changes.
 
 Spare labs (`--spares`). On a real event one lab in ten or twenty can fail to build. `--spares S` on a
 new workshop provisions `--count` plus S labs and keeps S in workshop.yaml

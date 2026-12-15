@@ -180,6 +180,12 @@ def plan_secret_keys(obj: object) -> set[str]:
     return keys
 
 
+def registration_secret_keys(plan: object) -> set[str]:
+    """``??key`` placeholders in the registration block (the SCC regcode): only the operator has them."""
+    block = plan.get("registration") if isinstance(plan, dict) else None
+    return plan_secret_keys(block) if isinstance(block, dict) else set()
+
+
 def _read_secrets(path: Path) -> dict:
     import yaml
 
@@ -252,7 +258,8 @@ def ensure_plan_secrets(
         # A key is written into a YAML file as is: `??$(cmd)` must never get that far.
         raise ConfigError(f"secret names may only use letters, digits and _: {', '.join(map(repr, bad))}")
     # Cloud credentials are always the operator's: never generate a random one.
-    operator = {str(k) for k in plan.get("operator_secrets") or []} | cloud_secret_keys(plan)
+    operator = ({str(k) for k in plan.get("operator_secrets") or []} | cloud_secret_keys(plan)
+                | registration_secret_keys(plan))
     lab_text = ""
     if lab_path is not None:
         lab_path.parent.mkdir(parents=True, exist_ok=True)

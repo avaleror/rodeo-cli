@@ -20,6 +20,8 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable
 
 from rodeo.config import ConfigError
@@ -144,8 +146,20 @@ def _step(argv: list[str]) -> str:
     return " ".join(argv[:2]) if argv[0] == "suseconnect" else " ".join(argv[:4])
 
 
-def ensure(reg: Registration, run: Runner | None = None) -> str:
-    """Register unless already registered, add products, install extras.
+def _failure(argv: list[str], rc: int, out: str, secret: str) -> ConfigError:
+    """ConfigError naming the step and the last line it printed, with secrets masked."""
+    from .redact import MASK, mask, registered_secrets
+
+    last = next((ln.strip() for ln in reversed((out or "").splitlines()) if ln.strip()), "")
+    if secret:
+        last = last.replace(secret, MASK)
+    last = mask(last, registered_secrets())[:300]
+    why = f": {last}" if last else ""
+    return ConfigError(f"registration step failed: {_step(argv)} (exit {rc}){why}")
+
+
+def ensure(reg: Registration, run: Runner | None = None, install: bool = True) -> str:
+    """Register unless already registered, add products, install extras (unless install=False).
 
     Returns "registered" or "skipped" (base registration already in place).
     """
@@ -156,20 +170,144 @@ def ensure(reg: Registration, run: Runner | None = None) -> str:
     cmds = register_commands(reg)
     if already:
         cmds = cmds[1:]
-    install = install_command(reg)
-    if install:
-        cmds.append((install, None))
+    extra = install_command(reg) if install else None
+    if extra:
+        cmds.append((extra, None))
 
     for argv, stdin in cmds:
-        rc, _ = run(argv, stdin=stdin)
+        rc, out = run(argv, stdin=stdin)
         if rc != 0:
-            raise ConfigError(f"registration step failed: {_step(argv)} (exit {rc})")
+            raise _failure(argv, rc, out, reg.regcode)
     return "skipped" if already else "registered"
 
 
+# --------------------------------------------------------------------------- #
+# Host steps: what `rodeo up` and `rodeo registration` call
+# --------------------------------------------------------------------------- #
+
+MARK = ".rodeo-registration.json"
+
+
+def host_step(cfg: dict, lab_dir: str | Path, run: Runner | None = None) -> str:
+    """Register the host for a lab with a registration block, before install-deps.
+
+    Returns "absent" (no block: nothing runs), "registered" or "skipped"
+    (already registered by someone else). Extra patterns/packages are left to
+    :func:`extras_step`, after the KVM stack. On "registered" the lab gets a
+    0600 mark (server, who, when; never the regcode) so destroy and
+    `rodeo registration deregister` know rodeo did it.
+    """
+    reg = parse(cfg)
+    if reg is None:
+        return "absent"
+    result = ensure(reg, run, install=False)
+    if result == "registered":
+        mark = {
+            "server": reg.server,
+            "registered_by": "rodeo",
+            "registered_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        _write_mark(Path(lab_dir), json.dumps(mark, indent=2) + "\n")
+    return result
+
+
+def extras_step(cfg: dict, run: Runner | None = None) -> bool:
+    """Install the block's patterns and packages (after install-deps). True when zypper ran."""
+    reg = parse(cfg)
+    argv = install_command(reg) if reg is not None else None
+    if argv is None:
+        return False
+    rc, out = (run or default_run)(argv, stdin=None)
+    if rc != 0:
+        raise _failure(argv, rc, out, reg.regcode)
+    return True
+
+
+def read_mark(lab_dir: str | Path) -> dict | None:
+    """The lab's registration mark, or None when rodeo did not register this host."""
+    path = Path(lab_dir) / MARK
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def deregister_step(lab_dir: str | Path, run: Runner | None = None, force: bool = False) -> bool:
+    """`suseconnect -d` when rodeo registered the host (or ``force``). Never raises.
+
+    True on success (the mark is removed); False when there is nothing to do or
+    the command failed (the mark is kept, so a later run can retry).
+    """
+    lab = Path(lab_dir)
+    if read_mark(lab) is None and not force:
+        return False
+    run = run or default_run
+    for argv in deregister_commands():
+        try:
+            rc, _ = run(argv, stdin=None)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        if rc != 0:
+            return False
+    try:
+        _remove_mark(lab)
+    except (OSError, ValueError):
+        pass  # deregistered; a stale mark only makes a later deregister a no-op retry
+    return True
+
+
+def status_rows(status_json: str) -> list[tuple[str, str, str]]:
+    """(product, version, status) rows from `suseconnect --status`."""
+    try:
+        products = json.loads(status_json)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(products, list):
+        return []
+    return [(str(p.get("identifier", "")), str(p.get("version", "")), str(p.get("status", "")))
+            for p in products if isinstance(p, dict)]
+
+
+def _write_mark(lab: Path, text: str) -> None:
+    from .config import keep_trust
+    from .labfs import write_lab_file
+
+    with keep_trust(lab):
+        write_lab_file(lab, MARK, text, 0o600)
+
+
+def _remove_mark(lab: Path) -> None:
+    from .config import keep_trust
+
+    with keep_trust(lab):
+        try:
+            (lab / MARK).unlink()
+        except FileNotFoundError:
+            pass
+
+
 def default_run(argv: list[str], stdin: str | None = None) -> tuple[int, str]:
-    """Run argv locally, with sudo when not root. Output is returned, never logged."""
+    """Run argv locally, with sudo when not root. Output (stdout + stderr) is returned, never logged."""
     if os.geteuid() != 0:
         argv = ["sudo", "-n", *argv]
-    proc = subprocess.run(argv, input=stdin, capture_output=True, text=True, check=False)
+    try:
+        proc = subprocess.run(argv, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, check=False)
+    except FileNotFoundError as exc:
+        return 127, f"{exc.filename}: command not found"
+    return proc.returncode, proc.stdout
+
+
+def sudo_run(argv: list[str], stdin: str | None = None) -> tuple[int, str]:
+    """default_run for an operator at a terminal: sudo may ask for a password (on the tty)."""
+    if os.geteuid() != 0:
+        argv = ["sudo", *argv]
+    try:
+        proc = subprocess.run(argv, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, check=False)
+    except FileNotFoundError as exc:
+        return 127, f"{exc.filename}: command not found"
     return proc.returncode, proc.stdout

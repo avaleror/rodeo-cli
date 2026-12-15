@@ -11,13 +11,13 @@ from tests.test_clean_lever import SID, FakeLv, lab, lever_calls, with_stack_id 
 from tests.test_lever_4c_review import NetLv, netlv  # noqa: F401
 
 
-def test_rancher_has_no_lever_stack():
+def test_rancher_test_inherits_the_rancher_lever_stack():
     from rodeo.profiles.rancher import RancherProfile
     from rodeo.profiles.rancher_test import RancherTestProfile
 
-    assert "lever_stack" not in vars(RancherProfile)
-    assert "lever_stack" in vars(RancherTestProfile)
-    assert get_profile("rancher").lever_vms is False
+    assert "lever_stack" in vars(RancherProfile)
+    assert "lever_stack" not in vars(RancherTestProfile)
+    assert get_profile("rancher").lever_vms is True
 
 
 def _counting(monkeypatch):

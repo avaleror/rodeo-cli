@@ -481,3 +481,21 @@ out of space. With `provisioner: lever` the kvm_host role's NVMe step now bind-m
 hashes stay the same. lever also builds its pool's directory every time it starts the pool, not
 only when it defines it, so a pool defined before the mount starts on the empty mounted directory.
 
+
+## The full rancher profile on lever
+
+`RancherProfile` now carries `lever_vms` and `lever_stack()`, so `rancher` and `rancher-test`
+(which inherits both) accept `provisioner: lever` off Instruqt. The stack is the same as
+rancher-test's: every VM boots the Ansible-built `downstream-base.qcow2` with its own seed. The
+bundled plans stay on Ansible.
+
+### Bare-metal run, rancher (2026-12-14 and 12-15)
+
+`rodeo up --profile rancher --provisioner lever` on the bare-metal host (64 GB, libvirt 11.4.0):
+six VMs, rc 0 in 13 min (vms 1:09, rancher 3:11, downstream 7:44). `k3s-single`, `rke2-single`
+and the 3-node `rke2-ha` were all `READY` in Rancher.
+
+- A second `rodeo up` skipped every phase.
+- `rodeo deploy --from vms`: `lever: nothing to change`, every phase green, 1 min.
+- `rodeo clean --yes`: the six domains, `lab-lab`, the six volumes and the seeds went, and
+  `default` was started and then removed as on the Ansible path.

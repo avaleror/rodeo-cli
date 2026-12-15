@@ -54,6 +54,20 @@ class RancherProfile(RodeoProfile):
     }
     versions = RANCHER_VERSIONS
 
+    # `provisioner: lever` off Instruqt (rancher and rancher-test): lever defines the
+    # network, disks and VMs; Ansible still builds the images and the seeds.
+    lever_vms = True
+
+    def lever_stack(self, cfg: dict, stack_id: str) -> dict:
+        """Every VM boots the Ansible-built downstream-base.qcow2 with its own seed."""
+        from pathlib import Path
+
+        from ..lab_stack import lab_stack
+
+        images = Path(cfg["storage"]["image_dir"])
+        return lab_stack(cfg, stack_id, images / "downstream-base.qcow2",
+                         lambda vm: images / f"{vm}-cloud-init.iso")
+
     def success_next_steps(self, cfg: dict) -> list[str]:
         lines = default_success_next_steps(cfg)
         clusters = [c.get("name", "") for c in cfg.get("downstream_clusters") or []]

@@ -300,8 +300,8 @@ def wait_for_labs(inventory: FleetInventory, inventory_path: Path, *, minutes: f
                    "(as fleet lab-images --run); for suse-telco, before the deploy, which needs "
                    "the SL Micro base image.")
 @click.option("--provisioner", type=click.Choice(["ansible", "lever"]), default=None,
-              help="Who builds each lab's VMs, disks and networks: ansible (default) or lever "
-                   "(opt-in, profiles that support it). Kept in workshop.yaml as lab.provisioner.")
+              help="Who builds each lab's VMs, disks and networks: ansible or lever. Unset, the "
+                   "profile's plan decides. Kept in workshop.yaml as lab.provisioner.")
 @click.option("--trust-source", "trust_source_flag", is_flag=True, default=False,
               help="Approve the workshop's git lab.source (as fleet deploy --trust-source).")
 @click.pass_context

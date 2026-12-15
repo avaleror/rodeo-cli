@@ -300,7 +300,7 @@ class FleetInventory:
     # Kept by `fleet up` so a resume needs no flags: the track commit the
     # player pins (40 hex) and the S3 bucket with lab images.
     track_ref: str | None = None
-    provisioner: str = "ansible"  # who builds each lab's VMs (lab.provisioner)
+    provisioner: str = ""  # lab.provisioner; "" leaves it to the profile's plan
     images_bucket: str | None = None
     # None = unknown (git-source labs, or profile not declared here) — fleet
     # access shows every URL it knows how to build. Set explicitly when a
@@ -352,10 +352,13 @@ class FleetInventory:
 
 
 def _lab_provisioner(lab: dict, profile: str | None, target: str) -> str:
-    """lab.provisioner: ansible (default) or lever, checked like a lab plan's provisioner."""
+    """lab.provisioner: ansible or lever, checked like a lab plan's provisioner. Unset is "":
+    the profile's own plan decides."""
     from ..config import PROVISIONERS, _validate_provisioner
 
-    value = str(lab.get("provisioner") or "ansible").strip().lower()
+    value = str(lab.get("provisioner") or "").strip().lower()
+    if not value:
+        return ""
     if value not in PROVISIONERS:
         raise ConfigError(f"lab.provisioner must be one of: {', '.join(PROVISIONERS)}")
     if value == "lever":

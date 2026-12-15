@@ -138,8 +138,8 @@ def _default_labs_root() -> Path:
     "provisioner",
     default=None,
     type=click.Choice(["ansible", "lever"]),
-    help="Who creates the lab's VMs, disks and libvirt networks: 'ansible' (default) or "
-         "'lever' (opt-in, only on profiles that support it). Saved in the lab plan.",
+    help="Who creates the lab's VMs, disks and libvirt networks: 'ansible' or 'lever' "
+         "(profiles that support it). Unset, the plan decides. Saved in the lab plan.",
 )
 @click.option(
     "--detach",

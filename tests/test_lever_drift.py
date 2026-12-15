@@ -24,6 +24,7 @@ STOCK_DEFAULT = ("<network><name>default</name><forward mode='nat'/>"
 
 def cfg(prov: str | None) -> dict:
     c = load_config("rodeo-plan.yaml", config_dir=str(EXAMPLES / "rancher-test"))
+    c.pop("provisioner", None)  # None: a plan without the key, which means ansible
     if prov:
         c["provisioner"] = prov
     return c

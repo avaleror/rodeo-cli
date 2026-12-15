@@ -162,6 +162,10 @@ class HaulerMixin:
             f"Populating Hauler store on eib VM ({self.eib_ip}) "
             "with SUSE Edge artifacts (may take 15-30 min)..."
         )
+        if not (yield from self._wait_eib_ssh()):
+            self.error = f"eib VM SSH not reachable after {self.SSH_TIMEOUT // 60} min"
+            yield LogLine(f"  ✗ {self.error}")
+            return False
         r = self._eib_ssh_script(script, timeout=2400)
         for line in (r.stdout + r.stderr).splitlines():
             if line.strip():

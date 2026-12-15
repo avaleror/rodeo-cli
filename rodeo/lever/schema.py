@@ -78,6 +78,11 @@ def check_stack(doc: Any, where: str = "stack") -> dict:
                          | {f"nic {n['name']} model" for n in vm["nics"] if "model" in n})
             if new:
                 problems.append(f"vm {vm['name']}: {', '.join(new)} need v 0.4")
+    if doc["v"] in ("0.2", "0.3", "0.4"):
+        for vm in doc["vms"]:
+            new = sorted({"reconcile", "tpm"} & vm.keys())
+            if new:
+                problems.append(f"vm {vm['name']}: {', '.join(new)} need v 0.5")
     for vm in doc["vms"]:
         for d in vm["disks"]:
             if d.get("io") == "native" and d.get("cache", "none") not in ("none", "directsync"):

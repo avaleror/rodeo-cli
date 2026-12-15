@@ -138,6 +138,11 @@ def apply(stack: dict, backend: Backend, writer, paths: Paths | None = None,
         if state == "delete":
             continue
         vm = desired[name]
+        if state != "create" and vm.get("reconcile") == "create":
+            # Created once: other tools own this domain now (v 0.5).
+            if state in ("update", "drift"):
+                report.did("domain", name, "keep", "reconcile create")
+            continue
         if state in ("create", "update", "drift"):
             gen = _generation(backend.domain_xml(name, True)) + 1
             writer.define_domain(data[("domain", name)].decode())
@@ -158,7 +163,10 @@ def apply(stack: dict, backend: Backend, writer, paths: Paths | None = None,
                 report.did(kind, r["name"], "delete")
     _drop_volumes(stack, writer, wanted, report)
 
-    _wait_running(writer, [d for d, vm in desired.items() if vm.get("start", True)], wait_s)
+    held = {r["name"] for r in by_kind["domain"]
+            if r["state"] != "create" and desired.get(r["name"], {}).get("reconcile") == "create"}
+    _wait_running(writer, [d for d, vm in desired.items()
+                           if vm.get("start", True) and d not in held], wait_s)
     out = report.as_dict()
     out["inventory"] = inventory(stack, backend)
     return out
@@ -179,6 +187,8 @@ def _check_sizes(stack: dict, writer) -> None:
     sid = short_id(stack["id"])
     have = set(writer.volume_names(POOL))
     for vm in stack["vms"]:
+        if vm.get("reconcile") == "create":
+            continue  # its volumes are other tools' to change once created
         for disk in vm["disks"]:
             vol = f"{sid}-{vm['name']}-{disk['name']}.qcow2"
             if vol not in have:

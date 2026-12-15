@@ -46,7 +46,7 @@ def test_rancher_labs_can_use_lever(lab):
     for name in ("rancher", "rancher-test"):
         assert get_profile(name).lever_vms is True
         _validate_provisioner({"type": name, "provisioner": "lever"}, "baremetal")
-    for name in ("suse-edge", "suse-telco"):
+    for name in ("kvm-hosts", "lab-in-a-box"):
         assert get_profile(name).lever_vms is False
 
 

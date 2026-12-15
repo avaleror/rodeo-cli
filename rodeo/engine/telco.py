@@ -25,7 +25,7 @@ from typing import Generator, Iterator
 
 import yaml
 
-from ..config import ConfigError
+from ..config import ConfigError, provisioner
 from ..shellquote import heredoc, q
 from .rancher import RancherPhase
 from .runner import DeployEvent, LogLine, ProgressUpdate
@@ -80,6 +80,7 @@ class TelcoPhase(RancherPhase):
         from ..profiles.suse_telco import resolve_edition
 
         super().__init__(cfg, stop=stop)
+        self.on_lever = provisioner(cfg) == "lever"
         ver = cfg.get("versions", {})
         telco = cfg.get("telco", {})
         edition = resolve_edition(cfg)
@@ -132,12 +133,15 @@ class TelcoPhase(RancherPhase):
 
         try:
             with LibvirtDriver(self.libvirt_uri) as lv:
-                yield LogLine("Ensuring libvirt network (virbr0) is up...")
-                try:
-                    lv.net_start("default")
-                    lv.net_set_autostart("default", True)
-                except Exception as exc:
-                    yield LogLine(f"  ⚠  network start: {exc}")
+                if self.on_lever:
+                    yield LogLine("Lever owns the lab network: leaving libvirt's default network alone.")
+                else:
+                    yield LogLine("Ensuring libvirt network (virbr0) is up...")
+                    try:
+                        lv.net_start("default")
+                        lv.net_set_autostart("default", True)
+                    except Exception as exc:
+                        yield LogLine(f"  ⚠  network start: {exc}")
                 for name in self.site_names:
                     yield LogLine(f"  {name}: left powered off for Metal3.")
                 info = lv.get_vm(self.mgmt_hostname)

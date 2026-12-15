@@ -22,7 +22,7 @@
     state: present
 
 - name: Read the libvirt network state
-  ansible.builtin.command: virsh net-info {{ libvirt_network_name | default('default') }}
+  ansible.builtin.command: virsh net-info {{ bmc_network_name | default(libvirt_network_name | default('default')) }}
   register: _bmc_net
   changed_when: false
   failed_when: false
@@ -33,7 +33,7 @@
       - _bmc_net.rc == 0
       - _bmc_net.stdout is search('Active:\s+yes')
     fail_msg: >-
-      libvirt network '{{ libvirt_network_name | default('default') }}' is not active,
+      libvirt network '{{ bmc_network_name | default(libvirt_network_name | default('default')) }}' is not active,
       so {{ bmc_listen_ip }} does not exist yet. Run the vms phase first.
     quiet: true
 

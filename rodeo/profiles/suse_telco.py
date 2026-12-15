@@ -114,6 +114,32 @@ class SuseTelcoProfile(RodeoProfile):
         cfg["telco"].update(resolved)
         return cfg
 
+    # `provisioner: lever` off Instruqt. Ansible still decompresses the SL Micro base image
+    # and builds mgmt's combustion seed. lever creates the site hosts once (blank disk,
+    # UEFI, not started): after that Metal3 owns their power and sushy-tools their boot
+    # media, so a re-run never puts them back.
+    lever_vms = True
+
+    def lever_stack(self, cfg: dict, stack_id: str) -> dict:
+        from pathlib import Path
+
+        from ..lab_stack import lab_stack
+
+        images = Path(cfg["storage"]["image_dir"])
+        base = resolve_edition(cfg)["base_image"]["path"]
+        raw = Path(base[:-3] if base.endswith(".xz") else base)
+
+        def vm_extra(node: dict) -> dict:
+            if node["flavor"] == "site":
+                return {"firmware": "efi", "start": False, "reconcile": "create"}
+            return {"firmware": "efi"}
+
+        return lab_stack(
+            cfg, stack_id,
+            lambda vm: raw if vm == "mgmt" else None,
+            lambda vm: images / f"{vm}-combustion.iso" if vm == "mgmt" else None,
+            vm_extra)
+
     def ansible_vars(self, cfg: dict) -> dict:
         """Vars for the bmc role: listen address, credentials, allowed guests."""
         from pathlib import PurePosixPath

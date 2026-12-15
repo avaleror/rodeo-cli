@@ -139,7 +139,7 @@ def test_schema_files_are_v02_and_avoid_rodeo_dev():
         assert "rodeo.dev" not in text
         want = "0.3" if name == "stack" else "0.2"
         assert data["$id"] == f"https://lever.example/schema/{name}/{want}"
-        assert data["properties"]["v"] == ({"enum": ["0.2", "0.3", "0.4"]} if name == "stack" else {"const": "0.2"})
+        assert data["properties"]["v"] == ({"enum": ["0.2", "0.3", "0.4", "0.5"]} if name == "stack" else {"const": "0.2"})
 
 
 @pytest.mark.parametrize("mutate", [

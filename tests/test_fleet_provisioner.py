@@ -44,7 +44,7 @@ def test_hosts_get_the_flag_only_under_lever(tmp_path):
 
 @pytest.mark.parametrize("lab, msg", [
     ({"provisioner": "terraform"}, "lab.provisioner must be one of"),
-    ({"provisioner": "lever", "profile": "suse-edge"}, "not available for type"),
+    ({"provisioner": "lever", "profile": "kvm-hosts"}, "not available for type"),
     ({"provisioner": "lever", "target": "instruqt"}, "instruqt"),
 ])
 def test_bad_values_are_refused(tmp_path, lab, msg):

@@ -88,6 +88,10 @@ def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:
         "  <os firmware='efi'>" if efi else "  <os>",
         "    <type arch='x86_64' machine='q35'>hvm</type>",
     ]
+    if efi and stack["v"] not in ("0.2", "0.3", "0.4"):
+        # v 0.5: ask for flash firmware with its own NVRAM. Left to itself libvirt may pick
+        # a stateless ROM (the SEV build on openSUSE), which forgets EFI boot entries.
+        lines.append("    <loader type='pflash'/>")
     if efi:
         lines += [
             "    <firmware>",
@@ -170,6 +174,12 @@ def _domain(stack: dict, vm: dict, res: dict, nets: dict) -> bytes:
         if "boot" in nic:
             lines.append(f"      <boot order='{nic['boot']}'/>")
         lines.append("    </interface>")
+    if vm.get("tpm"):
+        lines += [
+            "    <tpm model='tpm-crb'>",
+            "      <backend type='emulator' version='2.0'/>",
+            "    </tpm>",
+        ]
     lines += [
         "    <serial type='pty'>",
         "      <target port='0'/>",

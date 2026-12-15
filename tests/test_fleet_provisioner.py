@@ -19,10 +19,10 @@ def test_flag_is_kept_and_resumes(tmp_path, calls):  # noqa: F811
     assert load_inventory(path).provisioner == "lever"
 
 
-def test_default_is_ansible_and_not_written(tmp_path, calls):  # noqa: F811
+def test_unset_is_not_written_and_left_to_the_plan(tmp_path, calls):  # noqa: F811
     path = _new(tmp_path, "--track-ref", SHA)
     assert "provisioner" not in yaml.safe_load(path.read_text())["lab"]
-    assert load_inventory(path).provisioner == "ansible"
+    assert load_inventory(path).provisioner == ""
 
 
 def _inv(tmp_path, **lab):
@@ -50,3 +50,11 @@ def test_hosts_get_the_flag_only_under_lever(tmp_path):
 def test_bad_values_are_refused(tmp_path, lab, msg):
     with pytest.raises(ConfigError, match=msg):
         _inv(tmp_path, **lab)
+
+
+def test_an_explicit_ansible_reaches_the_host_and_unset_leaves_it_to_the_plan(tmp_path):
+    ans = _inv(tmp_path, provisioner="ansible")
+    assert ans.provisioner == "ansible"
+    assert "--provisioner ansible" in start_up_script(ans, "s")
+    assert "--provisioner ansible" in sync_script(ans)
+    assert _inv(tmp_path).provisioner == ""

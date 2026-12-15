@@ -10,7 +10,9 @@ changelog of what shipped. This file says where it stands and what comes next.
   still validate and render as before.
 - On lever, opt-in with `--provisioner lever`: `rancher-test` (#379), the Harvester labs (#398),
   `rancher`, `suse-edge` and `suse-telco`. Each passed a full bare-metal run.
-- No bundled plan sets `provisioner: lever`. A default `rodeo up` never reaches lever.
+- The bundled plans of `rancher` (`rancher-lab-config`), `rancher-test`, `virt-workshop-2n` and
+  `virt-rodeo` set `provisioner: lever` (2026-12-15). Every other bundled plan stays on Ansible, and
+  a lab dir made before keeps the plan it has.
 
 ## Rules that stay
 
@@ -20,8 +22,11 @@ changelog of what shipped. This file says where it stands and what comes next.
 - The stack schema only grows. `v` accepts `0.2` and `0.3`.
 - `deployment_target: instruqt` stays on Ansible for as long as the Instruqt contract runs.
 - lab-in-a-box stays out. lever does not call it and does not replace it.
-- The default provisioner stays `ansible`. A profile's bundled plan moves to `lever` only after
-  that profile's own smoke has passed and Andrés asks for it.
+- A plan without `provisioner` means `ansible`. A profile's bundled plan moves to `lever` only
+  after that profile's own smoke has passed and Andrés asks for it. The list is pinned by
+  `test_bundled_plans_use_lever_only_where_their_smoke_passed`.
+- `--provisioner ansible` (on `rodeo up`, or `lab.provisioner` in a fleet) takes a lever plan
+  back to Ansible. A fleet with `lab.provisioner` unset leaves it to the profile's plan.
 - While a lever lab reuses `192.168.122.0/24`, one host runs one provisioner at a time.
 - Profiles that boot by PXE (`pxe_server`) come later, each with its own smoke. The `vms` hook
   as it stands leaves them out.

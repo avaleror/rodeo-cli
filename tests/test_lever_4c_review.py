@@ -30,9 +30,20 @@ def test_rancher_labs_flip_off_instruqt_only():
             _validate_provisioner({"type": name, "provisioner": "lever"}, "instruqt")
 
 
-def test_bundled_rancher_test_plan_stays_on_ansible():
-    plan = yaml.safe_load((REPO / "rodeo/data/examples/rancher-test/rodeo-plan.yaml").read_text())
-    assert plan.get("provisioner", "ansible") == "ansible"
+# Bundled plans move to lever one by one, each after its own smoke (docs/design/lever-plan.md).
+ON_LEVER = {"rancher-lab-config", "rancher-test", "virt-workshop-2n", "virt-rodeo"}
+
+
+def test_bundled_plans_use_lever_only_where_their_smoke_passed():
+    from rodeo.config import _validate_provisioner
+
+    for plan_file in sorted((REPO / "rodeo/data/examples").glob("*/rodeo-plan.yaml")):
+        plan = yaml.safe_load(plan_file.read_text())
+        name = plan_file.parent.name
+        want = "lever" if name in ON_LEVER else "ansible"
+        assert plan.get("provisioner", "ansible") == want, name
+        if want == "lever":
+            _validate_provisioner(plan, plan.get("deployment_target", "baremetal"))
 
 
 def test_base_image_is_hashed_once_until_it_changes(tmp_path, monkeypatch):

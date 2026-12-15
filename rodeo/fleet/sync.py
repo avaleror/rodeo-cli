@@ -56,7 +56,7 @@ def sync_script(inventory: FleetInventory) -> str:
 
 
 def provisioner_bits(inventory) -> str:
-    """` --provisioner lever` for a lever workshop; nothing for the default, so the
-    ansible scripts stay byte for byte the same."""
-    return " --provisioner lever" if inventory.provisioner == "lever" else ""
+    """` --provisioner <name>` when workshop.yaml sets lab.provisioner; nothing when it is
+    unset, so the profile's own plan decides (some bundled plans are on lever)."""
+    return f" --provisioner {inventory.provisioner}" if inventory.provisioner else ""
 

@@ -499,3 +499,52 @@ and the 3-node `rke2-ha` were all `READY` in Rancher.
 - `rodeo deploy --from vms`: `lever: nothing to change`, every phase green, 1 min.
 - `rodeo clean --yes`: the six domains, `lab-lab`, the six volumes and the seeds went, and
   `default` was started and then removed as on the Ansible path.
+
+## Contract v0.5: VMs other tools own after the deploy
+
+Two optional vm fields. A v0.4 stack stays valid.
+
+- `reconcile: always | create` (default `always`). A `create` VM is created like any other, and
+  `destroy` removes it with its volumes. After that, `apply` never redefines, resizes, starts or
+  sets autostart on it, and reports `keep` instead. `plan` still shows its drift. It is for VMs
+  that another tool changes once the lab is up: a student's boot disk on an edge node, sushy-tools
+  and Metal3 on a telco site host.
+- `tpm: true` renders a TPM 2.0 (`tpm-crb`, swtpm emulator). The host needs swtpm.
+
+A v0.5 UEFI VM also renders `<loader type='pflash'/>`. Left to choose on its own, libvirt picked the
+stateless SEV ROM (`ovmf-x86_64-sev.bin`) on openSUSE, which keeps no EFI boot entries. With the
+loader type it picks `ovmf-x86_64-code.bin` with a per-VM NVRAM. v0.4 stacks (the Harvester labs)
+render as before.
+
+## suse-edge and suse-telco on lever
+
+suse-edge: rancher and eib boot their Ansible-built `rancher-vda.qcow2` and `eib-vda.qcow2` with
+their seeds (eib with UEFI). edge1 to edge4 are `reconcile: create`, UEFI, TPM, not started, with a
+blank disk. `rodeo pull-edge-image` now points the node's vda at the disk it writes, since a lever
+node's vda is a volume in lever's pool.
+
+suse-telco: mgmt boots the SL Micro base image (an overlay, so Ansible no longer builds
+`mgmt-vda.qcow2`) with its combustion seed. The site hosts are `reconcile: create`, UEFI, not
+started, blank disk, for Metal3. The bmc role gets lever's network name as `bmc_network_name`
+(never `libvirt_network_name`, which the vms role stops on lever labs). telco's boot phase leaves
+`default` alone under lever.
+
+### Bare-metal runs (2026-12-15)
+
+suse-edge, `rancher_tls.source: rancher` (the default Let's Encrypt mode needs the host's public
+IP to reach it, which a home LAN does not give): rc 0 in 9 min. `pull-edge-image --local` with a
+Leap Micro image, then `virsh start edge1`: it booted from that disk with flash firmware, its own
+NVRAM and a TPM, and took 192.168.122.31. `rodeo deploy --from vms`: `lever: keep domain edge1`,
+edge1 still running on the student's disk, every phase green. `rodeo clean` left no domain, volume,
+NVRAM or TPM state.
+
+suse-telco, `edition: opensource`: rc 0 in 14 min, the four BareMetalHosts `available`.
+`rodeo deploy --from vms`: `keep` for the four site hosts, every phase green. `rodeo clean` left no
+domain, network or volume.
+
+### Found, not fixed here
+
+- `pull-edge-image` tells the student to run `rodeo start edge1`, but `rodeo start` takes no names
+  and starts only `start_order` VMs, so it never starts an edge node. Same on Ansible.
+- `rodeo clean` has no rule for telco's files: sushy's `boot-*.img`, `mgmt-combustion.iso`,
+  `eib-telco/`, `workshop-cache/` and the `rodeo-sushy` container stay. Same on Ansible.

@@ -94,7 +94,9 @@ def _start_host_services(components: list[dict]) -> None:
 @config_options
 @click.option("--yes", is_flag=True, help="Skip confirmation prompt.")
 @click.option("--all", is_flag=True, help="Start ALL detected rodeo VMs/labs.")
-def start_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...], paramfile: str | None, yes: bool, all: bool) -> None:
+@click.argument("names", nargs=-1, metavar="[VM]...")
+def start_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...], paramfile: str | None, yes: bool, all: bool,
+              names: tuple[str, ...] = ()) -> None:
     """Start the lab(s) after a previous 'rodeo stop' (or power off). Starts in order from definition.
 
     Inputs (from @config_options + flags):
@@ -164,6 +166,14 @@ def start_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...],
     else:
         vm_names = list((cfg or {}).get("vms", {}).keys()) or discover_rodeo_vm_names(uri0)
 
+    if names:
+        unknown = sorted(set(names) - set(vm_names))
+        if unknown:
+            console.print(f"[red]✗  Not a VM of this lab: {', '.join(unknown)}. "
+                          f"Its VMs: {', '.join(vm_names)}[/red]")
+            sys.exit(1)
+        vm_names = list(names)
+
     from ._cloud_vms import is_cloud_lab, power
 
     if not all and is_cloud_lab(cfg):
@@ -194,7 +204,9 @@ def start_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...],
     try:
         with LibvirtDriver(uri) as lv:
             defined = set(lv.list_all_domain_names())
-            ordered = [v for v in start_order if v in vm_names] or vm_names
+            # Named VMs start in the order given, start_order or not: edge nodes are not in
+            # start_order, and pull-edge-image tells the student `rodeo start edge1`.
+            ordered = list(names) or [v for v in start_order if v in vm_names] or vm_names
             net = (cfg or {}).get("network", {})
             for idx, name in enumerate(ordered):
                 if domain_name(cfg, name) not in defined:
@@ -238,7 +250,7 @@ def start_cmd(config_path: str, config_dir: str | None, params: tuple[str, ...],
                         console.print("    [yellow]⚠  Harvester VIP not ready after 10 min — Rancher cluster import may need manual reconnect[/yellow]")
     except RuntimeError as exc:
         console.print(f"[yellow]⚠  {exc} — falling back to virsh[/yellow]")
-        for name in ( [v for v in start_order if v in vm_names] or vm_names ):
+        for name in (list(names) or [v for v in start_order if v in vm_names] or vm_names):
             try:
                 r = subprocess.run(["virsh", "-c", uri, "start", domain_name(cfg, name)], check=False, capture_output=True, text=True)
                 ok = r.returncode == 0

@@ -542,9 +542,10 @@ suse-telco, `edition: opensource`: rc 0 in 14 min, the four BareMetalHosts `avai
 `rodeo deploy --from vms`: `keep` for the four site hosts, every phase green. `rodeo clean` left no
 domain, network or volume.
 
-### Found, not fixed here
+### Found on the way, fixed after
 
-- `pull-edge-image` tells the student to run `rodeo start edge1`, but `rodeo start` takes no names
-  and starts only `start_order` VMs, so it never starts an edge node. Same on Ansible.
-- `rodeo clean` has no rule for telco's files: sushy's `boot-*.img`, `mgmt-combustion.iso`,
-  `eib-telco/`, `workshop-cache/` and the `rodeo-sushy` container stay. Same on Ansible.
+- `pull-edge-image` told the student to run `rodeo start edge1`, but `rodeo start` took no names
+  and started only `start_order` VMs. It now takes VM names. Same on Ansible.
+- `rodeo clean` had no rule for telco's files. It now stops the `rodeo-sushy` unit and removes
+  `eib-telco/`, `podman-eib*/`, `mgmt-combustion.iso` and sushy's `boot-*-iso-*.img`. Same on
+  Ansible.

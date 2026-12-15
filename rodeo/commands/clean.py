@@ -86,6 +86,30 @@ def _restore_default_network(uri: str) -> None:
         console.print(f"[yellow]⚠  could not restore libvirt default network ({exc})[/yellow]")
 
 
+# suse-telco leaves these besides its VMs: the bmc role's sushy-tools unit (a podman
+# quadlet), EIB's work trees, and the boot media sushy uploads to libvirt's default pool.
+TELCO_DIRS = ("eib-telco", "podman-eib", "podman-eib-tmp")
+TELCO_FILES = ("mgmt-combustion.iso", "boot-*-iso-*.img")
+TELCO_SUSHY_UNIT = "rodeo-sushy"
+
+
+def _destroy_telco_extras(image_dir: Path) -> None:
+    """Stop and remove the sushy-tools unit and telco's work trees. Best effort."""
+    import shutil
+
+    quadlet = Path("/etc/containers/systemd") / f"{TELCO_SUSHY_UNIT}.container"
+    if quadlet.exists():
+        console.print(f"  [dim]stop[/dim]     {TELCO_SUSHY_UNIT} (sushy-tools BMC)")
+        subprocess.run(["systemctl", "stop", TELCO_SUSHY_UNIT], check=False, capture_output=True)
+        quadlet.unlink(missing_ok=True)
+        subprocess.run(["systemctl", "daemon-reload"], check=False, capture_output=True)
+    for name in TELCO_DIRS:
+        d = image_dir / name
+        if d.is_dir():
+            console.print(f"  [dim]delete[/dim]   {d}")
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def _destroy_labinabox_lab(cfg: dict) -> None:
     """lab-in-a-box names its VMs by FQDN and owns their disks and DNS records:
     let its own destroy_lab.py remove them, from the lab.json the deploy wrote."""
@@ -339,6 +363,9 @@ def clean_cmd(
         "rancher-vda.qcow2.sha256", "eib-vda.qcow2.sha256", "harvester-v*-amd64.iso.sha256",
         "SL-Micro*.raw.sha256",
     ]
+    if (cfg or {}).get("type") == "suse-telco":
+        patterns += list(TELCO_FILES)
+        _destroy_telco_extras(image_dir)
     for pat in patterns:
         for f in glob.glob(str(image_dir / pat)):
             console.print(f"  [dim]delete[/dim]   {f}")

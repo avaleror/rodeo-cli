@@ -10,8 +10,9 @@ changelog of what shipped. This file says where it stands and what comes next.
   still validate and render as before.
 - On lever, opt-in with `--provisioner lever`: `rancher-test` (#379), the Harvester labs (#398),
   `rancher`, `suse-edge` and `suse-telco`. Each passed a full bare-metal run.
-- The bundled plans of `rancher` (`rancher-lab-config`), `rancher-test`, `virt-workshop-2n` and
-  `virt-rodeo` set `provisioner: lever` (2026-12-15). Every other bundled plan stays on Ansible, and
+- The bundled plans of `rancher` (`rancher-lab-config`), `rancher-test`, `virt-workshop-2n`,
+  `virt-rodeo`, `harvester-2n`, `test` (`harvester-lab-config`) and `harvester-ha`
+  (`harvester-ha-config`) set `provisioner: lever` (2026-12-15). Every other bundled plan stays on Ansible, and
   a lab dir made before keeps the plan it has.
 
 ## Rules that stay

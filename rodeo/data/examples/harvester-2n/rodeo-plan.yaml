@@ -6,6 +6,10 @@
 
 name: harvester-2n-rodeo
 deployment_target: baremetal   # change to instruqt if building an Instruqt image
+# lever defines this lab's network, disks and VMs; Ansible still prepares the host and
+# builds the images. For deployment_target: instruqt set provisioner: ansible (lever is
+# refused there), or to go back to the previous path on any target.
+provisioner: lever
 
 network:
   mode: nat

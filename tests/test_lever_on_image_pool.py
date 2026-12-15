@@ -40,6 +40,10 @@ class _Pool:
     def build(self, flags):
         self.calls.append("build")
 
+    def destroy(self):
+        self.calls.append("stop")
+        self.active = False
+
     def create(self, flags):
         self.calls.append("start")
         self.active = True
@@ -71,7 +75,21 @@ def test_a_defined_pool_whose_directory_went_is_built_before_it_starts(monkeypat
     assert calls == ["build", "start", "autostart"]
 
 
-def test_a_running_pool_is_not_rebuilt(monkeypatch):
+def test_a_running_pool_is_not_rebuilt(monkeypatch, tmp_path):
     calls = []
-    _writer(monkeypatch, _Pool(calls, active=True)).ensure_pool("lever", "/var/lib/lever/pool")
+    _writer(monkeypatch, _Pool(calls, active=True)).ensure_pool("lever", str(tmp_path))
+    assert calls == ["autostart"]
+
+
+def test_a_running_pool_whose_directory_a_mount_hid_is_stopped_and_rebuilt(monkeypatch, tmp_path):
+    calls = []
+    _writer(monkeypatch, _Pool(calls, active=True)).ensure_pool("lever", str(tmp_path / "gone"))
+    assert calls == ["stop", "build", "start", "autostart"]
+
+
+def test_a_remote_uri_never_checks_a_local_directory(monkeypatch, tmp_path):
+    calls = []
+    w = _writer(monkeypatch, _Pool(calls, active=True))
+    w.uri = "qemu+ssh://root@host/system"
+    w.ensure_pool("lever", str(tmp_path / "gone"))
     assert calls == ["autostart"]

@@ -8,6 +8,8 @@ name, or a known name with another UUID.
 """
 from __future__ import annotations
 
+import os
+
 from .backend import _libvirt
 from .errors import LeverError
 from .marks import NS
@@ -132,6 +134,11 @@ class LibvirtWriter:
             xml = (f"<pool type='dir'><name>{name}</name>"
                    f"<target><path>{path}</path></target></pool>")
             pool = self._call(f"define pool {name}", self._c().storagePoolDefineXML, xml, 0)
+        local = self.uri.split("://", 1)[-1].startswith("/")  # qemu:///system, not qemu+ssh://h/
+        if local and pool.isActive() and not os.path.isdir(path):
+            # Running, but a mount went over /var/lib/lever since it started (kvm_host's bind
+            # mount on a host lever used before): stop it, so the build below makes the dir.
+            self._call(f"stop pool {name}", pool.destroy)
         if not pool.isActive():
             # Build on every start, not only on define: the directory can be gone while the
             # pool stays defined (a mount put over /var/lib/lever, #402). Building a dir pool

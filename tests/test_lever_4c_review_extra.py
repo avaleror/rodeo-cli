@@ -71,7 +71,7 @@ def test_garbled_or_unreadable_sidecar_rehashes(tmp_path, monkeypatch):
 def test_lab_stack_uses_the_cache():
     import inspect
 
-    assert "image_sha256(image)" in inspect.getsource(ls.lab_stack)
+    assert "image_sha256(base)" in inspect.getsource(ls.lab_stack)
 
 
 def test_restore_prints_one_line(tmp_path, netlv):  # noqa: F811

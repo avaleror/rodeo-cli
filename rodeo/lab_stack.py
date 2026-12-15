@@ -78,9 +78,13 @@ def _harvester_vm(node: dict, images: Path, iso: dict) -> dict:
                                    f"config ISO for {name}"))}
 
 
-def lab_stack(cfg: dict, stack_id: str, image: Path, seed: Callable[[str], Path]) -> dict:
+def lab_stack(cfg: dict, stack_id: str, image: Path | Callable[[str], Path | None],
+              seed: Callable[[str], Path | None],
+              vm_extra: Callable[[dict], dict] | None = None) -> dict:
     """The stack for *cfg*: one NAT network `lab`, one VM per inventory node.
-    *image* backs every non-Harvester root disk, *seed* gives a VM name's cloud-init seed."""
+    *image* backs every non-Harvester root disk (or gives a VM name's base image, None for
+    a blank disk), *seed* gives a VM name's cloud-init seed (None for none), *vm_extra* adds
+    stack fields to a node's VM (firmware, tpm, start, reconcile)."""
     inv = build_inventory(cfg)
     lnet = inv["libvirt_network"]
     plan = cfg.get("name", "default")
@@ -88,7 +92,8 @@ def lab_stack(cfg: dict, stack_id: str, image: Path, seed: Callable[[str], Path]
     libvirt = cfg.get("libvirt") or {}
     cache = libvirt.get("disk_cache") or "none"
     io = libvirt.get("disk_io") or ("native" if cache in ("none", "directsync") else "threads")
-    root = iso = None
+    roots: dict[Path, dict] = {}
+    iso = None
 
     net: dict = {"name": "lab", "kind": "nat", "cidr": lnet["cidr"], "domain": lnet["domain"]}
     hosts = []
@@ -118,16 +123,23 @@ def lab_stack(cfg: dict, stack_id: str, image: Path, seed: Callable[[str], Path]
             extra = _harvester_vm(node, images, iso)
             vm.update(disks=[{**size, **tune}], **extra)
         else:
-            if root is None:
-                _need(image, f"base image for {name}")
-                root = {"url": image.as_uri(), "sha256": image_sha256(image)}
+            base = image(name) if callable(image) else image
+            disk = {**size, **tune}
+            if base is not None:
+                if base not in roots:
+                    _need(base, f"base image for {name}")
+                    roots[base] = {"url": base.as_uri(), "sha256": image_sha256(base)}
+                disk = {**size, "image": roots[base], **tune}
             nic = {"name": "mgmt", "network": "lab", "mac": node["mgmt_mac"].lower()}
             if node.get("ip"):
                 nic["ip"] = node["ip"]
-            vm.update(disks=[{**size, "image": root, **tune}], nics=[nic],
-                      user_data=str(_need(seed(name), f"seed for {name}")))
+            vm.update(disks=[disk], nics=[nic])
+            if (path := seed(name)) is not None:
+                vm["user_data"] = str(_need(path, f"seed for {name}"))
             if harvester:
                 vm["start"] = False
+        if vm_extra:
+            vm.update(vm_extra(node))
         vm["description"] = f"rodeo:plan={plan}"
         vms.append(vm)
     if hosts:
@@ -137,5 +149,8 @@ def lab_stack(cfg: dict, stack_id: str, image: Path, seed: Callable[[str], Path]
         gw = lnet.get("gateway") or ipaddress.ip_network(lnet["cidr"], strict=False)[1]
         net["pxe"] = {"tftp_root": pxe["tftp_root"], "boot_file": "ipxe.efi",
                       "script_url": f"http://{gw}:{pxe['http_port']}/ipxe/boot.ipxe"}
-    return {"v": "0.4" if harvester else "0.3", "id": stack_id, "name": stack_name(plan),
+    v = "0.4" if harvester or any("start" in vm for vm in vms) else "0.3"
+    if any({"reconcile", "tpm"} & vm.keys() for vm in vms):
+        v = "0.5"
+    return {"v": v, "id": stack_id, "name": stack_name(plan),
             "owner": "rodeo", "host": socket.gethostname(), "networks": [net], "vms": vms}

@@ -335,6 +335,9 @@ def clean_cmd(
         "harvester-v*-amd64.iso", "Leap-*.qcow2", "Leap-*.qcow2.downloading",
         "SL-Micro*.iso", "SL-Micro*.raw",
         "openSUSE-Leap-Micro*.iso", "openSUSE-Leap-Micro*.raw*",
+        # lever's hash caches next to the base images it reads (lab_stack.image_sha256)
+        "rancher-vda.qcow2.sha256", "eib-vda.qcow2.sha256", "harvester-v*-amd64.iso.sha256",
+        "SL-Micro*.raw.sha256",
     ]
     for pat in patterns:
         for f in glob.glob(str(image_dir / pat)):

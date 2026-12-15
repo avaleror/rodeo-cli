@@ -103,6 +103,9 @@
   loop: "{{ vm_nodes | selectattr('flavor', 'equalto', 'mgmt') | list }}"
   loop_control:
     label: "{{ item.name }}"
+  # With provisioner: lever the disks are lever's: an overlay on the base image for mgmt,
+  # a blank volume for each site host.
+  when: not (lever_provisioned | default(false) | bool)
 
 # --- mgmt combustion seed ---
 
@@ -172,3 +175,4 @@
   loop: "{{ vm_nodes | selectattr('flavor', 'equalto', 'site') | list }}"
   loop_control:
     label: "{{ item.name }}"
+  when: not (lever_provisioned | default(false) | bool)

@@ -1104,6 +1104,14 @@ class DeployRunner:
         }
         if harvester_token:
             vars_data["harvester_token"] = harvester_token
+        if provisioner(self.cfg) == "lever":
+            # The lab network is lever's (<stack>-lab), not 'default': the bmc role checks it.
+            # Not libvirt_network_name: the vms role stops that network on lever labs.
+            from ..lab_stack import stack_name
+            from ..lever.identity import network_name
+
+            vars_data["bmc_network_name"] = network_name(
+                {"name": stack_name(self._plan_name)}, "lab")
         # Downstream cluster node flavors exist only in profiles that size them,
         # so every other profile's vars file stays byte-identical.
         for flavor in DOWNSTREAM_FLAVORS:

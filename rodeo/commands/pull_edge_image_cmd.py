@@ -47,6 +47,52 @@ def _thin_clone(base: Path, clone: Path) -> None:
     )
 
 
+def _vda_to(root: ET.Element, disk: Path) -> bool:
+    """Point the domain's vda at *disk* (a qcow2 file). True when the XML changed.
+
+    An Ansible-built edge node already reads <image_dir>/<name>-vda.qcow2. One that
+    lever built reads a volume in lever's pool, so the disk this command writes
+    would never boot without this.
+    """
+    for disk_el in root.findall("./devices/disk"):
+        tgt = disk_el.find("target")
+        if disk_el.get("device") != "disk" or tgt is None or tgt.get("dev") != "vda":
+            continue
+        src = disk_el.find("source")
+        if disk_el.get("type") == "file" and src is not None and src.get("file") == str(disk):
+            return False
+        disk_el.set("type", "file")
+        if src is not None:
+            disk_el.remove(src)
+        src = ET.Element("source", {"file": str(disk)})
+        disk_el.insert(1, src)
+        drv = disk_el.find("driver")
+        if drv is not None:
+            drv.set("type", "qcow2")
+        return True
+    return False
+
+
+def _define(root: ET.Element, uri: str) -> None:
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".xml", delete=False) as f:
+        f.write(ET.tostring(root, encoding="unicode"))
+        tmpfile = f.name
+    try:
+        subprocess.run(["virsh", "-c", uri, "define", tmpfile], check=True, capture_output=True)
+    finally:
+        os.unlink(tmpfile)
+
+
+def _use_disk(domain: str, disk: Path, uri: str) -> None:
+    """Redefine *domain* so its vda is *disk*, when it is not already."""
+    r = subprocess.run(["virsh", "-c", uri, "dumpxml", "--inactive", domain],
+                       capture_output=True, text=True, check=True)
+    root = ET.fromstring(r.stdout)
+    if _vda_to(root, disk):
+        _define(root, uri)
+        console.print(f"  [dim]{domain}: vda now {disk.name}[/dim]")
+
+
 def _redefine_with_iso(domain: str, iso_path: str, blank_disk: Path, disk_gb: int, uri: str) -> None:
     """Add ISO as CDROM (sda, boot-order-1) and ensure vda exists (boot-order-2).
 
@@ -75,6 +121,8 @@ def _redefine_with_iso(domain: str, iso_path: str, blank_disk: Path, disk_gb: in
     for disk_el in list(devices.findall("disk")):
         if disk_el.get("device") == "cdrom":
             devices.remove(disk_el)
+
+    _vda_to(root, blank_disk)
 
     # Set vda boot order to 2
     for disk_el in devices.findall("disk"):
@@ -107,7 +155,8 @@ def _redefine_with_iso(domain: str, iso_path: str, blank_disk: Path, disk_gb: in
         os.unlink(tmpfile)
 
 
-def _local_raw_or_qcow2(local_path: Path, image_dir: Path, edge_names: list[str], yes: bool) -> None:
+def _local_raw_or_qcow2(local_path: Path, image_dir: Path, edge_names: list[str], yes: bool,
+                        uri: str = "qemu:///system") -> None:
     """Thin-clone flow for a local RAW or QCOW2 image."""
     suffix = local_path.suffix.lower()
 
@@ -134,6 +183,7 @@ def _local_raw_or_qcow2(local_path: Path, image_dir: Path, edge_names: list[str]
         clone = image_dir / f"{name}-vda.qcow2"
         console.print(f"  Thin clone: {clone.name}")
         _thin_clone(base_qcow, clone)
+        _use_disk(name, clone, uri)
 
     console.print(
         f"\n[bold green]✓  Edge disks ready.[/bold green]\n"
@@ -253,7 +303,8 @@ def pull_edge_image_cmd(
         if suffix == ".iso":
             _local_iso(local_path, image_dir, edge_names, cfg, yes)
         elif suffix in (".raw", ".qcow2", ".qcow"):
-            _local_raw_or_qcow2(local_path, image_dir, edge_names, yes)
+            _local_raw_or_qcow2(local_path, image_dir, edge_names, yes,
+                                cfg.get("libvirt", {}).get("uri", "qemu:///system"))
         else:
             console.print(f"[red]✗  Unsupported format '{suffix}'. Use .raw, .qcow2, or .iso.[/red]")
             raise SystemExit(1)
@@ -351,6 +402,7 @@ def pull_edge_image_cmd(
         clone.unlink(missing_ok=True)
         console.print(f"  Thin clone: {clone.name}")
         _thin_clone(base_qcow, clone)
+        _use_disk(name, clone, cfg.get("libvirt", {}).get("uri", "qemu:///system"))
 
     console.print(
         f"\n[bold green]✓  Edge disks ready.[/bold green]\n"

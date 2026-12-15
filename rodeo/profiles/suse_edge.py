@@ -50,6 +50,35 @@ class SuseEdgeProfile(RodeoProfile):
         "edge-node":  {"memory_mib": 4096,  "vcpu": 2, "disk_gb": 20},
     }
 
+    # `provisioner: lever` off Instruqt. Ansible still builds the rancher and eib images and
+    # their seeds. lever creates the edge nodes once (blank disk, UEFI, TPM, not started):
+    # after that the student's pull-edge-image and eject-iso own them, so a re-run never
+    # puts them back.
+    lever_vms = True
+
+    def lever_stack(self, cfg: dict, stack_id: str) -> dict:
+        from pathlib import Path
+
+        from ..lab_stack import lab_stack
+
+        images = Path(cfg["storage"]["image_dir"])
+        own = {"rancher": "rancher", "eib": "eib"}
+
+        def image(vm: str) -> Path | None:
+            return images / f"{own[vm]}-vda.qcow2" if vm in own else None
+
+        def seed(vm: str) -> Path | None:
+            return images / f"{own[vm]}-cloud-init.iso" if vm in own else None
+
+        def vm_extra(node: dict) -> dict:
+            if node["flavor"] == "eib":
+                return {"firmware": "efi"}
+            if node["flavor"] == "edge-node":
+                return {"firmware": "efi", "tpm": True, "start": False, "reconcile": "create"}
+            return {}
+
+        return lab_stack(cfg, stack_id, image, seed, vm_extra)
+
     def extra_cfg(self) -> dict:
         return {
             "harvester_node_names": [],

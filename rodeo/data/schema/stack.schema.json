@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://lever.example/schema/stack/0.3",
   "title": "lever stack",
-  "description": "Desired infra for one stack on one host (docs/13). VM UUIDs derive from uuid5(LEVER_NS, '<stack id>/<vm name>') with LEVER_NS = 8263e936-68fc-48ee-b7d4-88d8bed161b7. Workshop product fields are not allowed. v 0.3 only adds optional fields (disk cache and io, vm iothread, clock and description, nat network domain and dns_hosts): a v 0.2 stack stays valid and renders as before. v 0.4 adds nic model, vm start and vm serial_log, also optional: a v 0.3 stack renders as before.",
+  "description": "Desired infra for one stack on one host (docs/13). VM UUIDs derive from uuid5(LEVER_NS, '<stack id>/<vm name>') with LEVER_NS = 8263e936-68fc-48ee-b7d4-88d8bed161b7. Workshop product fields are not allowed. v 0.3 only adds optional fields (disk cache and io, vm iothread, clock and description, nat network domain and dns_hosts): a v 0.2 stack stays valid and renders as before. v 0.4 adds nic model, vm start and vm serial_log, also optional: a v 0.3 stack renders as before. v 0.5 adds vm reconcile and vm tpm, also optional: a v 0.4 stack renders as before.",
   "type": "object",
   "required": ["v", "id", "name", "owner", "host", "networks", "vms"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
-    "v": { "enum": ["0.2", "0.3", "0.4"] },
+    "v": { "enum": ["0.2", "0.3", "0.4", "0.5"] },
     "id": { "$ref": "#/$defs/uuid", "description": "Random UUID written once and kept. No fallback to the name." },
     "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": 32 },
     "owner": { "type": "string", "minLength": 1 },
@@ -147,7 +147,9 @@
         "clock": { "enum": ["tuned", "plain"], "default": "tuned", "description": "v 0.3. tuned: rtc catchup, pit delay, no hpet. plain: utc only, as v 0.2." },
         "description": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "v 0.3. Free text for the domain's <description>. Lever never reads it back." },
         "start": { "type": "boolean", "default": true, "description": "v 0.4. false: define and update the domain, never start it and never wait for it. A running one is left running." },
-        "serial_log": { "type": "string", "pattern": "^/", "description": "v 0.4. Absolute path on the host. Rendered as a second serial device of type file (port 1), appended to." }
+        "serial_log": { "type": "string", "pattern": "^/", "description": "v 0.4. Absolute path on the host. Rendered as a second serial device of type file (port 1), appended to." },
+        "reconcile": { "enum": ["always", "create"], "default": "always", "description": "v 0.5. always: plan and apply keep the domain at the stack. create: apply creates the domain and its volumes when they are missing and destroy removes them, but apply never redefines, resizes, starts or sets autostart on one that exists; plan still reports its drift. For VMs other tools change after the deploy (boot media a student attaches, an emulated BMC)." },
+        "tpm": { "type": "boolean", "default": false, "description": "v 0.5. A TPM 2.0 (tpm-crb, swtpm emulator). The host needs swtpm." }
       }
     }
   }

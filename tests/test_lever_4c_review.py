@@ -32,7 +32,7 @@ def test_rancher_labs_flip_off_instruqt_only():
 
 # Bundled plans move to lever one by one, each after its own smoke (docs/design/lever-plan.md).
 ON_LEVER = {"rancher-lab-config", "rancher-test", "virt-workshop-2n", "virt-rodeo",
-            "harvester-2n", "harvester-lab-config", "harvester-ha-config"}
+            "harvester-2n", "harvester-lab-config", "harvester-ha-config", "virt-workshop"}
 
 
 def test_bundled_plans_use_lever_only_where_their_smoke_passed():

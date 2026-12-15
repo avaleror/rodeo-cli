@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.47.0](https://github.com/avaleror/rodeo-cli/compare/v0.46.1...v0.47.0) (2026-12-15)
+
+
+### Features
+
+* **lever:** bundled harvester-2n, test and harvester-ha plans on lever ([#414](https://github.com/avaleror/rodeo-cli/issues/414)) ([c09caf4](https://github.com/avaleror/rodeo-cli/commit/c09caf4c6a9249b1133299e726dc53a4e3ad2f9d))
+* **lever:** bundled rancher, rancher-test, virt-workshop-2n and virt-rodeo plans on lever ([#412](https://github.com/avaleror/rodeo-cli/issues/412)) ([d6ed4aa](https://github.com/avaleror/rodeo-cli/commit/d6ed4aa0a6c8b8206d3509863841a7f3250de8f0))
+* **lever:** bundled virt-workshop plan on lever ([#418](https://github.com/avaleror/rodeo-cli/issues/418)) ([0ebd58e](https://github.com/avaleror/rodeo-cli/commit/0ebd58e60f13bf943295b316315371f57ae7a11a))
+* **lever:** suse-edge and suse-telco on provisioner lever, contract v0.5 ([#411](https://github.com/avaleror/rodeo-cli/issues/411)) ([8f07980](https://github.com/avaleror/rodeo-cli/commit/8f079803ce91fadabb82a505d44bf5edee0f4cfe))
+* **lever:** the full rancher profile on provisioner lever ([#408](https://github.com/avaleror/rodeo-cli/issues/408)) ([4b1c1c0](https://github.com/avaleror/rodeo-cli/commit/4b1c1c00ef7ca9a57581bd51651ebc6b04c3195d))
+
+
+### Bug Fixes
+
+* **edge:** wait for the eib VM's SSH before populating Hauler ([#419](https://github.com/avaleror/rodeo-cli/issues/419)) ([06f6f5d](https://github.com/avaleror/rodeo-cli/commit/06f6f5de9c02a0f28420e5f918cecf9a4fb7886b))
+* **kvm_host:** storage.backend nvme on a host without AWS instance-store disks ([#415](https://github.com/avaleror/rodeo-cli/issues/415)) ([4fddb73](https://github.com/avaleror/rodeo-cli/commit/4fddb73d24a7350993c93b7bc8bbd988f42250a6))
+* **lever:** rebuild a running pool whose directory a mount hid ([#416](https://github.com/avaleror/rodeo-cli/issues/416)) ([bdc24ae](https://github.com/avaleror/rodeo-cli/commit/bdc24aea99f0b2c3e4b6f507c30d9a4ab93617d4))
+* rodeo start takes VM names, clean removes telco's leftovers ([#413](https://github.com/avaleror/rodeo-cli/issues/413)) ([36e104d](https://github.com/avaleror/rodeo-cli/commit/36e104d1d9449f6abf19b7ed91b0ca4590ea33f8))
+
 ## [0.46.1](https://github.com/avaleror/rodeo-cli/compare/v0.46.0...v0.46.1) (2026-12-14)
 
 

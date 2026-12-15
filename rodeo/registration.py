@@ -289,16 +289,23 @@ def _remove_mark(lab: Path) -> None:
             pass
 
 
+def _output(proc: subprocess.CompletedProcess) -> tuple[int, str]:
+    """stdout alone on success (callers parse it as JSON: a sudo warning on stderr must
+    not break that); stdout then stderr on failure, so the error line has the reason."""
+    if proc.returncode == 0:
+        return 0, proc.stdout
+    return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+
 def default_run(argv: list[str], stdin: str | None = None) -> tuple[int, str]:
-    """Run argv locally, with sudo when not root. Output (stdout + stderr) is returned, never logged."""
+    """Run argv locally, with sudo when not root. Output is returned (see _output), never logged."""
     if os.geteuid() != 0:
         argv = ["sudo", "-n", *argv]
     try:
-        proc = subprocess.run(argv, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              text=True, check=False)
+        proc = subprocess.run(argv, input=stdin, capture_output=True, text=True, check=False)
     except FileNotFoundError as exc:
         return 127, f"{exc.filename}: command not found"
-    return proc.returncode, proc.stdout
+    return _output(proc)
 
 
 def sudo_run(argv: list[str], stdin: str | None = None) -> tuple[int, str]:
@@ -306,8 +313,7 @@ def sudo_run(argv: list[str], stdin: str | None = None) -> tuple[int, str]:
     if os.geteuid() != 0:
         argv = ["sudo", *argv]
     try:
-        proc = subprocess.run(argv, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              text=True, check=False)
+        proc = subprocess.run(argv, input=stdin, capture_output=True, text=True, check=False)
     except FileNotFoundError as exc:
         return 127, f"{exc.filename}: command not found"
-    return proc.returncode, proc.stdout
+    return _output(proc)

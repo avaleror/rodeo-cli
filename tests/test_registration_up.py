@@ -124,3 +124,75 @@ def test_cli_deregister_failure_exits_nonzero_and_keeps_mark(tmp_path, monkeypat
     res = CliRunner().invoke(cmd.registration_cmd, ["deregister", "--dir", str(tmp_path)])
     assert res.exit_code == 1
     assert (tmp_path / reg.MARK).exists()
+
+
+def test_up_custom_profile_with_block_registers_before_install_deps(tmp_path, monkeypatch):
+    """rodeo up --profile <custom> from outside the profile: the lab is only known after step 2."""
+    import yaml
+
+    from rodeo.commands import up_cmd as up_mod
+    from rodeo.labseed import custom_profile_dir, scaffold_profile
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("rodeo.hostos.kvm_host_problem", lambda **kw: "")
+    monkeypatch.setattr(up_mod, "detect_host", lambda *a, **k: {
+        "is_root": True, "pkg_mgr": "zypper", "has_kvm": True, "nested": True,
+        "ram_total_gib": 64, "ram_avail_gib": 64, "cpus": 32,
+        "image_dir": "/var/lib/libvirt/images", "disk_free_gib": 900,
+        "core_tools": {}, "optional_tools": {}})
+    scaffold_profile("regcustom", from_base="rancher")
+    plan_path = custom_profile_dir("regcustom") / "rodeo-plan.yaml"
+    plan = yaml.safe_load(plan_path.read_text())
+    plan["registration"] = {"regcode": "LITERAL-CODE-1", "packages": ["tuned"]}
+    plan_path.write_text(yaml.safe_dump(plan))
+
+    order = []
+    monkeypatch.setattr(up_mod, "_ensure_host_ready", lambda h, y: order.append("install-deps") or True)
+    monkeypatch.setattr(up_mod, "load_config", lambda *a, **k: {})
+    monkeypatch.setattr(reg, "host_step", lambda cfg, lab, run=None: order.append("host_step") or "registered")
+    monkeypatch.setattr(reg, "extras_step", lambda cfg, run=None: order.append("extras") or True)
+    monkeypatch.setattr(up_mod, "is_root", lambda: True)
+    monkeypatch.setattr(up_mod, "_deploy", lambda lab, **k: order.append("deploy"))
+
+    res = CliRunner().invoke(up_mod.up_cmd, ["--yes", "--no-tmux", "--target", "baremetal",
+                                             "--profile", "regcustom"])
+    assert res.exit_code == 0, res.output
+    assert order == ["host_step", "install-deps", "extras", "deploy"]
+
+
+def _proc(rc, out, err, kw=None):
+    """A CompletedProcess as subprocess.run would build it for these kwargs."""
+    import subprocess
+
+    if (kw or {}).get("stderr") is subprocess.STDOUT:
+        out, err = out + err, None
+    return subprocess.CompletedProcess([], rc, out, err)
+
+
+def test_runner_keeps_stderr_out_of_parsed_status(tmp_path, monkeypatch):
+    """A sudo warning on stderr must not make a registered host look unregistered."""
+    import subprocess
+
+    status = '[{"identifier":"SLES","version":"16.0","status":"Registered"}]'
+    calls = []
+
+    def fake(argv, **kw):
+        calls.append(argv)
+        return _proc(0, status if "--status" in argv else "",
+                     "sudo: unable to resolve host kvm01: Name or service not known\n", kw)
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    for runner in (reg.default_run, reg.sudo_run):
+        calls.clear()
+        assert reg.ensure(reg.parse(_cfg()), runner, install=False) == "skipped"
+        assert not any("-r" in argv for argv in calls)  # never re-registers
+
+
+def test_runner_failure_line_comes_from_stderr(monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: _proc(
+        67, "", f"Error: Invalid registration code {SECRET}\n", kw) if "-r" in argv else _proc(0, "[]", "", kw))
+    with pytest.raises(ConfigError) as exc:
+        reg.ensure(reg.parse(_cfg()), reg.default_run)
+    assert "Invalid registration code" in str(exc.value) and SECRET not in str(exc.value)

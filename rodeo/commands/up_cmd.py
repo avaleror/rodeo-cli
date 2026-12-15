@@ -306,8 +306,11 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
     # A lab with a `registration:` block registers the host (registration.host_step)
     # before install-deps, so a BYOS SLES host has its repos when the KVM stack goes in.
     # That needs the lab's secrets, so host dependencies wait until after step 3.
-    registering = not control_plane and not cannot_host and _plan_has_registration(lab)
-    if not control_plane and not cannot_host:
+    # The lab may not exist yet: look at the plan step 2 will deploy (the profile's).
+    local_host = not control_plane and not cannot_host
+    registering = local_host and _plan_has_registration(_planned_lab(lab, profile))
+    deps_done = False
+    if local_host:
         _print_host(host)
         # 1. Host dependencies.
         if registering:
@@ -316,6 +319,7 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
         elif not _ensure_host_ready(host, assume_yes):
             raise SystemExit(1)
         else:
+            deps_done = True
             host = detect_host()  # re-read after any install
     else:
         console.print(
@@ -379,6 +383,17 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
 
     if provisioner and lab is not None:
         _save_provisioner(lab, provisioner)
+
+    if local_host:
+        # Step 2 settled the lab: its own plan decides (the guess at step 1 may be off).
+        registering = _plan_has_registration(lab)
+        if registering and deps_done:
+            console.print("[yellow]⚠  This lab registers the host (registration:), but host "
+                          "dependencies were already installed: registering now.[/yellow]")
+        elif not registering and not deps_done:
+            if not _ensure_host_ready(host, assume_yes):
+                raise SystemExit(1)
+            host = detect_host()
 
     # 3. Secrets — silent, file-based.
     _, _, created = ensure_secrets_file()
@@ -1013,6 +1028,20 @@ def _print_host(host: dict) -> None:
     t.add_row("Nested virt", "[green]on[/green]" if host["nested"] else "[yellow]off/unknown[/yellow]")
     t.add_row("Package mgr", host["pkg_mgr"])
     console.print(t)
+
+
+def _planned_lab(lab: Path | None, profile: str | None) -> Path | None:
+    """The config-dir whose plan step 2 will deploy: the lab's, else the profile's source."""
+    if lab is not None and (lab / "rodeo-plan.yaml").is_file():
+        return lab
+    if not profile:
+        return lab
+    from ..labseed import resolve_profile_source
+
+    try:
+        return resolve_profile_source(profile)
+    except FileNotFoundError:
+        return lab
 
 
 def _plan_has_registration(lab: Path | None) -> bool:

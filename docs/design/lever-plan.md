@@ -8,8 +8,8 @@ changelog of what shipped. This file says where it stands and what comes next.
 - On `main`: phase 2 (#371), phase 3 (#374), phase 4a (#375), phase 4b (#376), the network
   overlap check (#380) and the review fixes (#381). The stack schema is v0.3. v0.2 documents
   still validate and render as before.
-- In review: #379, the first profile on lever (`rancher-test`, opt-in with
-  `--provisioner lever`). It passed a full bare-metal run, a host reboot included.
+- On lever, opt-in with `--provisioner lever`: `rancher-test` (#379), the Harvester labs (#398)
+  and `rancher`. Each passed a full bare-metal run.
 - No bundled plan sets `provisioner: lever`. A default `rodeo up` never reaches lever.
 
 ## Rules that stay

@@ -22,14 +22,12 @@ from tests.test_lever_vms_payload import ROLE, runs
 REPO = Path(__file__).resolve().parent.parent
 
 
-def test_only_rancher_test_flips():
-    assert get_profile("rancher").lever_vms is False
-    assert get_profile("rancher-test").lever_vms is True
-    with pytest.raises(ConfigError):
-        _validate_provisioner({"type": "rancher", "provisioner": "lever"}, "baremetal")
-    _validate_provisioner({"type": "rancher-test", "provisioner": "lever"}, "baremetal")
-    with pytest.raises(ConfigError, match="instruqt"):
-        _validate_provisioner({"type": "rancher-test", "provisioner": "lever"}, "instruqt")
+def test_rancher_labs_flip_off_instruqt_only():
+    for name in ("rancher", "rancher-test"):
+        assert get_profile(name).lever_vms is True
+        _validate_provisioner({"type": name, "provisioner": "lever"}, "baremetal")
+        with pytest.raises(ConfigError, match="instruqt"):
+            _validate_provisioner({"type": name, "provisioner": "lever"}, "instruqt")
 
 
 def test_bundled_rancher_test_plan_stays_on_ansible():

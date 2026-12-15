@@ -102,7 +102,7 @@
     for l in /dev/disk/by-id/nvme-Amazon_EC2_NVMe_Instance_Storage_*; do
       case "$l" in *-part*) continue ;; esac
       readlink -f "$l"
-    done | grep -Ev 'p[0-9]+$' | sort -u
+    done | { grep -Ev 'p[0-9]+$' || true; } | sort -u   # no disks: empty, not rc 1
   args:
     executable: /bin/bash
   register: _aws_store

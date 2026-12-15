@@ -249,7 +249,8 @@ def test_hauler_images_and_urls(tmp_path, marker):
                  "elemental_register_rpm_url", "elemental_system_agent_rpm_url"):
         setattr(p, attr, _payload(marker))
     drain(p._populate_hauler())
-    script = cap.scripts[0].replace("HAULER=/usr/local/bin/hauler", "HAULER=hauler")
+    assert cap.scripts[0] == "true"  # the eib SSH wait goes first
+    script = cap.scripts[-1].replace("HAULER=/usr/local/bin/hauler", "HAULER=hauler")
     assert_inert(script, tmp_path, marker, _payload(marker))
 
 

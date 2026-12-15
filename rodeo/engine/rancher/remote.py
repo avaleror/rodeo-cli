@@ -59,6 +59,27 @@ class RemoteExecMixin:
             timeout=timeout, input=script,
         )
 
+    def _wait_eib_ssh(self) -> Generator[DeployEvent, None, bool]:
+        """Wait until root can log in to the eib VM. The rancher phase can finish while
+        eib is still in cloud-init, before its key is in place: then the first SSH is
+        'Permission denied (publickey)' and the Hauler step failed at once."""
+        t0 = time.monotonic()
+        while True:
+            try:
+                r = self._run(["ssh", "-i", str(self.ssh_key), *ssh_opts(), f"root@{self.eib_ip}", "true"],
+                              timeout=20)
+                if r.returncode == 0:
+                    return True
+            except Exception:
+                pass
+            elapsed = time.monotonic() - t0
+            if elapsed >= self.SSH_TIMEOUT:
+                return False
+            m, s = divmod(int(elapsed), 60)
+            yield LogLine(f"  {m:02d}:{s:02d} / {self.SSH_TIMEOUT // 60}:00 — eib SSH not ready yet...")
+            if self._sleep(self.SSH_POLL):
+                return False
+
     # ---------- HTTP helpers ----------
 
     def _ssl_ctx(self) -> ssl.SSLContext:

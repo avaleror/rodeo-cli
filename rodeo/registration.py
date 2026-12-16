@@ -158,10 +158,17 @@ def _failure(argv: list[str], rc: int, out: str, secret: str) -> ConfigError:
     return ConfigError(f"registration step failed: {_step(argv)} (exit {rc}){why}")
 
 
-def ensure(reg: Registration, run: Runner | None = None, install: bool = True) -> str:
+def ensure(
+    reg: Registration,
+    run: Runner | None = None,
+    install: bool = True,
+    on_registered: Callable[[], None] | None = None,
+) -> str:
     """Register unless already registered, add products, install extras (unless install=False).
 
     Returns "registered" or "skipped" (base registration already in place).
+    ``on_registered`` runs right after base registration succeeds, before any
+    product step, so a later failure still leaves a trace of what rodeo did.
     """
     run = run or default_run
     rc, out = run(["suseconnect", "--status"])
@@ -178,6 +185,8 @@ def ensure(reg: Registration, run: Runner | None = None, install: bool = True) -
         rc, out = run(argv, stdin=stdin)
         if rc != 0:
             raise _failure(argv, rc, out, reg.regcode)
+        if on_registered and argv[:2] == ["suseconnect", "-r"]:
+            on_registered()
     return "skipped" if already else "registered"
 
 
@@ -200,15 +209,18 @@ def host_step(cfg: dict, lab_dir: str | Path, run: Runner | None = None) -> str:
     reg = parse(cfg)
     if reg is None:
         return "absent"
-    result = ensure(reg, run, install=False)
-    if result == "registered":
-        mark = {
+
+    def mark() -> None:
+        # Written as soon as `suseconnect -r` succeeds: if a product step fails
+        # afterwards, deregister/destroy still free the SCC subscription.
+        data = {
             "server": reg.server,
             "registered_by": "rodeo",
             "registered_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
-        _write_mark(Path(lab_dir), json.dumps(mark, indent=2) + "\n")
-    return result
+        _write_mark(Path(lab_dir), json.dumps(data, indent=2) + "\n")
+
+    return ensure(reg, run, install=False, on_registered=mark)
 
 
 def extras_step(cfg: dict, run: Runner | None = None) -> bool:

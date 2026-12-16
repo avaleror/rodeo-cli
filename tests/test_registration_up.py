@@ -54,6 +54,20 @@ def test_failure_names_the_reason_without_the_regcode(tmp_path):
     assert not (tmp_path / reg.MARK).exists()
 
 
+def test_failed_product_step_still_leaves_the_mark(tmp_path):
+    products = ["sle-module-basesystem/16.0/x86_64"]
+    run = FakeRun(fail={"suseconnect -p": "Error: no such product"})
+    with pytest.raises(ConfigError, match="suseconnect -p"):
+        reg.host_step(_cfg(products=products), tmp_path, run)
+    assert (tmp_path / reg.MARK).exists()
+    assert SECRET not in (tmp_path / reg.MARK).read_text()
+
+    run = FakeRun()
+    assert reg.deregister_step(tmp_path, run) is True
+    assert run.calls == [(["suseconnect", "-d"], None)]
+    assert not (tmp_path / reg.MARK).exists()
+
+
 def test_failed_extras_raise_with_reason():
     run = FakeRun(fail={"zypper -n": "No provider of 'nope' found."})
     with pytest.raises(ConfigError, match="No provider"):

@@ -209,6 +209,12 @@ def _provider_cfg(cfg: dict[str, Any]) -> dict[str, Any]:
     out["type"] = str(out.get("type") or default_type).strip().lower()
     # Only the fleet inventory loader may lift the dead-man switch.
     out.pop(deadman.ALLOW_OFF_KEY, None)
+    # The provider learns only that the plan registers its host (BYOS image, #417).
+    from ..registration import PROVIDER_FLAG
+
+    out.pop(PROVIDER_FLAG, None)
+    if cfg.get("registration") is not None:
+        out[PROVIDER_FLAG] = True
     return out
 
 

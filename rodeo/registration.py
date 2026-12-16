@@ -271,6 +271,32 @@ def deregister_step(lab_dir: str | Path, run: Runner | None = None, force: bool 
     return True
 
 
+# Set in a cloud lab's provider config when the plan has a `registration:` block
+# (see remote_up._provider_cfg). The provider only sees this flag, never the block:
+# it picks a BYOS image and skips the PAYG repo wait; release deregisters first.
+PROVIDER_FLAG = "_registration"
+
+
+def remote_deregister(hosts: list, ssh_run: Callable[[object, list[str]], int]) -> list[str]:
+    """Run `rodeo registration deregister` on each host before it is terminated.
+
+    Best effort: a non-zero exit or an exception becomes a warning naming the
+    host, and the next host is still tried. Never raises.
+    """
+    warnings: list[str] = []
+    for host in hosts:
+        name = getattr(host, "id", None) or str(host)
+        try:
+            rc = ssh_run(host, ["sudo", "rodeo", "registration", "deregister"])
+        except Exception as exc:  # noqa: BLE001 - best effort, the host is going away anyway
+            warnings.append(f"{name}: could not deregister ({type(exc).__name__}: {exc})")
+            continue
+        if rc != 0:
+            warnings.append(f"{name}: `rodeo registration deregister` exited {rc}; "
+                            "check the subscription in SCC")
+    return warnings
+
+
 def status_rows(status_json: str) -> list[tuple[str, str, str]]:
     """(product, version, status) rows from `suseconnect --status`."""
     try:

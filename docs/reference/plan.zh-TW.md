@@ -464,6 +464,21 @@ rodeo registration deregister --force  # 即使不是 rodeo 註冊的也取消�
 
 非 root 執行時兩者都會使用 sudo。
 
+在雲端目標上，此區塊也會改變映像檔與銷毀步驟：
+
+- **AWS**：有 `registration:` 時，rodeo 會選用最新的 SLES 16 BYOS AMI
+  （`suse-sles-16-0-byos-v????????-hvm-ssd-x86_64*`，擁有者 `679593333241`）而非 PAYG，
+  避免重複支付 SLES 費用。每個帳號需在 AWS Marketplace 訂閱一次 SLES 16 BYOS。
+  若設定了 `provider.ami`、`provider.ami_name_filter` 或 `provider.ami_owners`，仍以其為準。
+  沒有此區塊時預設維持 PAYG。
+- **GCP**：rodeo 不會猜測 BYOS 映像檔。有 `registration:` 時，請將 `provider.image_family`
+  （若不是 `suse-cloud`，也設定 `provider.image_project`）或 `provider.image` 設為 SLES BYOS
+  映像檔；否則 `rodeo up` 會在建立任何資源前停止。
+- 在 BYOS 主機上，筆電不會等待映像檔的套件庫：在 `rodeo up` 註冊主機之前並沒有套件庫。
+- `rodeo destroy --cloud` 會先透過 SSH 在主機上執行 `rodeo registration deregister`
+  釋放訂閱，再終止主機。這是盡力而為：無法連線的主機仍會被終止，並顯示指名該主機的警告。
+  看到警告時，請到 SCC（或你的 RMT/SMLM 伺服器）檢查該系統。沒有此區塊時，destroy 從不連線到主機。
+
 ### `player`
 
 選用。給自備章節（`story/`）的 lab 用的 [lab player](../player.md)：部署成功後，不論是哪一種

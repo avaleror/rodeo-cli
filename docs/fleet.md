@@ -650,17 +650,24 @@ console.
 `rodeo cloud ls` on AWS shows the on-demand price per hour (`$/h`) of each
 deployment's running instances and what they have cost so far. Prices come from the
 AWS Pricing API (SUSE licence included) and are cached for a week in
-`~/.rodeo/cache/aws-prices.json`. It is an estimate of compute only: EBS volumes, data
-transfer and capacity reservations are not included. Without the `pricing:GetProducts`
-permission, or for a price it cannot find, the cell shows `-`. `--no-cost` skips it.
-GCP rows show `-` for now.
+`~/.rodeo/cache/aws-prices.json`. The estimate covers compute, the size of each
+host's EBS volumes (read with `ec2:DescribeVolumes`, counted until the host is
+terminated, so a stopped host still shows its disks) and $0.005 per hour for each public
+IPv4. Data transfer, snapshots, gp3 IOPS or throughput above the free baseline and
+capacity reservations are not included. Instance-store NVMe is part of the instance
+price. Without the `pricing:GetProducts` or `ec2:DescribeVolumes` permission, or for a
+price it cannot find, the cell shows `-`. `--no-cost` skips it. GCP rows show `-` for
+now.
 
 `rodeo cloud cost --mine [--since 30d] [--by lab|event|kind|deployment] [--csv]` adds up
 what this laptop's AWS labs cost, from the local ledger (`~/.rodeo/ledger.jsonl`) and the
 cached prices. Each instance counts from launch to its terminate record, or to `expires_at`
 when the dead-man switch ended it, or to now. It shows instances, hours and USD per group
-and a total. It is an on-demand compute estimate; an instance without a price shows `-`
-and is counted in a "no price" note, never guessed.
+and a total, split into compute, EBS and IPv4 (the CSV adds `compute_usd`, `ebs_usd` and
+`ipv4_usd` after `usd`). Each launch records its volume sizes and whether it has a public
+IPv4. Launches recorded before that carry no disk data: their EBS is left out and a note
+counts them. An instance without a price shows `-` and is counted in a "no price" note,
+never guessed.
 
 The tags above are also cost allocation tags. `rodeo-workshop` splits the bill per
 workshop, `rodeo-owner` per person, and `ManagedBy` sums everything rodeo runs.

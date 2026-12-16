@@ -169,6 +169,11 @@ def _merge_regions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(out.values(), key=lambda r: (r["workshop"], r["deployment"]))
 
 
+_COST_NOTE = ("Cost is an on-demand estimate: compute (SUSE licence included), EBS volume size "
+              "and public IPv4. Data transfer, snapshots, extra gp3 IOPS or throughput and "
+              "capacity reservations are not included.")
+
+
 @click.group("cloud")
 def cloud_cmd() -> None:
     """Your rodeo deployments on a shared cloud account (AWS or GCP)."""
@@ -234,9 +239,7 @@ def cloud_ls(mine: bool, region: str | None, config_dir: str | None, no_cost: bo
         )
     console.print(table)
     if show_cost and provider == "aws":
-        console.print("[dim]Cost is an on-demand compute estimate, SUSE licence included, "
-                      "SUSE Linux charged for every started hour. "
-                      "EBS volumes, data transfer and capacity reservations are not included.[/dim]")
+        console.print(f"[dim]{_COST_NOTE} SUSE Linux is charged for every started hour.[/dim]")
 
 
 @cloud_cmd.command("cost")
@@ -248,7 +251,7 @@ def cloud_ls(mine: bool, region: str | None, config_dir: str | None, no_cost: bo
               default="lab", show_default=True, help="Group by.")
 @click.option("--csv", "as_csv", is_flag=True, help="Print CSV instead of a table.")
 def cloud_cost(mine: bool, since: str, by: str, as_csv: bool) -> None:
-    """Estimated compute cost of this laptop's AWS labs, from the local ledger."""
+    """Estimated cost of this laptop's AWS labs (compute, EBS, public IPv4), from the local ledger."""
     from datetime import timedelta
 
     from .. import ledger
@@ -264,9 +267,12 @@ def cloud_cost(mine: bool, since: str, by: str, as_csv: bool) -> None:
     key = {"lab": lambda u: u.get("workshop") or "-", "event": lambda u: u.get("event_name") or "-",
            "kind": lambda u: u.get("kind") or "-", "deployment": lambda u: u.get("deployment") or "-"}[by]
     hourly = functools.cache(lambda *a: pricing.aws_hourly(*a))
+    ebs = functools.cache(lambda *a: pricing.aws_ebs_hourly(*a))
     groups: dict[str, dict[str, Any]] = {}
+    no_disks = 0
     for u in rows:
-        g = groups.setdefault(key(u), {"n": 0, "hours": 0.0, "usd": None, "unpriced": 0})
+        g = groups.setdefault(key(u), {"n": 0, "hours": 0.0, "usd": None, "unpriced": 0,
+                                       "ebs": 0.0, "ipv4": 0.0})
         g["n"] += 1
         g["hours"] += u["hours"]
         price = hourly(u.get("region"), u.get("type"), u.get("platform"))
@@ -274,30 +280,50 @@ def cloud_cost(mine: bool, since: str, by: str, as_csv: bool) -> None:
             g["unpriced"] += 1
         else:
             g["usd"] = (g["usd"] or 0.0) + price * u["billed_hours"]
-    total_usd = sum(g["usd"] or 0.0 for g in groups.values())
+        # Disks and the address bill per second for the time the host existed (#423).
+        disks = pricing.extras_hourly(u.get("volumes"), False, u.get("region") or "", ebs)
+        if disks is None:
+            no_disks += 1
+        else:
+            g["ebs"] += disks * u["hours"]
+        if u.get("public_ipv4"):
+            g["ipv4"] += pricing.PUBLIC_IPV4_HOURLY * u["hours"]
     unpriced = sum(g["unpriced"] for g in groups.values())
-    cells = [(name, str(g["n"]), f"{g['hours']:.1f}", "-" if g["usd"] is None else f"{g['usd']:.2f}")
+
+    def total(g: dict[str, Any]) -> float | None:
+        return None if g["usd"] is None else g["usd"] + g["ebs"] + g["ipv4"]
+
+    def money(v: float | None) -> str:
+        return "-" if v is None else f"{v:.2f}"
+
+    cells = [(name, str(g["n"]), f"{g['hours']:.1f}", money(total(g)), money(g["usd"]),
+              money(g["ebs"]), money(g["ipv4"]))
              for name, g in sorted(groups.items())]
-    total = ("total", str(len(rows)), f"{sum(g['hours'] for g in groups.values()):.1f}",
-             f"{total_usd:.2f}")
+    sums = {k: sum(g[k] for g in groups.values()) for k in ("ebs", "ipv4")}
+    compute = sum(g["usd"] or 0.0 for g in groups.values())
+    last = ("total", str(len(rows)), f"{sum(g['hours'] for g in groups.values()):.1f}",
+            money(compute + sums["ebs"] + sums["ipv4"]), money(compute), money(sums["ebs"]),
+            money(sums["ipv4"]))
     if as_csv:
         import csv
         import sys
         w = csv.writer(sys.stdout, lineterminator="\n")
-        w.writerow([by, "instances", "hours", "usd"])
-        w.writerows([*cells, total])
+        w.writerow([by, "instances", "hours", "usd", "compute_usd", "ebs_usd", "ipv4_usd"])
+        w.writerows([*cells, last])
         return
     table = Table(title=f"rodeo cost by {by}, last {days} days")
-    for col in (by, "instances", "hours", "USD"):
+    for col in (by, "instances", "hours", "USD", "compute", "EBS", "IPv4"):
         table.add_column(col, overflow="fold")
     for c in cells:
         table.add_row(*c)
-    table.add_row(*total)
+    table.add_row(*last)
     console.print(table)
     if unpriced:
         console.print(f"{unpriced} instance(s) have no price (no price, shown as -, not counted).")
-    console.print("[dim]Cost is an on-demand compute estimate, SUSE licence included. "
-                  "EBS volumes, data transfer and capacity reservations are not included.[/dim]")
+    if no_disks:
+        console.print(f"{no_disks} instance(s) have no disk size or no disk price in the ledger "
+                      "(launched before rodeo recorded it): their EBS is not counted.")
+    console.print(f"[dim]{_COST_NOTE}[/dim]")
     console.print("[dim]SUSE Linux instances are charged for every started hour; hours shows the time they ran.[/dim]")
 
 

@@ -440,21 +440,33 @@ class AwsHostProvider:
                 self._cw_by_region[region] = boto3.client("cloudwatch", region_name=region)
             return self._cw_by_region[region]
 
+    def _ami_facts(self, config: dict[str, Any], region: str, ami: str) -> dict[str, Any]:
+        """{"platform", "root"} of an AMI, asked once per region+AMI. A failed lookup
+        gives "" and None: the ledger records what it has."""
+        memo = self.__dict__.setdefault("_ami_facts_memo", {})
+        key = (region, ami)
+        if key not in memo:
+            facts: dict[str, Any] = {"platform": "", "root": None}
+            try:
+                facts["platform"] = self.image_platform(config, ami)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                facts["root"] = self.image_root_volume(config, ami)
+            except Exception:  # noqa: BLE001
+                pass
+            memo[key] = facts
+        return memo[key]
+
     def _ledger(self, event: str, region: str, inst: dict[str, Any], tags: dict[str, str],
-                itype: str = "", ami: str = "", config: dict[str, Any] | None = None) -> None:
+                itype: str = "", ami: str = "", config: dict[str, Any] | None = None,
+                extra: dict[str, Any] | None = None) -> None:
         """Append one line to the local cost ledger; never raises. RunInstances does not
         answer PlatformDetails, so a launch row takes it from its AMI (once per region+AMI)."""
         try:
             platform = str(inst.get("PlatformDetails") or "")
             if not platform and ami and config is not None:
-                memo = self.__dict__.setdefault("_ami_platforms", {})
-                key = (region, ami)
-                if key not in memo:
-                    try:
-                        memo[key] = self.image_platform(config, ami)
-                    except Exception:  # noqa: BLE001 - a failed lookup records ""
-                        memo[key] = ""
-                platform = memo[key]
+                platform = self._ami_facts(config, region, ami)["platform"]
             ledger.record({
                 "event": event, "provider": "aws", "region": region,
                 "instance": str(inst["InstanceId"]),
@@ -465,6 +477,7 @@ class AwsHostProvider:
                 "kind": tags.get("rodeo-kind", ""), "event_name": tags.get("rodeo-event", ""),
                 "cost_center": tags.get("rodeo-cost-center", ""),
                 "expires_at": tags.get(deadman.TAG_EXPIRES_AT, ""),
+                **(extra or {}),
             })
         except Exception:  # noqa: BLE001 - the ledger never fails a deploy or a destroy
             pass
@@ -472,8 +485,18 @@ class AwsHostProvider:
     def _ledger_launch(self, config: dict[str, Any], inst: dict[str, Any],
                        run_kwargs: dict[str, Any]) -> None:
         tags = {t["Key"]: t["Value"] for t in run_kwargs["TagSpecifications"][0]["Tags"]}
-        self._ledger("launch", str(config["region"]), inst, tags, str(run_kwargs["InstanceType"]),
-                     ami=str(run_kwargs.get("ImageId") or ""), config=config)
+        region, ami = str(config["region"]), str(run_kwargs.get("ImageId") or "")
+        # What the disks and the address cost (#423): the size rodeo asked for, else the AMI's root.
+        volumes: list[dict[str, Any]] | None = [
+            {"type": str(b["Ebs"].get("VolumeType") or "gp2"), "gib": int(b["Ebs"]["VolumeSize"])}
+            for b in run_kwargs.get("BlockDeviceMappings") or [] if (b.get("Ebs") or {}).get("VolumeSize")]
+        if not volumes:
+            root = self._ami_facts(config, region, ami)["root"] if ami else None
+            volumes = [root] if root else None
+        nics = run_kwargs.get("NetworkInterfaces") or [{}]
+        extra = {"volumes": volumes, "public_ipv4": bool(nics[0].get("AssociatePublicIpAddress"))}
+        self._ledger("launch", region, inst, tags, str(run_kwargs["InstanceType"]),
+                     ami=ami, config=config, extra=extra)
 
     def _ledger_terminate(self, config: dict[str, Any], insts: list[dict[str, Any]]) -> None:
         for inst in insts:
@@ -2579,13 +2602,36 @@ class AwsHostProvider:
                 "platform": str(inst.get("PlatformDetails") or ""),
                 "state": row["states"][-1],
                 "launched": launched,
+                "public_ipv4": bool(inst.get("PublicIpAddress")),
+                "volume_ids": [str(b["Ebs"]["VolumeId"]) for b in inst.get("BlockDeviceMappings") or []
+                               if (b.get("Ebs") or {}).get("VolumeId")],
             })
             if launched and (not row["launched"] or launched < row["launched"]):
                 row["launched"] = launched
             expires = tags.get(deadman.TAG_EXPIRES_AT, "")
             if expires and (not row["expires"] or expires > row["expires"]):
                 row["expires"] = expires
+        sizes = self._volume_sizes(ec2, [v for g in groups.values() for m in g["machines"]
+                                         for v in m["volume_ids"]])
+        for g in groups.values():
+            for m in g["machines"]:
+                ids = m.pop("volume_ids")
+                m["volumes"] = ([sizes[v] for v in ids]
+                                if sizes is not None and all(v in sizes for v in ids) else None)
         return sorted(groups.values(), key=lambda r: (r["workshop"], r["deployment"]))
+
+    @staticmethod
+    def _volume_sizes(ec2: Any, ids: list[str]) -> dict[str, dict[str, Any]] | None:
+        """{volume id: {"type", "gib"}} for the cost estimate (#423); None if unreadable."""
+        out: dict[str, dict[str, Any]] = {}
+        try:
+            for i in range(0, len(ids), 200):
+                for v in ec2.describe_volumes(VolumeIds=ids[i:i + 200]).get("Volumes") or []:
+                    out[str(v["VolumeId"])] = {"type": str(v.get("VolumeType") or ""),
+                                               "gib": int(v.get("Size") or 0)}
+        except Exception:  # noqa: BLE001 - no permission or a volume just went: no estimate
+            return None
+        return out
 
     def deployment_owners(self, config: dict[str, Any], deployment: str) -> set[str]:
         """Owner tags on anything of ``deployment`` in ``config['region']``
@@ -2962,6 +3008,16 @@ class AwsHostProvider:
         return [DeprovisionResult(id="vpc", ok=True, provider_id=vpc, detail=detail)]
 
     # ------------------------------------------------------------------ capacity reservations
+    def image_root_volume(self, config: dict[str, Any], ami: str) -> dict[str, Any] | None:
+        """{"type", "gib"} of the root EBS volume ``ami`` launches with, or None."""
+        images = self._client(config).describe_images(ImageIds=[ami]).get("Images") or []
+        img = images[0] if images else {}
+        for bdm in img.get("BlockDeviceMappings") or []:
+            ebs = bdm.get("Ebs") or {}
+            if bdm.get("DeviceName") == img.get("RootDeviceName") and ebs.get("VolumeSize"):
+                return {"type": str(ebs.get("VolumeType") or "gp2"), "gib": int(ebs["VolumeSize"])}
+        return None
+
     def image_platform(self, config: dict[str, Any], ami: str) -> str:
         """The billing platform of ``ami`` (``SUSE Linux`` for the SLES PAYG
         default). A reservation only takes instances of its own platform."""

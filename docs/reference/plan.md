@@ -496,6 +496,12 @@ On a cloud target the block also changes the image and the destroy step:
   creates anything.
 - The laptop does not wait for the image's repositories on a BYOS host: there are none
   until `rodeo up` registers it.
+- Not yet verified live: rodeo is installed on the host before the host's own
+  `rodeo up` registers it, and the installer adds `python3`, `python3-pip` and `git`
+  with zypper. On a BYOS image without repositories that step fails if any of them is
+  missing, and the deploy stops before registration. Running the BYOS path on AWS is a
+  release gate (see [Releasing](../releasing.md)); until it passes, pin a PAYG image
+  with `provider.ami_name_filter` if a cloud deploy must not fail.
 - `rodeo destroy --cloud` first runs `rodeo registration deregister` on the host over
   SSH, so the subscription is freed, then terminates it. This is best effort: a host
   that cannot be reached is still terminated, with a warning naming it. Check the

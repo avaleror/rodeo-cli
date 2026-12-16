@@ -333,3 +333,17 @@ def test_up_says_reboot_when_only_products_on_transactional_host(tmp_path, monke
     monkeypatch.setattr(reg, "transactional", lambda: True)
     up_mod._register_host(tmp_path, {}, True)
     assert sum("reboot" in ln for ln in lines) == 1
+
+
+def test_tools_found_in_sbin_without_it_on_path(monkeypatch):
+    """A non-root user's PATH on SLES lacks /usr/sbin; rodeo must still see the tools."""
+    import os as _os
+
+    class St:
+        f_flag = _os.ST_RDONLY
+
+    monkeypatch.setattr(reg.shutil, "which", lambda name: None)
+    monkeypatch.setattr(reg.os, "statvfs", lambda path: St())
+    monkeypatch.setattr(reg.os, "access",
+                        lambda path, mode: path == "/usr/sbin/transactional-update")
+    assert reg.transactional() is True

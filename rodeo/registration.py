@@ -117,9 +117,22 @@ _TU = ["transactional-update", "--non-interactive"]
 _TUC = [*_TU, "--continue"]
 
 
+def _sbin_which(name: str) -> str | None:
+    """shutil.which, plus /usr/sbin and /sbin: a non-root user's PATH on SLES has
+    neither, and rodeo decides before it switches to root (16 Dec, Pi 5)."""
+    found = shutil.which(name)
+    if found:
+        return found
+    for d in ("/usr/sbin", "/sbin"):
+        path = os.path.join(d, name)
+        if os.access(path, os.X_OK):
+            return path
+    return None
+
+
 def transactional() -> bool:
     """True on a transactional (immutable) host: transactional-update and a read-only /."""
-    if shutil.which("transactional-update") is None:
+    if _sbin_which("transactional-update") is None:
         return False
     try:
         return bool(os.statvfs("/").f_flag & os.ST_RDONLY)
@@ -303,7 +316,7 @@ def deregister_step(lab_dir: str | Path, run: Runner | None = None, force: bool 
     if read_mark(lab) is None and not force:
         return False
     run = run or default_run
-    cloud_guest = shutil.which("registercloudguest") is not None
+    cloud_guest = _sbin_which("registercloudguest") is not None
     for argv in deregister_commands(cloud_guest, transactional()):
         try:
             rc, out = run(argv, stdin=None)

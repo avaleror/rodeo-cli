@@ -455,9 +455,9 @@ registration:
 - 步驟失敗時，`rodeo up` 會停止並顯示該步驟及 `suseconnect` 或 `zypper` 輸出的最後一行，例如 regcode 錯誤或連不到伺服器。
 - 在 transactional（不可變）主機上，例如 SLES 16 immutable、SL Micro 或 Leap Micro
   （已安裝 `transactional-update` 且 `/` 為唯讀），`suseconnect -r` 會拒絕註冊。rodeo 改用
-  `transactional-update register`（regcode 同樣經由 stdin，相同的 `--url` 與 `-e`，再對每個產品使用 `-p`），
-  並以 `transactional-update pkg install` 安裝 `patterns` 與 `packages`。註冊不需要重新開機，
-  但新套件會放進新的快照：`rodeo up` 會提示這點，重新開機後才會生效。rodeo 不會替你重新開機。
+  `transactional-update register`（regcode 同樣經由 stdin，相同的 `--url` 與 `-e`，再對每個產品使用 `--continue register -p`），
+  並以 `transactional-update --continue pkg install` 安裝 `patterns` 與 `packages`。基本註冊不需要重新開機，
+  但產品與套件會放進同一個新快照（`--continue` 讓每一步都接續在該快照上）：`rodeo up` 會提示這點，重新開機後才會生效。rodeo 不會替你重新開機。
 
 在主機上的 lab 目錄中：
 

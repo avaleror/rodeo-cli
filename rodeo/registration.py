@@ -112,6 +112,9 @@ def parse(cfg: dict) -> Registration | None:
 
 
 _TU = ["transactional-update", "--non-interactive"]
+# Every call after the base registration continues the pending snapshot, so
+# products and extras all survive the one reboot (without it only the last does).
+_TUC = [*_TU, "--continue"]
 
 
 def transactional() -> bool:
@@ -134,7 +137,8 @@ def register_commands(reg: Registration, transactional: bool = False,
     if reg.email:
         argv += ["-e", reg.email]
     cmds: list[tuple[list[str], str | None]] = [(argv, reg.regcode + "\n")]
-    cmds += [([*tool, "-p", p], None) for p in reg.products]
+    ptool = [*_TUC, "register"] if transactional else tool
+    cmds += [([*ptool, "-p", p], None) for p in reg.products]
     return cmds
 
 
@@ -143,7 +147,7 @@ def install_command(reg: Registration, transactional: bool = False) -> list[str]
     if not items:
         return None
     if transactional:  # lands in a new snapshot: active after a reboot
-        return [*_TU, "pkg", "install", *items]
+        return [*_TUC, "pkg", "install", *items]
     return ["zypper", "-n", "--gpg-auto-import-keys", "install", *items]
 
 
@@ -170,7 +174,7 @@ def deregister_commands(cloud_guest: bool = False, transactional: bool = False) 
 def _step(argv: list[str]) -> str:
     """A step name for error text; never includes stdin, so never the regcode."""
     if argv[0] == "transactional-update":
-        return " ".join(argv[:5])
+        return " ".join(argv[:6] if "--continue" in argv else argv[:5])
     return " ".join(argv[:2]) if argv[0] == "suseconnect" else " ".join(argv[:4])
 
 

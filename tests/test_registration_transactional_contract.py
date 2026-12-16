@@ -10,6 +10,9 @@ CFG = {"registration": {
     "packages": ["tree"],
 }}
 TU = ["transactional-update", "--non-interactive"]
+# Every call after the base registration chains onto the pending snapshot, so
+# products and extras all survive the one reboot.
+TUC = TU + ["--continue"]
 
 
 class Rec:
@@ -47,7 +50,7 @@ def test_transactional_register_and_products(monkeypatch, tmp_path):
     run = Rec()
     assert reg.host_step(CFG, tmp_path, run) == "registered"
     assert (TU + ["register", "-r", "-"], "ABC-123\n") in run.calls
-    assert (TU + ["register", "-p", "sle-module-x/16.1/aarch64"], None) in run.calls
+    assert (TUC + ["register", "-p", "sle-module-x/16.1/aarch64"], None) in run.calls
     assert not any(a[0] == "suseconnect" and a[1] != "--status" for a, _ in run.calls)
     _no_regcode_in_argv(run.calls)
     assert reg.read_mark(tmp_path) is not None
@@ -64,7 +67,7 @@ def test_transactional_extras_use_pkg_install(monkeypatch):
     monkeypatch.setattr(reg, "transactional", lambda: True)
     run = Rec()
     assert reg.extras_step(CFG, run) is True
-    assert run.calls == [(TU + ["pkg", "install", "pattern:sap_server", "tree"], None)]
+    assert run.calls == [(TUC + ["pkg", "install", "pattern:sap_server", "tree"], None)]
 
 
 def test_non_transactional_unchanged(monkeypatch, tmp_path):

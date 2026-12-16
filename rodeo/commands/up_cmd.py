@@ -1077,11 +1077,13 @@ def _register_host(lab: Path, host: dict, assume_yes: bool) -> None:
         raise SystemExit(1)
 
     try:
-        if registration.extras_step(cfg, registration.sudo_run):
+        extras = registration.extras_step(cfg, registration.sudo_run)
+        if extras:
             console.print("[green]✓[/green]  Installed the registration block's patterns and packages.")
-            if registration.transactional():
-                console.print("[yellow]⚠  Transactional host: the new packages are in a new "
-                              "snapshot and active after a reboot.[/yellow]")
+        block = registration.parse(cfg)
+        if (extras or (block is not None and block.products)) and registration.transactional():
+            console.print("[yellow]⚠  Transactional host: the new products and packages are in a "
+                          "new snapshot and active after a reboot.[/yellow]")
     except ValueError as exc:
         console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)

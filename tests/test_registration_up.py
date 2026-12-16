@@ -306,3 +306,30 @@ def test_up_says_reboot_after_extras_on_transactional_host(tmp_path, monkeypatch
     monkeypatch.setattr(reg, "transactional", lambda: False)
     up_mod._register_host(tmp_path, {}, True)
     assert not any("reboot" in ln for ln in lines)
+
+
+def test_transactional_products_and_extras_chain_with_continue(tmp_path, monkeypatch):
+    monkeypatch.setattr(reg, "transactional", lambda: True)
+    run = FakeRun()
+    cfg = _cfg(products=["sle-module-x/16.1/aarch64"], packages=["tree"])
+    reg.host_step(cfg, tmp_path, run)
+    reg.extras_step(cfg, run)
+    tu = [argv for argv, _ in run.calls if argv[0] == "transactional-update"]
+    assert tu[0][:4] == TU + ["register", "-r"]
+    assert tu[1] == TU + ["--continue", "register", "-p", "sle-module-x/16.1/aarch64"]
+    assert tu[2] == TU + ["--continue", "pkg", "install", "tree"]
+
+
+def test_up_says_reboot_when_only_products_on_transactional_host(tmp_path, monkeypatch):
+    from rodeo.commands import up_cmd as up_mod
+
+    monkeypatch.setattr(up_mod, "load_config",
+                        lambda *a, **k: _cfg(products=["sle-module-x/16.1/aarch64"]))
+    monkeypatch.setattr(up_mod, "_ensure_host_ready", lambda h, y: True)
+    monkeypatch.setattr(reg, "host_step", lambda cfg, lab, run=None: "skipped")
+    monkeypatch.setattr(reg, "extras_step", lambda cfg, run=None: False)
+    lines = []
+    monkeypatch.setattr(up_mod.console, "print", lambda *a, **k: lines.append(" ".join(map(str, a))))
+    monkeypatch.setattr(reg, "transactional", lambda: True)
+    up_mod._register_host(tmp_path, {}, True)
+    assert sum("reboot" in ln for ln in lines) == 1

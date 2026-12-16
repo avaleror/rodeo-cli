@@ -475,9 +475,10 @@ registration:
 - On a transactional (immutable) host, such as SLES 16 immutable, SL Micro or Leap
   Micro (`transactional-update` installed and `/` read-only), `suseconnect -r` refuses to
   register. rodeo uses `transactional-update register` there instead (same regcode on
-  stdin, same `--url` and `-e`, then `-p` for each product) and installs `patterns` and
-  `packages` with `transactional-update pkg install`. Registration needs no reboot, but
-  the new packages land in a new snapshot: `rodeo up` says so and they are active after
+  stdin, same `--url` and `-e`, then `--continue register -p` for each product) and installs
+  `patterns` and `packages` with `transactional-update --continue pkg install`. Base
+  registration needs no reboot, but products and packages land in one new snapshot
+  (`--continue` chains each step onto it): `rodeo up` says so and they are active after
   you reboot the host. rodeo does not reboot it for you.
 
 On the host, from the lab directory:

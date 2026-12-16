@@ -146,10 +146,45 @@ def ensure_secrets_file(path: Path | None = None, force: bool = False) -> tuple[
         if password and token:
             _ensure_gitea_admin_password(path)
             return password, token, False
+        have = _read_secrets(path)
+        if isinstance(have, dict) and have:
+            # A partial file (e.g. the subset `rodeo up --target aws` ships to the
+            # host): keep every value, only add the standard keys it lacks.
+            password, token = _complete_secrets_file(path, have)
+            return password, token, False
     password = random_password()
     token = gen_token()
     write_secrets_file(path, password, token)
     return password, token, True
+
+
+_SHARED_PASSWORD_KEYS = (
+    "harvester_os_password", "harvester_admin_password",
+    "rancher_admin_password", "rancher_vm_password",
+)
+
+
+def _complete_secrets_file(path: Path, have: dict) -> tuple[str, str]:
+    """Append the missing standard keys to an existing secrets file; return (password, token).
+
+    Missing password keys reuse a shared password already in the file, so one
+    password still covers the lab.
+    """
+    def value(key: str) -> str:
+        v = have.get(key)
+        return "" if v is None else str(v)
+
+    password = next((value(k) for k in _SHARED_PASSWORD_KEYS if value(k)), "") or random_password()
+    for key in _SHARED_PASSWORD_KEYS:
+        if not value(key):
+            append_secret(path, key, password)
+    token = value("harvester_token")
+    if not token:
+        token = gen_token()
+        append_secret(path, "harvester_token", token)
+    _ensure_gitea_admin_password(path)
+    path.chmod(stat.S_IRUSR | stat.S_IWUSR)  # 0600
+    return password, token
 
 
 def _ensure_gitea_admin_password(path: Path) -> None:

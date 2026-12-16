@@ -15,6 +15,11 @@ type: suse-telco
 
 deployment_target: baremetal
 
+# lever defines this lab's network, disks and VMs; Ansible still prepares the host and
+# builds the images. For deployment_target: instruqt set provisioner: ansible (lever is
+# refused there), or to go back to the previous path on any target.
+provisioner: lever
+
 # What the lab is built from. Same Telco Cloud 3.7 pins and charts either way.
 #   product     SUSE Linux Micro 6.2 + Rancher Prime. Stage the SL Micro image
 #               on the KVM host first (SUSE download page, needs a login).

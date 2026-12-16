@@ -20,6 +20,11 @@ type: suse-edge
 
 deployment_target: baremetal   # baremetal | instruqt
 
+# lever defines this lab's network, disks and VMs; Ansible still prepares the host and
+# builds the images. For deployment_target: instruqt set provisioner: ansible (lever is
+# refused there), or to go back to the previous path on any target.
+provisioner: lever
+
 network:
   mode: nat
   rancher_ip: "192.168.122.9"

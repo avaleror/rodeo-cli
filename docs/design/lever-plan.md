@@ -12,8 +12,9 @@ changelog of what shipped. This file says where it stands and what comes next.
   `rancher`, `suse-edge` and `suse-telco`. Each passed a full bare-metal run.
 - The bundled plans of `rancher` (`rancher-lab-config`), `rancher-test`, `virt-workshop-2n`,
   `virt-rodeo`, `virt-workshop`, `harvester-2n`, `test` (`harvester-lab-config`) and `harvester-ha`
-  (`harvester-ha-config`) set `provisioner: lever` (2026-12-15). Every other bundled plan stays on Ansible, and
-  a lab dir made before keeps the plan it has.
+  (`harvester-ha-config`) set `provisioner: lever` (2026-12-15), and so do `suse-edge` and
+  `suse-telco` (2026-12-16). Every other bundled plan stays on Ansible, and a lab dir made
+  before keeps the plan it has.
 
 ## Rules that stay
 

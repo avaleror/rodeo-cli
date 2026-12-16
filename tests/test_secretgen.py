@@ -88,3 +88,44 @@ def test_update_admin_passwords_scoped_to_given_keys(tmp_path):
     text = path.read_text()
     assert 'harvester_admin_password: "NewPass5678"' in text  # gitleaks:allow
     assert 'rancher_admin_password: "OldPass1234"' in text  # gitleaks:allow
+
+
+def test_ensure_secrets_file_completes_partial_file(tmp_path):
+    import yaml
+
+    path = tmp_path / "secrets.yaml"
+    path.write_text('# shipped\nrancher_admin_password: "Shared-Pass-1"\nscc_regcode: "REG-1"\n')
+    path.chmod(0o600)
+    pw, tok, created = secretgen.ensure_secrets_file(path)
+    data = yaml.safe_load(path.read_text())
+    assert created is False
+    assert pw == "Shared-Pass-1"
+    assert data["scc_regcode"] == "REG-1"
+    for key in ("harvester_os_password", "harvester_admin_password",
+                "rancher_admin_password", "rancher_vm_password"):
+        assert data[key] == "Shared-Pass-1"
+    assert data["harvester_token"] == tok
+    assert data["gitea_admin_password"] not in ("", "Shared-Pass-1")
+    assert path.read_text().startswith("# shipped\n")
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert secretgen.ensure_secrets_file(path) == (pw, tok, False)
+
+
+def test_ensure_secrets_file_keeps_token_and_unparseable_regenerates(tmp_path):
+    path = tmp_path / "secrets.yaml"
+    path.write_text('harvester_token: "tok-1"\n')
+    pw, tok, created = secretgen.ensure_secrets_file(path)
+    assert (tok, created) == ("tok-1", False) and pw
+
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("not: [valid\n")
+    _, _, created = secretgen.ensure_secrets_file(bad)
+    assert created is True
+
+
+def test_ensure_secrets_file_force_rewrites_partial(tmp_path):
+    path = tmp_path / "secrets.yaml"
+    path.write_text('scc_regcode: "REG-1"\n')
+    _, _, created = secretgen.ensure_secrets_file(path, force=True)
+    assert created is True
+    assert "scc_regcode" not in path.read_text()

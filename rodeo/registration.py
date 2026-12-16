@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -137,7 +138,10 @@ def is_registered(status_json: str) -> bool:
     return any(isinstance(p, dict) and p.get("status") == "Registered" for p in products)
 
 
-def deregister_commands() -> list[list[str]]:
+def deregister_commands(cloud_guest: bool = False) -> list[list[str]]:
+    """SUSE cloud images disable `suseconnect -d`; registercloudguest --clean frees SCC there."""
+    if cloud_guest:
+        return [["registercloudguest", "--clean"]]
     return [["suseconnect", "-d"]]
 
 
@@ -146,8 +150,8 @@ def _step(argv: list[str]) -> str:
     return " ".join(argv[:2]) if argv[0] == "suseconnect" else " ".join(argv[:4])
 
 
-def _failure(argv: list[str], rc: int, out: str, secret: str) -> ConfigError:
-    """ConfigError naming the step and the last line it printed, with secrets masked."""
+def _why(argv: list[str], rc: int, out: str, secret: str = "") -> str:
+    """The step, its exit code and the last line it printed, with secrets masked."""
     from .redact import MASK, mask, registered_secrets
 
     last = next((ln.strip() for ln in reversed((out or "").splitlines()) if ln.strip()), "")
@@ -155,7 +159,12 @@ def _failure(argv: list[str], rc: int, out: str, secret: str) -> ConfigError:
         last = last.replace(secret, MASK)
     last = mask(last, registered_secrets())[:300]
     why = f": {last}" if last else ""
-    return ConfigError(f"registration step failed: {_step(argv)} (exit {rc}){why}")
+    return f"{_step(argv)} (exit {rc}){why}"
+
+
+def _failure(argv: list[str], rc: int, out: str, secret: str) -> ConfigError:
+    """ConfigError naming the step and the last line it printed, with secrets masked."""
+    return ConfigError(f"registration step failed: {_why(argv, rc, out, secret)}")
 
 
 def ensure(
@@ -247,22 +256,32 @@ def read_mark(lab_dir: str | Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def deregister_step(lab_dir: str | Path, run: Runner | None = None, force: bool = False) -> bool:
-    """`suseconnect -d` when rodeo registered the host (or ``force``). Never raises.
+def deregister_step(lab_dir: str | Path, run: Runner | None = None, force: bool = False,
+                    reason: list[str] | None = None) -> bool:
+    """Deregister when rodeo registered the host (or ``force``). Never raises.
 
+    Uses `registercloudguest --clean` when that tool is installed (SUSE cloud
+    images, where `suseconnect -d` is disabled), `suseconnect -d` otherwise.
     True on success (the mark is removed); False when there is nothing to do or
-    the command failed (the mark is kept, so a later run can retry).
+    the command failed (the mark is kept, so a later run can retry). On failure
+    the masked step and last output line are appended to ``reason`` when given.
     """
     lab = Path(lab_dir)
     if read_mark(lab) is None and not force:
         return False
     run = run or default_run
-    for argv in deregister_commands():
+    cloud_guest = shutil.which("registercloudguest") is not None
+    for argv in deregister_commands(cloud_guest):
         try:
-            rc, _ = run(argv, stdin=None)
-        except (OSError, subprocess.SubprocessError):
-            return False
+            rc, out = run(argv, stdin=None)
+        except (OSError, subprocess.SubprocessError) as exc:
+            rc, out = -1, f"{type(exc).__name__}: {exc}"
         if rc != 0:
+            if reason is not None:
+                try:
+                    reason.append(_why(argv, rc, out))
+                except Exception:  # noqa: BLE001 - never raise from here
+                    reason.append(_step(argv))
             return False
     try:
         _remove_mark(lab)

@@ -494,7 +494,9 @@ registration:
 
 A host whose architecture is not in the mapping stops `rodeo up` with an error that names
 it and lists the architectures the mapping has (never the codes). AWS and GCP hosts are
-x86_64, so a cloud deploy uses the `x86_64` code even from an Apple silicon laptop.
+x86_64, so a cloud deploy uses the `x86_64` code even from an Apple silicon laptop. With
+`deployment_target: remote` rodeo asks the host (`uname -m` over SSH), so a Raspberry Pi 5
+gets the `aarch64` code.
 
 #### Keeping the regcode safe
 

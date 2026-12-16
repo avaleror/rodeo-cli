@@ -470,7 +470,7 @@ registration:
 ```
 
 主機架構不在對應表中時，`rodeo up` 會停止，錯誤訊息會指出該架構並列出對應表中有的架構（從不列出 code）。
-AWS 與 GCP 主機是 x86_64，所以即使從 Apple silicon 筆電部署，雲端部署也會使用 `x86_64` 的 code。
+AWS 與 GCP 主機是 x86_64，所以即使從 Apple silicon 筆電部署，雲端部署也會使用 `x86_64` 的 code。使用 `deployment_target: remote` 時，rodeo 會透過 SSH 詢問主機（`uname -m`），所以 Raspberry Pi 5 會取得 `aarch64` 的 code。
 
 #### 保護 regcode { #keeping-the-regcode-safe }
 

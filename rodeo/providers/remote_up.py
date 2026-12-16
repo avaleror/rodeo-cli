@@ -58,7 +58,9 @@ _SHIPPED_SECRETS = ".rodeo-shipped-secrets.yaml"
 _PREREGISTER = ".rodeo-preregister"
 # The AWS and GCP hosts rodeo creates are x86_64 today (the instance types and the BYOS
 # image filter). preregister_payload runs on the laptop, often an Apple silicon Mac, so
-# it must pick the regcode for this, not for platform.machine().
+# it must pick the regcode for this, not for platform.machine(). A `deployment_target:
+# remote` host is the operator's own (a Raspberry Pi 5 is aarch64): run_remote_up asks
+# it with `uname -m` instead (host_arch).
 CLOUD_HOST_ARCH = "x86_64"
 # A regcode written as ??cmd:/??env:/??file: resolves on the laptop (the keychain, the
 # password manager, the variable are there, not on the host). The shipped plan gets a
@@ -433,11 +435,14 @@ def preregister_fragment(lab_dir: str) -> str:
     )
 
 
-def preregister_payload(cfg: dict[str, Any]) -> bytes | None:
-    """The _PREREGISTER file's content for *cfg* (loaded with secrets), or None without a block."""
+def preregister_payload(cfg: dict[str, Any], arch: str = CLOUD_HOST_ARCH) -> bytes | None:
+    """The _PREREGISTER file's content for *cfg* (loaded with secrets), or None without a block.
+
+    *arch* is the target host's architecture (not the laptop's): it picks the code when
+    ``regcode`` is a mapping by architecture."""
     from ..registration import parse
 
-    reg = parse(cfg, arch=CLOUD_HOST_ARCH)
+    reg = parse(cfg, arch=arch)
     if reg is None:
         return None
     return f"{reg.regcode}\n{reg.server}\n{reg.email}\n".encode()
@@ -606,6 +611,27 @@ def pack_plan_files(lab: Path, *, with_secrets: bool = False, preregister: bytes
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def host_arch(cfg: dict[str, Any], inv: FleetInventory, fh: FleetHost, target: str) -> str:
+    """The architecture of the host the lab goes to, for picking its regcode.
+
+    AWS and GCP hosts are CLOUD_HOST_ARCH. Another target is the operator's own host:
+    asked with ``uname -m`` over SSH, but only when the regcode is a mapping by
+    architecture (a plain string fits any host, so nothing extra runs).
+    """
+    if target in CLOUD_TARGETS:
+        return CLOUD_HOST_ARCH
+    block = cfg.get("registration")
+    if not (isinstance(block, dict) and isinstance(block.get("regcode"), dict)):
+        return CLOUD_HOST_ARCH
+    result = run_remote(inv, fh, ["uname", "-m"], timeout=60, as_root=False)
+    words = (result.stdout or "").split()  # the last word: a login banner may come first
+    arch = words[-1] if words else ""
+    if not result.ok or not arch:
+        raise ConfigError(f"registration: could not read the architecture of {fh.id} "
+                          f"(`uname -m` exit {result.rc}) to pick its regcode")
+    return arch
+
+
 def run_remote_up(
     cfg: dict[str, Any],
     host: ProvisionedHost,
@@ -621,8 +647,12 @@ def run_remote_up(
     lab_dir: str | None = None,
     detach: bool = False,
     player: str = "",
+    arch: str | None = None,
 ) -> dict[str, Any] | None:
     """SSH to the provisioned host and run ``rodeo up`` as baremetal.
+
+    *arch* is the host's architecture, for a regcode given per architecture; None
+    works it out (see host_arch).
 
     With *plan_dir* the host deploys that lab's plan (see remote_up_script). *target*,
     *log_name*, *ssh_user*, *identity_file* and *lab_dir* serve a host that no provider
@@ -639,7 +669,7 @@ def run_remote_up(
     provider_cfg = _provider_cfg(cfg)
     lab_dir = str(lab_dir or provider_cfg.get("lab_dir") or DEFAULT_LAB_DIR)
     install_url, resolved_ref = resolve_install_source(provider_cfg, ref=ref)
-    prereg = preregister_payload(cfg)
+    prereg = preregister_payload(cfg, arch or host_arch(cfg, inv, fh, target))
     script = remote_up_script(
         lab_dir=lab_dir,
         profile=profile,

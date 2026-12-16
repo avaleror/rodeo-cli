@@ -371,3 +371,60 @@ def test_run_remote_up_passes_the_resolved_regcode(monkeypatch):
     ru.run_remote_up(CFG_REG, ProvisionedHost(id="h", ssh="1.2.3.4", public_ip="1.2.3.4"),
                      plan_dir=ru.Path("/lab"))
     assert seen["regcode"] == REGCODE
+
+
+# --------------------------------------------------------------------------- #
+# deployment_target: remote: the operator's own host may be aarch64 (a Pi 5)
+# --------------------------------------------------------------------------- #
+
+BY_ARCH_REG = {"name": "lab", "registration": {"regcode": {"x86_64": "X86-CODE", "aarch64": "ARM-CODE"}}}
+
+
+def _remote_up(monkeypatch, cfg, *, uname: str = "aarch64\n", target: str = "baremetal", ok=True):
+    seen = {"argv": []}
+
+    def fake_run(inv, fh, argv, **kw):
+        seen["argv"].append(list(argv))
+        out = uname if list(argv) == ["uname", "-m"] else ""
+        return type("R", (), {"ok": ok or argv != ["uname", "-m"], "rc": 0 if ok else 255,
+                              "stdout": out, "stderr": ""})()
+
+    monkeypatch.setattr(ru, "run_remote", fake_run)
+    monkeypatch.setattr(ru, "pack_plan_files", lambda lab, **kw: seen.update(pack=kw) or "TAR")
+    monkeypatch.setattr(ru, "resolve_ssh_identity", lambda **kw: "/k")
+    cfg = {**cfg, "deployment_target": "aws" if target == "aws" else "remote"}
+    if target == "aws":
+        cfg["provider"] = {"type": "aws"}
+    ru.run_remote_up(cfg, ProvisionedHost(id="pi", ssh="10.0.0.5", public_ip="10.0.0.5"),
+                     plan_dir=ru.Path("/lab"), target=target, ssh_user="root",
+                     identity_file="/k")
+    return seen
+
+
+def test_remote_aarch64_host_gets_the_aarch64_code(monkeypatch):
+    seen = _remote_up(monkeypatch, BY_ARCH_REG, uname="arm64\n")
+    assert seen["pack"]["preregister"].startswith(b"ARM-CODE\n")
+    assert ["uname", "-m"] in seen["argv"]
+
+
+def test_remote_aarch64_host_with_only_its_code(monkeypatch):
+    cfg = {"name": "lab", "registration": {"regcode": {"aarch64": "ARM-CODE"}}}
+    seen = _remote_up(monkeypatch, cfg)
+    assert seen["pack"]["preregister"].startswith(b"ARM-CODE\n")
+
+
+def test_cloud_target_does_not_ask_the_host(monkeypatch):
+    seen = _remote_up(monkeypatch, BY_ARCH_REG, target="aws")
+    assert seen["pack"]["preregister"].startswith(b"X86-CODE\n")
+    assert ["uname", "-m"] not in seen["argv"]
+
+
+def test_plain_regcode_on_remote_does_not_ask_the_host(monkeypatch):
+    seen = _remote_up(monkeypatch, {"name": "lab", "registration": {"regcode": REGCODE}})
+    assert seen["pack"]["preregister"].startswith(REGCODE.encode() + b"\n")
+    assert ["uname", "-m"] not in seen["argv"]
+
+
+def test_unreadable_remote_arch_stops_before_the_deploy(monkeypatch):
+    with pytest.raises(ConfigError, match="architecture of pi"):
+        _remote_up(monkeypatch, BY_ARCH_REG, ok=False)

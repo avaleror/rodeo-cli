@@ -30,6 +30,7 @@ from ..ssh_key import (
 )
 from ..ssh_key import _safe_lab as safe_lab
 from .. import ledger
+from ..registration import PROVIDER_FLAG as REGISTRATION_FLAG
 from . import deadman
 from .base import (
     OWNER_ENV,
@@ -144,8 +145,8 @@ DEFAULT_INSTANCE_TYPE = "i7i.8xlarge"
 #     only nested-virt-capable option is *.metal, at 60-80% more per hour for
 #     less local NVMe.
 #   * The SLES BYOS images allow i7i, but carry no subscription, so zypper has
-#     no repos and install-deps fails. rodeo has no SUSEConnect step to fix
-#     that, so BYOS cannot be a working default.
+#     no repos until the host is registered. BYOS is used only when the plan has
+#     a `registration:` block (BYOS_AMI_NAME_FILTER below), never as the default.
 #
 # PAYG resolves both: repos work with no registration, i7i is allowed, and the
 # licence surcharge is ~$0.125/hr on i7i.8xlarge (~$1 per 8-hour workshop).
@@ -154,6 +155,32 @@ DEFAULT_INSTANCE_TYPE = "i7i.8xlarge"
 # and -sapcal- variants, which are different images.
 DEFAULT_AMI_NAME_FILTER = "suse-sles-16-0-v????????-hvm-ssd-x86_64"
 DEFAULT_AMI_OWNERS = ("013907871322",)
+
+# SLES 16 BYOS (#417): picked only when the plan has a `registration:` block, which
+# is what makes BYOS work (rodeo up registers the host before install-deps). Owner is
+# SUSE's Marketplace account; names carry a -prod-<id> suffix, hence the trailing *.
+# The date anchor keeps out the chost, hardened, sap and ecs variants. Checked in
+# eu-north-1 on 2026-12-15: suse-sles-16-0-byos-v20261030-hvm-ssd-x86_64-prod-jmoiuomj7bnek.
+BYOS_AMI_NAME_FILTER = "suse-sles-16-0-byos-v????????-hvm-ssd-x86_64*"
+BYOS_AMI_OWNERS = ("679593333241",)
+
+
+def default_ami_filter(config: dict[str, Any], *, registration: bool) -> tuple[str, list[str]]:
+    """(name filter, owners) for the AMI lookup. An explicit ami_name_filter or
+    ami_owners always wins; otherwise PAYG, or BYOS when the lab registers its host."""
+    filt = str(config.get("ami_name_filter") or "").strip()
+    owners = config.get("ami_owners")
+    default_filt, default_owners = (
+        (BYOS_AMI_NAME_FILTER, BYOS_AMI_OWNERS) if registration
+        else (DEFAULT_AMI_NAME_FILTER, DEFAULT_AMI_OWNERS)
+    )
+    if not filt:
+        filt = default_filt
+        if owners is None:
+            owners = default_owners
+    if owners is None:
+        owners = DEFAULT_AMI_OWNERS
+    return filt, list(owners)
 
 # Instance type prefixes that cannot host full Harvester / Edge nested labs.
 _TOO_SMALL_PREFIXES = (
@@ -1228,10 +1255,7 @@ class AwsHostProvider:
         ami = str(config.get("ami") or "").strip()
         if ami:
             return ami
-        filt = str(config.get("ami_name_filter") or "").strip() or DEFAULT_AMI_NAME_FILTER
-        owners = config.get("ami_owners")
-        if owners is None:
-            owners = list(DEFAULT_AMI_OWNERS)
+        filt, owners = default_ami_filter(config, registration=bool(config.get(REGISTRATION_FLAG)))
         resp = ec2.describe_images(
             Owners=list(owners),
             Filters=[
@@ -1244,8 +1268,10 @@ class AwsHostProvider:
         if not images:
             raise ConfigError(
                 f"no AMI matched ami_name_filter={filt!r} owners={owners!r} — "
-                "subscribe to openSUSE Leap on AWS Marketplace once, or set "
-                "provider.ami to an explicit ami-… id (SLES 16 / Leap 16)"
+                + ("subscribe to SLES 16 BYOS on AWS Marketplace once, or set "
+                   if config.get(REGISTRATION_FLAG) else
+                   "subscribe to openSUSE Leap on AWS Marketplace once, or set ")
+                + "provider.ami to an explicit ami-… id (SLES 16 / Leap 16)"
             )
         images.sort(key=lambda i: str(i.get("CreationDate") or ""), reverse=True)
         chosen = images[0]
@@ -1539,7 +1565,8 @@ class AwsHostProvider:
             )
             if wait_spec.wait_ssh:
                 self._wait_ssh(wait_spec, host, timeout=wait_spec.ssh_timeout)
-                self._wait_repos(wait_spec, host, timeout=float(cfg.get("repo_timeout") or 600))
+                if not cfg.get(REGISTRATION_FLAG):  # BYOS has no repos until rodeo up registers it
+                    self._wait_repos(wait_spec, host, timeout=float(cfg.get("repo_timeout") or 600))
                 inv = FleetInventory(
                     name=wait_spec.workshop,
                     lab_dir="/",

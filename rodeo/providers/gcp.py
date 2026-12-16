@@ -46,6 +46,7 @@ from ..ssh_key import (
     plant_rodeo_ssh_key,
     planted_key,
 )
+from ..registration import PROVIDER_FLAG as REGISTRATION_FLAG
 from . import deadman
 from .base import (
     OWNER_ENV,
@@ -67,6 +68,24 @@ DEFAULT_REGION = "europe-west4"
 DEFAULT_IMAGE_PROJECT = "suse-cloud"
 DEFAULT_IMAGE_FAMILY = "sles-16-1-x86-64"
 DEFAULT_SSH_USER = "rodeo"
+
+
+def default_image(cfg: dict[str, Any], *, registration: bool) -> tuple[str, str]:
+    """(image project, image family) for a new instance.
+
+    Without registration: the PAYG default unless the provider block says otherwise.
+    With registration (#417) rodeo does not guess a BYOS family (none was verified):
+    the operator names one.
+    """
+    family = str(cfg.get("image_family") or "").strip()
+    if registration and not family:
+        raise ConfigError(
+            "this plan registers its host (registration:), so it needs a SLES BYOS image: "
+            "set provider.image_project and provider.image_family to a BYOS image "
+            "(or provider.image to an explicit image)"
+        )
+    project = str(cfg.get("image_project") or "").strip() or DEFAULT_IMAGE_PROJECT
+    return project, family or DEFAULT_IMAGE_FAMILY
 SUBNET_RANGE = "10.90.0.0/20"
 # Same ports as the AWS managed security group: SSH, Harvester UI, Rancher NodePort, and
 # the lab player, which is the only listener a single-host lab publishes on 443. Every one
@@ -540,6 +559,8 @@ class GcpHostProvider:
             raise ConfigError("provider.allowed_cidrs must be a list of CIDR strings")
         if int(config.get("boot_disk_gb") or 0) < 0:
             raise ConfigError("provider.boot_disk_gb must be >= 0")
+        if config.get(REGISTRATION_FLAG) and not str(config.get("image") or "").strip():
+            default_image(config, registration=True)  # fail before anything is created
 
     @staticmethod
     def check_machine_type(itype: str) -> None:
@@ -658,7 +679,8 @@ class GcpHostProvider:
                                    provider_id=inst["name"])
             if wait_spec.wait_ssh:
                 self._wait_ssh(wait_spec, host, timeout=wait_spec.ssh_timeout)
-                self._wait_repos(wait_spec, host, timeout=float(cfg.get("repo_timeout") or 600))
+                if not cfg.get(REGISTRATION_FLAG):  # BYOS has no repos until rodeo up registers it
+                    self._wait_repos(wait_spec, host, timeout=float(cfg.get("repo_timeout") or 600))
                 inv = FleetInventory(name=spec.workshop, lab_dir="/", hosts=[],
                                      defaults={"ssh_user": ssh_user, "identity_file": str(lab_key.private)})
                 plant_rodeo_ssh_key(inv, FleetHost(id=host.id, ssh=host.ssh, public_ip=host.public_ip),
@@ -673,8 +695,7 @@ class GcpHostProvider:
         image = str(cfg.get("image") or "").strip()
         if image:
             return image
-        project = str(cfg.get("image_project") or DEFAULT_IMAGE_PROJECT)
-        family = str(cfg.get("image_family") or DEFAULT_IMAGE_FAMILY)
+        project, family = default_image(cfg, registration=bool(cfg.get(REGISTRATION_FLAG)))
         return api.image_from_family(project, family)
 
     def instance_body(

@@ -42,6 +42,14 @@ that one too and walk its checks, for example
 `scripts/smoke-aws.sh v0.33.0 virt-workshop`. Every evidence file goes in the
 promotion PR.
 
+A release that touches registration on a cloud target (#417) is not promoted until
+a plan with a `registration:` block has been deployed on the SLES 16 BYOS AMI and
+reached "Your lab is up", then destroyed with `rodeo destroy --cloud` and checked in
+SCC as deregistered. Until that run, nobody has seen the BYOS path work end to end:
+the host is registered from the shipped plan before `install.sh` runs zypper, and
+only fake `suseconnect` runs in the tests have exercised that step. The evidence file
+must show the host registered and the lab up.
+
 ## 3. Promote
 
 ```bash

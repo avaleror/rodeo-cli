@@ -483,6 +483,31 @@ rodeo registration deregister --force  # deregister even when rodeo did not regi
 
 Both use sudo when not run as root.
 
+On a cloud target the block also changes the image and the destroy step:
+
+- **AWS**: with `registration:` rodeo picks the newest SLES 16 BYOS AMI
+  (`suse-sles-16-0-byos-v????????-hvm-ssd-x86_64*`, owner `679593333241`) instead of
+  PAYG, so you do not pay the SLES surcharge twice. Subscribe to SLES 16 BYOS on AWS
+  Marketplace once per account. `provider.ami`, `provider.ami_name_filter` or
+  `provider.ami_owners` still win when set. Without the block the default stays PAYG.
+- **GCP**: rodeo does not guess a BYOS image. With `registration:` set
+  `provider.image_family` (and `provider.image_project` when it is not `suse-cloud`),
+  or `provider.image`, to a SLES BYOS image; otherwise `rodeo up` stops before it
+  creates anything.
+- The host is registered before rodeo is installed on it: a BYOS image has no
+  repositories, and the installer adds `python3`, `python3-pip` and `git` with zypper.
+  The laptop ships the regcode, server and email in the plan's tar (a 0600 file, never
+  on the command line), the host runs `suseconnect -r -` with the regcode on stdin,
+  writes `.rodeo-registration.json` and deletes the file. A host that is already
+  registered is left as it is. Products, patterns and packages are added by the
+  host's own `rodeo up`, as on bare metal. The laptop does not wait for the image's
+  repositories on a BYOS host.
+- `rodeo destroy --cloud` first runs `rodeo registration deregister` on the host over
+  SSH, so the subscription is freed, then terminates it. This is best effort: a host
+  that cannot be reached is still terminated, with a warning naming it. Check the
+  system in SCC (or your RMT/SMLM server) when you see one. Without the block destroy
+  never connects to the host.
+
 ### `player`
 
 Optional. The [lab player](../player.md) for a lab that carries its own chapters

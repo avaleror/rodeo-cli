@@ -241,3 +241,109 @@ def test_deregister_step_exception_gives_reason_and_does_not_raise(tmp_path, mon
     reason = []
     assert reg.deregister_step(tmp_path, boom, reason=reason) is False
     assert reason and reason[0].startswith("suseconnect -d") and "no sudo" in reason[0]
+
+
+# --------------------------------------------------------------------------- #
+# Transactional (immutable) hosts: transactional-update instead of suseconnect
+# --------------------------------------------------------------------------- #
+
+TU = ["transactional-update", "--non-interactive"]
+
+
+def test_transactional_register_keeps_url_and_email_and_regcode_on_stdin(tmp_path, monkeypatch):
+    monkeypatch.setattr(reg, "transactional", lambda: True)
+    run = FakeRun()
+    cfg = _cfg(server="https://rmt.example.com", email="ops@example.com")
+    assert reg.host_step(cfg, tmp_path, run) == "registered"
+    assert run.calls[1] == (TU + ["register", "-r", "-", "--url", "https://rmt.example.com",
+                                  "-e", "ops@example.com"], SECRET + "\n")
+    assert all(SECRET not in a for argv, _ in run.calls for a in argv)
+
+
+def test_transactional_failed_product_names_step_keeps_mark(tmp_path, monkeypatch):
+    monkeypatch.setattr(reg, "transactional", lambda: True)
+    run = FakeRun(fail={"transactional-update --non-interactive": f"Error {SECRET}"})
+    with pytest.raises(ConfigError) as exc:
+        reg.host_step(_cfg(), tmp_path, run)
+    text = str(exc.value)
+    assert "transactional-update --non-interactive register -r -" in text and SECRET not in text
+    assert not (tmp_path / reg.MARK).exists()
+
+    class OnlyProducts(FakeRun):
+        def __call__(self, argv, stdin=None):
+            rc, out = super().__call__(argv, stdin)
+            return (1, "no such product") if "-p" in argv else (rc, out)
+
+    with pytest.raises(ConfigError, match="register -p"):
+        reg.host_step(_cfg(products=["sle-module-x/16.1/aarch64"]), tmp_path, OnlyProducts())
+    assert (tmp_path / reg.MARK).exists()
+
+
+def test_transactional_detection_survives_statvfs_error(monkeypatch):
+    monkeypatch.setattr(reg.shutil, "which", lambda name: "/usr/sbin/transactional-update")
+
+    def boom(path):
+        raise OSError("nope")
+    monkeypatch.setattr(reg.os, "statvfs", boom)
+    assert reg.transactional() is False
+
+
+def test_up_says_reboot_after_extras_on_transactional_host(tmp_path, monkeypatch):
+    from rodeo.commands import up_cmd as up_mod
+
+    monkeypatch.setattr(up_mod, "load_config", lambda *a, **k: {})
+    monkeypatch.setattr(up_mod, "_ensure_host_ready", lambda h, y: True)
+    monkeypatch.setattr(reg, "host_step", lambda cfg, lab, run=None: "registered")
+    monkeypatch.setattr(reg, "extras_step", lambda cfg, run=None: True)
+    lines = []
+    monkeypatch.setattr(up_mod.console, "print", lambda *a, **k: lines.append(" ".join(map(str, a))))
+
+    monkeypatch.setattr(reg, "transactional", lambda: True)
+    up_mod._register_host(tmp_path, {}, True)
+    assert sum("reboot" in ln for ln in lines) == 1
+
+    lines.clear()
+    monkeypatch.setattr(reg, "transactional", lambda: False)
+    up_mod._register_host(tmp_path, {}, True)
+    assert not any("reboot" in ln for ln in lines)
+
+
+def test_transactional_products_and_extras_chain_with_continue(tmp_path, monkeypatch):
+    monkeypatch.setattr(reg, "transactional", lambda: True)
+    run = FakeRun()
+    cfg = _cfg(products=["sle-module-x/16.1/aarch64"], packages=["tree"])
+    reg.host_step(cfg, tmp_path, run)
+    reg.extras_step(cfg, run)
+    tu = [argv for argv, _ in run.calls if argv[0] == "transactional-update"]
+    assert tu[0][:4] == TU + ["register", "-r"]
+    assert tu[1] == TU + ["--continue", "register", "-p", "sle-module-x/16.1/aarch64"]
+    assert tu[2] == TU + ["--continue", "pkg", "install", "tree"]
+
+
+def test_up_says_reboot_when_only_products_on_transactional_host(tmp_path, monkeypatch):
+    from rodeo.commands import up_cmd as up_mod
+
+    monkeypatch.setattr(up_mod, "load_config",
+                        lambda *a, **k: _cfg(products=["sle-module-x/16.1/aarch64"]))
+    monkeypatch.setattr(up_mod, "_ensure_host_ready", lambda h, y: True)
+    monkeypatch.setattr(reg, "host_step", lambda cfg, lab, run=None: "skipped")
+    monkeypatch.setattr(reg, "extras_step", lambda cfg, run=None: False)
+    lines = []
+    monkeypatch.setattr(up_mod.console, "print", lambda *a, **k: lines.append(" ".join(map(str, a))))
+    monkeypatch.setattr(reg, "transactional", lambda: True)
+    up_mod._register_host(tmp_path, {}, True)
+    assert sum("reboot" in ln for ln in lines) == 1
+
+
+def test_tools_found_in_sbin_without_it_on_path(monkeypatch):
+    """A non-root user's PATH on SLES lacks /usr/sbin; rodeo must still see the tools."""
+    import os as _os
+
+    class St:
+        f_flag = _os.ST_RDONLY
+
+    monkeypatch.setattr(reg.shutil, "which", lambda name: None)
+    monkeypatch.setattr(reg.os, "statvfs", lambda path: St())
+    monkeypatch.setattr(reg.os, "access",
+                        lambda path, mode: path == "/usr/sbin/transactional-update")
+    assert reg.transactional() is True

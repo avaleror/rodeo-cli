@@ -453,6 +453,11 @@ registration:
 - 只要 `rodeo up` 在本機部署就會執行：實體機，以及 `rodeo up --target aws|gcp|remote`
   所操作的 AWS、GCP 或遠端主機（筆電本身從不註冊）。
 - 步驟失敗時，`rodeo up` 會停止並顯示該步驟及 `suseconnect` 或 `zypper` 輸出的最後一行，例如 regcode 錯誤或連不到伺服器。
+- 在 transactional（不可變）主機上，例如 SLES 16 immutable、SL Micro 或 Leap Micro
+  （已安裝 `transactional-update` 且 `/` 為唯讀），`suseconnect -r` 會拒絕註冊。rodeo 改用
+  `transactional-update register`（regcode 同樣經由 stdin，相同的 `--url` 與 `-e`，再對每個產品使用 `--continue register -p`），
+  並以 `transactional-update --continue pkg install` 安裝 `patterns` 與 `packages`。基本註冊不需要重新開機，
+  但產品與套件會放進同一個新快照（`--continue` 讓每一步都接續在該快照上）：`rodeo up` 會提示這點，重新開機後才會生效。rodeo 不會替你重新開機。
 
 在主機上的 lab 目錄中：
 
@@ -463,7 +468,8 @@ rodeo registration deregister --force  # 即使不是 rodeo 註冊的也取消�
 ```
 
 非 root 執行時兩者都會使用 sudo。在 SUSE 雲端映像檔上（已安裝 `registercloudguest`），
-取消註冊會執行 `registercloudguest --clean` 而非 `suseconnect -d`。
+取消註冊會執行 `registercloudguest --clean` 而非 `suseconnect -d`；
+在 transactional 主機上則執行 `transactional-update register -d`。
 
 在雲端目標上，此區塊也會改變映像檔與銷毀步驟：
 

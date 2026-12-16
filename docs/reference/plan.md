@@ -472,6 +472,14 @@ registration:
   registered).
 - A failed step stops `rodeo up` with the step and the last line `suseconnect` or
   `zypper` printed, for example a wrong regcode or no route to the server.
+- On a transactional (immutable) host, such as SLES 16 immutable, SL Micro or Leap
+  Micro (`transactional-update` installed and `/` read-only), `suseconnect -r` refuses to
+  register. rodeo uses `transactional-update register` there instead (same regcode on
+  stdin, same `--url` and `-e`, then `--continue register -p` for each product) and installs
+  `patterns` and `packages` with `transactional-update --continue pkg install`. Base
+  registration needs no reboot, but products and packages land in one new snapshot
+  (`--continue` chains each step onto it): `rodeo up` says so and they are active after
+  you reboot the host. rodeo does not reboot it for you.
 
 On the host, from the lab directory:
 
@@ -482,7 +490,8 @@ rodeo registration deregister --force  # deregister even when rodeo did not regi
 ```
 
 Both use sudo when not run as root. On SUSE cloud images (where `registercloudguest` is
-installed) deregister runs `registercloudguest --clean` instead of `suseconnect -d`.
+installed) deregister runs `registercloudguest --clean` instead of `suseconnect -d`;
+on a transactional host it runs `transactional-update register -d`.
 
 On a cloud target the block also changes the image and the destroy step:
 

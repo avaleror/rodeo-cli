@@ -1058,12 +1058,12 @@ def _plan_has_registration(lab: Path | None) -> bool:
 
 
 def _register_host(lab: Path, host: dict, assume_yes: bool) -> None:
-    """Register with suseconnect, install the KVM stack, then the block's extra packages."""
+    """Register (suseconnect or transactional-update), install the KVM stack, then the extras."""
     from .. import registration
 
     try:
         cfg = load_config("rodeo-plan.yaml", config_dir=str(lab), secrets="all")
-        console.print("\n[bold]Registering this host[/bold] (suseconnect)…")
+        console.print("\n[bold]Registering this host[/bold]…")
         result = registration.host_step(cfg, lab, registration.sudo_run)
     except ValueError as exc:
         console.print(f"[red]✗  {escape(str(exc))}[/red]")
@@ -1077,8 +1077,13 @@ def _register_host(lab: Path, host: dict, assume_yes: bool) -> None:
         raise SystemExit(1)
 
     try:
-        if registration.extras_step(cfg, registration.sudo_run):
+        extras = registration.extras_step(cfg, registration.sudo_run)
+        if extras:
             console.print("[green]✓[/green]  Installed the registration block's patterns and packages.")
+        block = registration.parse(cfg)
+        if (extras or (block is not None and block.products)) and registration.transactional():
+            console.print("[yellow]⚠  Transactional host: the new products and packages are in a "
+                          "new snapshot and active after a reboot.[/yellow]")
     except ValueError as exc:
         console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)

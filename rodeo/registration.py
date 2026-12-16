@@ -12,6 +12,9 @@ A lab config may carry:
 
 The regcode only ever travels on stdin (`suseconnect -r -`), never in argv,
 logs or error text. Only suseconnect and zypper are used; both ship in SLES.
+On a transactional (immutable) host such as SLES 16 immutable, SL Micro or
+Leap Micro, `transactional-update register` and `transactional-update pkg
+install` take their place (suseconnect refuses to register there).
 """
 from __future__ import annotations
 
@@ -108,22 +111,39 @@ def parse(cfg: dict) -> Registration | None:
     )
 
 
-def register_commands(reg: Registration) -> list[tuple[list[str], str | None]]:
+_TU = ["transactional-update", "--non-interactive"]
+
+
+def transactional() -> bool:
+    """True on a transactional (immutable) host: transactional-update and a read-only /."""
+    if shutil.which("transactional-update") is None:
+        return False
+    try:
+        return bool(os.statvfs("/").f_flag & os.ST_RDONLY)
+    except OSError:
+        return False
+
+
+def register_commands(reg: Registration, transactional: bool = False,
+                      ) -> list[tuple[list[str], str | None]]:
     """argv + stdin pairs: base registration (regcode on stdin), then each product."""
-    argv = ["suseconnect", "-r", "-"]
+    tool = [*_TU, "register"] if transactional else ["suseconnect"]
+    argv = [*tool, "-r", "-"]
     if reg.server != "scc":
         argv += ["--url", reg.server]
     if reg.email:
         argv += ["-e", reg.email]
     cmds: list[tuple[list[str], str | None]] = [(argv, reg.regcode + "\n")]
-    cmds += [(["suseconnect", "-p", p], None) for p in reg.products]
+    cmds += [([*tool, "-p", p], None) for p in reg.products]
     return cmds
 
 
-def install_command(reg: Registration) -> list[str] | None:
+def install_command(reg: Registration, transactional: bool = False) -> list[str] | None:
     items = [f"pattern:{p}" for p in reg.patterns] + list(reg.packages)
     if not items:
         return None
+    if transactional:  # lands in a new snapshot: active after a reboot
+        return [*_TU, "pkg", "install", *items]
     return ["zypper", "-n", "--gpg-auto-import-keys", "install", *items]
 
 
@@ -138,15 +158,19 @@ def is_registered(status_json: str) -> bool:
     return any(isinstance(p, dict) and p.get("status") == "Registered" for p in products)
 
 
-def deregister_commands(cloud_guest: bool = False) -> list[list[str]]:
+def deregister_commands(cloud_guest: bool = False, transactional: bool = False) -> list[list[str]]:
     """SUSE cloud images disable `suseconnect -d`; registercloudguest --clean frees SCC there."""
     if cloud_guest:
         return [["registercloudguest", "--clean"]]
+    if transactional:
+        return [[*_TU, "register", "-d"]]
     return [["suseconnect", "-d"]]
 
 
 def _step(argv: list[str]) -> str:
     """A step name for error text; never includes stdin, so never the regcode."""
+    if argv[0] == "transactional-update":
+        return " ".join(argv[:5])
     return " ".join(argv[:2]) if argv[0] == "suseconnect" else " ".join(argv[:4])
 
 
@@ -180,13 +204,15 @@ def ensure(
     product step, so a later failure still leaves a trace of what rodeo did.
     """
     run = run or default_run
-    rc, out = run(["suseconnect", "--status"])
+    rc, out = run(["suseconnect", "--status"])  # read only: works on transactional hosts too
     already = rc == 0 and is_registered(out)
 
-    cmds = register_commands(reg)
+    tu = transactional()
+    cmds = register_commands(reg, tu)
+    base = cmds[0][0]
     if already:
         cmds = cmds[1:]
-    extra = install_command(reg) if install else None
+    extra = install_command(reg, tu) if install else None
     if extra:
         cmds.append((extra, None))
 
@@ -194,7 +220,7 @@ def ensure(
         rc, out = run(argv, stdin=stdin)
         if rc != 0:
             raise _failure(argv, rc, out, reg.regcode)
-        if on_registered and argv[:2] == ["suseconnect", "-r"]:
+        if on_registered and argv is base:
             on_registered()
     return "skipped" if already else "registered"
 
@@ -233,9 +259,11 @@ def host_step(cfg: dict, lab_dir: str | Path, run: Runner | None = None) -> str:
 
 
 def extras_step(cfg: dict, run: Runner | None = None) -> bool:
-    """Install the block's patterns and packages (after install-deps). True when zypper ran."""
+    """Install the block's patterns and packages (after install-deps). True when they ran.
+
+    On a transactional host they go into a new snapshot, active after a reboot."""
     reg = parse(cfg)
-    argv = install_command(reg) if reg is not None else None
+    argv = install_command(reg, transactional()) if reg is not None else None
     if argv is None:
         return False
     rc, out = (run or default_run)(argv, stdin=None)
@@ -261,7 +289,8 @@ def deregister_step(lab_dir: str | Path, run: Runner | None = None, force: bool 
     """Deregister when rodeo registered the host (or ``force``). Never raises.
 
     Uses `registercloudguest --clean` when that tool is installed (SUSE cloud
-    images, where `suseconnect -d` is disabled), `suseconnect -d` otherwise.
+    images, where `suseconnect -d` is disabled), `transactional-update register -d`
+    on a transactional host, `suseconnect -d` otherwise.
     True on success (the mark is removed); False when there is nothing to do or
     the command failed (the mark is kept, so a later run can retry). On failure
     the masked step and last output line are appended to ``reason`` when given.
@@ -271,7 +300,7 @@ def deregister_step(lab_dir: str | Path, run: Runner | None = None, force: bool 
         return False
     run = run or default_run
     cloud_guest = shutil.which("registercloudguest") is not None
-    for argv in deregister_commands(cloud_guest):
+    for argv in deregister_commands(cloud_guest, transactional()):
         try:
             rc, out = run(argv, stdin=None)
         except (OSError, subprocess.SubprocessError) as exc:

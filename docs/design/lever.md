@@ -549,3 +549,13 @@ domain, network or volume.
 - `rodeo clean` had no rule for telco's files. It now stops the `rodeo-sushy` unit and removes
   `eib-telco/`, `podman-eib*/`, `mgmt-combustion.iso` and sushy's `boot-*-iso-*.img`. Same on
   Ansible.
+
+Bundled plans on lever (2026-12-16): `suse-edge` and `suse-telco` set `provisioner: lever`.
+Bare-metal run from the bundled plans, only `rancher_tls.source: rancher` (edge) and
+`edition: opensource` (telco) changed: edge rc 0 in 10 min, telco rc 0 in 14 min, then
+`deploy --from vms` and `rodeo clean` (0 domains left) on each. The rerun first rewrote the
+eib and mgmt seeds every time: xorriso stamped the build date into both ISOs, and
+`openssl passwd -6` salted mgmt's root hash at random. Under lever both ISOs now get fixed
+dates and the hash a salt derived from the lab password. After that, edge reports
+`lever: nothing to change`. Telco reports `keep domain` for the four site hosts, whose
+definitions sushy-tools changes once the lab is up.

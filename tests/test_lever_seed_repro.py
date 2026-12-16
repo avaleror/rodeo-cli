@@ -14,6 +14,8 @@ FIXED = "1970010100000100"
 SEEDS = {
     "rancher_image.yml": "Build Rancher cloud-init seed ISO",
     "downstream_image.yml": "Build downstream cloud-init seed ISOs",
+    "eib_image.yml": "Build EIB cloud-init seed ISO",
+    "telco_image.yml": "Build the combustion seed ISO",
 }
 TODAY = {
     "rancher_image.yml": "xorriso -as mkisofs -V cidata -J -r -o '/img/rancher-cloud-init.iso' "
@@ -22,6 +24,10 @@ TODAY = {
     "downstream_image.yml": "xorriso -as mkisofs -V cidata -J -r -o '/img/k3s-1-cloud-init.iso' "
     "/tmp/k3s-1-cloud-init/meta-data /tmp/k3s-1-cloud-init/user-data "
     "/tmp/k3s-1-cloud-init/network-config",
+    "eib_image.yml": "xorriso -as mkisofs -V cidata -J -r -o '/img/eib-cloud-init.iso' "
+    "/tmp/eib-cloud-init/meta-data /tmp/eib-cloud-init/user-data /tmp/eib-cloud-init/network-config",
+    "telco_image.yml": "xorriso -as mkisofs -V combustion -J -r -o '/img/k3s-1-combustion.iso' "
+    "/tmp/telco-combustion/k3s-1",
 }
 
 
@@ -49,11 +55,28 @@ def test_under_lever_every_date_in_the_iso_is_fixed():
         got = _render(fname, lever_provisioned=True)
         assert f"--modification-date={FIXED}" in got, fname
         assert f"--set_all_file_dates {FIXED}" in got, fname
-        assert got.startswith("xorriso -as mkisofs -V cidata -J -r"), fname
-        assert got.endswith("network-config"), fname
+        assert got.startswith("xorriso -as mkisofs -V "), fname
+        assert f"-J -r --modification-date={FIXED}" in got, fname
+        assert got.endswith(TODAY[fname].rsplit(" ", 1)[-1]), fname
 
 
 def test_no_other_task_changed_shape():
     for fname, name in SEEDS.items():
         t = _task(fname)
         assert set(t) <= {"name", "ansible.builtin.command", "loop", "loop_control"}, (fname, set(t))
+
+
+def _hash_cmd(**extra):
+    tasks = yaml.safe_load((ROLE / "telco_image.yml").read_text())
+    cmd = next(t for t in tasks if t["name"] == "Hash the mgmt root password")["ansible.builtin.command"]
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+    env.filters["bool"] = lambda v: str(v).lower() in ("1", "true", "yes", "on")
+    env.filters["hash"] = lambda v, algo: __import__("hashlib").new(algo, v.encode()).hexdigest()
+    return env.from_string(cmd).render(mgmt_root_password="pw", **extra).strip()
+
+
+def test_mgmt_password_hash_has_a_fixed_salt_only_under_lever():
+    assert _hash_cmd() == "openssl passwd -6 -stdin"
+    salted = _hash_cmd(lever_provisioned=True)
+    assert salted == _hash_cmd(lever_provisioned=True)
+    assert re.fullmatch(r"openssl passwd -6 -salt [0-9a-f]{16} -stdin", salted), salted

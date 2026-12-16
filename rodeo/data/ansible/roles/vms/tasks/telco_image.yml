@@ -118,8 +118,12 @@
     quiet: true
   no_log: true
 
+# Under lever the salt is fixed (derived from the throwaway lab password), so the seed
+# comes out byte-identical and a second run leaves lever's seed alone.
 - name: Hash the mgmt root password
-  ansible.builtin.command: openssl passwd -6 -stdin
+  ansible.builtin.command: >-
+    openssl passwd -6{{ ' -salt ' ~ (mgmt_root_password | hash('sha256'))[:16]
+    if lever_provisioned | default(false) | bool else '' }} -stdin
   args:
     stdin: "{{ mgmt_root_password }}"
   register: _telco_root_hash
@@ -151,7 +155,7 @@
 # guard, the seed is always rebuilt to match the current templates.
 - name: Build the combustion seed ISO
   ansible.builtin.command: >
-    xorriso -as mkisofs -V combustion -J -r
+    xorriso -as mkisofs -V combustion -J -r{{ ' --modification-date=1970010100000100 --set_all_file_dates 1970010100000100' if lever_provisioned | default(false) | bool else '' }}
     -o '{{ image_dir }}/{{ item.name }}-combustion.iso'
     /tmp/telco-combustion/{{ item.name }}
   loop: "{{ vm_nodes | selectattr('flavor', 'equalto', 'mgmt') | list }}"

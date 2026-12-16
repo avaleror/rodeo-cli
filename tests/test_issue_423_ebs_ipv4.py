@@ -31,12 +31,21 @@ def test_ebs_price_is_the_gb_month_price_over_730_hours(tmp_path):
     rate = pricing.aws_ebs_hourly("eu-north-1", "gp3", client=client, cache_path=tmp_path / "p.json")
     assert rate == 0.0836 / 730
     f = _filters(client.calls[0])
-    assert f == {"productFamily": "Storage", "volumeApiName": "gp3", "regionCode": "eu-north-1"}
+    assert f == {"productFamily": "Storage", "volumeApiName": "gp3", "regionCode": "eu-north-1",
+                 "ebsAzConfiguration": "single-az"}
     again = FakePricing(fail=True)
     assert pricing.aws_ebs_hourly("eu-north-1", "gp3", client=again,
                                   cache_path=tmp_path / "p.json") == 0.0836 / 730, "cached"
     assert pricing.aws_ebs_hourly("eu-north-1", "io2", client=FakePricing(fail=True),
                                   cache_path=tmp_path / "p.json") is None
+
+
+def test_io2_prices_in_gb_month_are_read(tmp_path):
+    # Live answer, eu-north-1, 2026-12-16: io2 names its unit GB-month, gp3 names it GB-Mo.
+    io2 = FakePricing(items=[json.dumps({"terms": {"OnDemand": {"T": {"priceDimensions": {
+        "D": {"unit": "GB-month", "pricePerUnit": {"USD": "0.1311000000"}}}}}}})])
+    assert pricing.aws_ebs_hourly("eu-north-1", "io2", client=io2,
+                                  cache_path=tmp_path / "p.json") == 0.1311 / 730
 
 
 def test_an_hourly_instance_price_is_not_taken_for_a_volume(tmp_path):

@@ -4,6 +4,7 @@ A lab config may carry:
 
     registration:
       regcode: ??scc_regcode          # resolved from secrets before parse()
+      # or one per architecture:  regcode: {x86_64: ??scc_x86, aarch64: ??scc_arm}
       server: scc                     # or an https:// RMT/SMLM URL
       email: ops@example.com          # optional
       products: [sle-module-x/16.0/x86_64]
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -70,8 +72,44 @@ def _names(block: dict, key: str, rx: re.Pattern) -> list[str]:
     return list(value)
 
 
-def parse(cfg: dict) -> Registration | None:
-    """Return the registration block, or None when the lab does not opt in."""
+def normalize_arch(arch: str) -> str:
+    """`uname -m` style: arm64 is aarch64, amd64/AMD64 is x86_64, otherwise lower case."""
+    arch = arch.strip().lower()
+    return {"arm64": "aarch64", "amd64": "x86_64"}.get(arch, arch)
+
+
+def _check_code(value: object, where: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(f"{where} is required")
+    if _unresolved(value):
+        raise ConfigError(f"{where} is an unresolved ?? placeholder")
+    if any(c.isspace() for c in value):
+        raise ConfigError(f"{where} must not contain whitespace")
+    return value
+
+
+def _regcode(value: object, arch: str | None) -> str:
+    """The regcode for *arch* (default: this machine). Error text never carries a code."""
+    if not isinstance(value, dict):
+        return _check_code(value, "registration.regcode")
+    codes = {normalize_arch(str(k)): v for k, v in value.items()}
+    for key, code in codes.items():  # every entry, so a typo surfaces on any host
+        _check_code(code, f"registration.regcode.{key}")
+    want = normalize_arch(arch if arch is not None else platform.machine())
+    if want not in codes:
+        have = ", ".join(sorted(codes)) or "none"
+        raise ConfigError(f"registration.regcode has no code for architecture {want} "
+                          f"(it has: {have})")
+    return codes[want]
+
+
+def parse(cfg: dict, arch: str | None = None) -> Registration | None:
+    """Return the registration block, or None when the lab does not opt in.
+
+    ``regcode`` is a string, or a mapping from architecture to string (SCC gives
+    one code per architecture). With a mapping the code for *arch* is chosen, or
+    for this machine (``platform.machine()``) when *arch* is None.
+    """
     block = cfg.get("registration")
     if block is None:
         return None
@@ -81,13 +119,7 @@ def parse(cfg: dict) -> Registration | None:
     if unknown:
         raise ConfigError(f"registration: unknown key(s) {', '.join(map(str, unknown))}")
 
-    regcode = block.get("regcode")
-    if not isinstance(regcode, str) or not regcode.strip():
-        raise ConfigError("registration.regcode is required")
-    if _unresolved(regcode):
-        raise ConfigError("registration.regcode is an unresolved ?? placeholder")
-    if any(c.isspace() for c in regcode):
-        raise ConfigError("registration.regcode must not contain whitespace")
+    regcode = _regcode(block.get("regcode"), arch)
 
     server = block.get("server", "scc")
     if server is None:

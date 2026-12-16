@@ -347,3 +347,32 @@ def test_tools_found_in_sbin_without_it_on_path(monkeypatch):
     monkeypatch.setattr(reg.os, "access",
                         lambda path, mode: path == "/usr/sbin/transactional-update")
     assert reg.transactional() is True
+
+
+# --------------------------------------------------------------------------- #
+# One regcode per architecture
+# --------------------------------------------------------------------------- #
+
+def test_arch_error_lists_keys_never_codes():
+    cfg = {"registration": {"regcode": {"x86_64": SECRET, "arm64": "ARM-SECRET"}}}
+    with pytest.raises(ConfigError) as exc:
+        reg.parse(cfg, arch="s390x")
+    text = str(exc.value)
+    assert "s390x" in text and "aarch64" in text and "x86_64" in text
+    assert SECRET not in text and "ARM-SECRET" not in text
+
+
+@pytest.mark.parametrize("bad", ["", "has space", None, "??scc_other"])
+def test_every_mapping_entry_is_checked(bad):
+    cfg = {"registration": {"regcode": {"x86_64": SECRET, "aarch64": bad}}}
+    with pytest.raises(ConfigError, match="aarch64"):
+        reg.parse(cfg, arch="x86_64")
+
+
+def test_host_step_registers_with_the_hosts_code(tmp_path, monkeypatch):
+    monkeypatch.setattr(reg.platform, "machine", lambda: "aarch64")
+    cfg = {"registration": {"regcode": {"x86_64": SECRET, "aarch64": "ARM-SECRET"}}}
+    run = FakeRun()
+    reg.host_step(cfg, tmp_path, run)
+    stdins = [stdin for _, stdin in run.calls if stdin]
+    assert stdins == ["ARM-SECRET\n"]

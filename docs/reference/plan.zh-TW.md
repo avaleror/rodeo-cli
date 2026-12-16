@@ -459,6 +459,50 @@ registration:
   並以 `transactional-update --continue pkg install` 安裝 `patterns` 與 `packages`。基本註冊不需要重新開機，
   但產品與套件會放進同一個新快照（`--continue` 讓每一步都接續在該快照上）：`rodeo up` 會提示這點，重新開機後才會生效。rodeo 不會替你重新開機。
 
+SCC 對每種架構提供不同的 regcode（SLES x86_64 的 code 無法註冊 Raspberry Pi 5 這類 aarch64 主機）。
+將 `regcode` 設為對應表，rodeo 會為要註冊的主機挑選對應的 code（依 `uname -m`；`arm64` 視為 `aarch64`，`amd64` 視為 `x86_64`）：
+
+```yaml
+registration:
+  regcode:
+    x86_64: ??scc_regcode_x86_64
+    aarch64: ??scc_regcode_aarch64
+```
+
+主機架構不在對應表中時，`rodeo up` 會停止，錯誤訊息會指出該架構並列出對應表中有的架構（從不列出 code）。
+AWS 與 GCP 主機是 x86_64，所以即使從 Apple silicon 筆電部署，雲端部署也會使用 `x86_64` 的 code。
+
+#### 保護 regcode { #keeping-the-regcode-safe }
+
+`??scc_regcode` 會把 code 以明文存在 `~/.rodeo/secrets.yaml`（0600）。若不想讓它出現在任何檔案中，
+可用 `??cmd:`（或 `??env:` / `??file:`，見本頁開頭的 placeholder 列表）從你原本存放機密的地方讀取：
+
+```yaml
+registration:
+  regcode: ??cmd:security find-generic-password -w -s scc-regcode     # macOS 鑰匙圈
+  # regcode: ??cmd:op read op://Private/SCC/regcode                    # 1Password CLI
+  # regcode: ??cmd:pass show suse/scc-regcode                          # pass
+  # regcode: ??env:SCC_REGCODE                                         # 環境變數
+```
+
+依架構設定也一樣：
+
+```yaml
+registration:
+  regcode:
+    x86_64: ??cmd:security find-generic-password -w -s scc-regcode-x86_64
+    aarch64: ??cmd:security find-generic-password -w -s scc-regcode-aarch64
+```
+
+- `??cmd:`、`??env:` 與 `??file:` 只在受信任的 lab 中解析：檢查計畫後執行 `rodeo trust`（lab 之後的任何變更都會讓它再次變成不受信任）。
+- code 只經由 stdin 傳遞（`suseconnect -r -`、`transactional-update register -r -`），從不出現在命令列、日誌、lab 或錯誤訊息中。
+- 使用 `rodeo up --target aws|gcp|remote` 時，來源會在你的筆電上解析（鑰匙圈或密碼管理器在那裡）。
+  主機會在與計畫其他機密相同的 0600 secrets 檔中收到解析後的 code，送出的計畫則以一般的
+  `??rodeo_shipped_regcode` 取代來源，所以主機從不執行你的命令。來源必須直接寫在 `rodeo-plan.yaml` 中（不是由 Jinja 範本產生）才能運作。
+- 在 `sudo` 下環境變數不會被傳遞：`??env:` 在那裡無法到達部署。
+- 對客戶而言，將 `server:` 指向他們的 RMT 或 SMLM 伺服器（`server: https://rmt.example.com`）：
+  主機向它註冊，客戶的 SCC code 留在他們的網路內，不會出現在你的計畫或筆電上。
+
 在主機上的 lab 目錄中：
 
 ```bash
@@ -482,7 +526,7 @@ rodeo registration deregister --force  # 即使不是 rodeo 註冊的也取消�
   （若不是 `suse-cloud`，也設定 `provider.image_project`）或 `provider.image` 設為 SLES BYOS
   映像檔；否則 `rodeo up` 會在建立任何資源前停止。
 - 主機會在安裝 rodeo 之前先註冊：BYOS 映像檔沒有套件庫，而安裝程式會用 zypper 安裝
-  `python3`、`python3-pip` 與 `git`。筆電把 regcode、伺服器與 email 放在計畫的 tar 中
+  `python3`、`python3-pip` 與 `git`。筆電把 regcode（`regcode` 為對應表時取 `x86_64` 的）、伺服器與 email 放在計畫的 tar 中
   （0600 檔案，從不出現在命令列），主機以 stdin 傳入 regcode 執行 `suseconnect -r -`，
   寫入 `.rodeo-registration.json` 後刪除該檔案。已註冊的主機維持原樣。產品、patterns 與套件
   由主機自己的 `rodeo up` 加入，與實體機相同。在 BYOS 主機上，筆電不會等待映像檔的套件庫。

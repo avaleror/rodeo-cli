@@ -481,6 +481,58 @@ registration:
   (`--continue` chains each step onto it): `rodeo up` says so and they are active after
   you reboot the host. rodeo does not reboot it for you.
 
+SCC gives one regcode per architecture (the SLES x86_64 code does not register an
+aarch64 host such as a Raspberry Pi 5). Give `regcode` a mapping and rodeo picks the code
+for the host it registers (`uname -m`; `arm64` counts as `aarch64`, `amd64` as `x86_64`):
+
+```yaml
+registration:
+  regcode:
+    x86_64: ??scc_regcode_x86_64
+    aarch64: ??scc_regcode_aarch64
+```
+
+A host whose architecture is not in the mapping stops `rodeo up` with an error that names
+it and lists the architectures the mapping has (never the codes). AWS and GCP hosts are
+x86_64, so a cloud deploy uses the `x86_64` code even from an Apple silicon laptop.
+
+#### Keeping the regcode safe
+
+`??scc_regcode` keeps the code in `~/.rodeo/secrets.yaml` (0600), in plain text. To keep
+it out of every file, read it from where you already keep secrets with `??cmd:`
+(or `??env:` / `??file:`, see the placeholder list at the top of this page):
+
+```yaml
+registration:
+  regcode: ??cmd:security find-generic-password -w -s scc-regcode     # macOS keychain
+  # regcode: ??cmd:op read op://Private/SCC/regcode                    # 1Password CLI
+  # regcode: ??cmd:pass show suse/scc-regcode                          # pass
+  # regcode: ??env:SCC_REGCODE                                         # an environment variable
+```
+
+Per architecture works the same way:
+
+```yaml
+registration:
+  regcode:
+    x86_64: ??cmd:security find-generic-password -w -s scc-regcode-x86_64
+    aarch64: ??cmd:security find-generic-password -w -s scc-regcode-aarch64
+```
+
+- `??cmd:`, `??env:` and `??file:` resolve only in a trusted lab: review the plan and run
+  `rodeo trust` (any later change to the lab makes it untrusted again).
+- The code travels on stdin only (`suseconnect -r -`, `transactional-update register -r -`),
+  never on a command line, in a log, in the lab or in an error message.
+- On `rodeo up --target aws|gcp|remote` the source resolves on your laptop, where the
+  keychain or password manager is. The host gets the resolved code in the same 0600
+  secrets file as the plan's other secrets, and the shipped plan carries a plain
+  `??rodeo_shipped_regcode` in its place, so the host never runs your command. Write the
+  source literally in `rodeo-plan.yaml` (not built by a Jinja template) for that to work.
+- Under `sudo` the environment is not passed on: `??env:` does not reach the deploy there.
+- For a customer, point `server:` at their RMT or SMLM server (`server:
+  https://rmt.example.com`): hosts register against it, and the customer's SCC code stays
+  inside their network instead of in your plan or on your laptop.
+
 On the host, from the lab directory:
 
 ```bash
@@ -506,8 +558,8 @@ On a cloud target the block also changes the image and the destroy step:
   creates anything.
 - The host is registered before rodeo is installed on it: a BYOS image has no
   repositories, and the installer adds `python3`, `python3-pip` and `git` with zypper.
-  The laptop ships the regcode, server and email in the plan's tar (a 0600 file, never
-  on the command line), the host runs `suseconnect -r -` with the regcode on stdin,
+  The laptop ships the regcode (the `x86_64` one when `regcode` is a mapping), server
+  and email in the plan's tar (a 0600 file, never on the command line), the host runs `suseconnect -r -` with the regcode on stdin,
   writes `.rodeo-registration.json` and deletes the file. A host that is already
   registered is left as it is. Products, patterns and packages are added by the
   host's own `rodeo up`, as on bare metal. The laptop does not wait for the image's

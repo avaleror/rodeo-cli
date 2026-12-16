@@ -36,12 +36,13 @@ def billed_hours(seconds: float, platform: str | None, *, before: float = 0.0) -
     return float(started - math.ceil(before / 3600))
 
 
-def _price(key: str, fields: dict[str, str], unit: str, *, service: str = "AmazonEC2",
+def _price(key: str, fields: dict[str, str], unit: str | tuple[str, ...], *, service: str = "AmazonEC2",
            client: Any = None, cache_path: Path | None = None,
            now: datetime | None = None) -> float | None:
-    """The first non-zero on-demand price in *unit* for *fields*, from the AWS Pricing API,
-    cached a week under *key*. None on no access, no network or no match."""
+    """The first non-zero on-demand price in *unit* (or any of the units) for *fields*,
+    from the AWS Pricing API, cached a week under *key*. None on no access, no network or no match."""
     now = now or datetime.now(timezone.utc)
+    units = (unit,) if isinstance(unit, str) else unit
     path = cache_path or rodeo_dir() / "cache" / "aws-prices.json"
     try:
         cache = json.loads(path.read_text())
@@ -61,7 +62,7 @@ def _price(key: str, fields: dict[str, str], unit: str, *, service: str = "Amazo
             for term in terms.values():
                 for dim in term["priceDimensions"].values():
                     usd = float(dim["pricePerUnit"]["USD"])
-                    if dim.get("unit") == unit and usd > 0:
+                    if dim.get("unit") in units and usd > 0:
                         cache = cache if isinstance(cache, dict) else {}
                         cache[key] = {"usd": usd, "time": now.isoformat()}
                         path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,9 +88,12 @@ def aws_hourly(region: str, instance_type: str, platform: str, *, client: Any = 
 def aws_ebs_hourly(region: str, volume_type: str, *, client: Any = None,
                    cache_path: Path | None = None, now: datetime | None = None) -> float | None:
     """USD per GiB per hour of an EBS volume: the GB-month price over 730 hours.
-    Only the size is priced: gp3 IOPS and throughput above the free baseline are not."""
-    fields = {"productFamily": "Storage", "volumeApiName": volume_type, "regionCode": region}
-    month = _price(f"{region}/ebs/{volume_type}", fields, "GB-Mo",
+    Only the size is priced: gp3 IOPS and throughput above the free baseline are not.
+    The Pricing API also lists a Multi-AZ product per type at twice the price, so the
+    filter asks for single-AZ; it names the unit GB-Mo for some types and GB-month for others."""
+    fields = {"productFamily": "Storage", "volumeApiName": volume_type, "regionCode": region,
+              "ebsAzConfiguration": "single-az"}
+    month = _price(f"{region}/ebs/{volume_type}", fields, ("GB-Mo", "GB-month"),
                    client=client, cache_path=cache_path, now=now)
     return None if month is None else month / HOURS_PER_MONTH
 

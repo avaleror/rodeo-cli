@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.48.0](https://github.com/avaleror/rodeo-cli/compare/v0.47.0...v0.48.0) (2026-12-16)
+
+
+### Features
+
+* **cost:** add EBS volume size and public IPv4 to the AWS cost estimate ([#423](https://github.com/avaleror/rodeo-cli/issues/423)) ([#424](https://github.com/avaleror/rodeo-cli/issues/424)) ([0c22e16](https://github.com/avaleror/rodeo-cli/commit/0c22e16abbf5562dcaa871871e207a8263614910))
+* **lever:** bundled suse-edge and suse-telco plans on lever ([#426](https://github.com/avaleror/rodeo-cli/issues/426)) ([1e3a780](https://github.com/avaleror/rodeo-cli/commit/1e3a7804965cef9105b43f8b498f3c43a3c819f3))
+* **registration:** BYOS image on AWS and deregister on cloud destroy ([#417](https://github.com/avaleror/rodeo-cli/issues/417)) ([#427](https://github.com/avaleror/rodeo-cli/issues/427)) ([80c639f](https://github.com/avaleror/rodeo-cli/commit/80c639f6fba68b092b0ebff177ddbb6d64bacab8))
+* **registration:** parse the registration block and register with suseconnect ([#417](https://github.com/avaleror/rodeo-cli/issues/417)) ([#420](https://github.com/avaleror/rodeo-cli/issues/420)) ([006af4d](https://github.com/avaleror/rodeo-cli/commit/006af4d561e64e1fe246bba53566e699ad66ae21))
+* **registration:** register the host in rodeo up, rodeo registration command ([#417](https://github.com/avaleror/rodeo-cli/issues/417)) ([#425](https://github.com/avaleror/rodeo-cli/issues/425)) ([983ab91](https://github.com/avaleror/rodeo-cli/commit/983ab91c3a381769dba98f0aa3f3e6e3ce60cb71))
+* **registration:** support transactional hosts with transactional-update ([#417](https://github.com/avaleror/rodeo-cli/issues/417)) ([#431](https://github.com/avaleror/rodeo-cli/issues/431)) ([de18524](https://github.com/avaleror/rodeo-cli/commit/de18524383ced1901c08a8134f24aeb1814f0602))
+
+
+### Bug Fixes
+
+* **player:** stop saying 'Checking your work' while the next chapter sets up ([#377](https://github.com/avaleror/rodeo-cli/issues/377)) ([4968afc](https://github.com/avaleror/rodeo-cli/commit/4968afc2ac7c83e1d667513ff4533147546810c4))
+* **pricing:** price single-AZ EBS and read GB-month units ([#423](https://github.com/avaleror/rodeo-cli/issues/423)) ([#430](https://github.com/avaleror/rodeo-cli/issues/430)) ([b6edf36](https://github.com/avaleror/rodeo-cli/commit/b6edf364ed96dc4dac36b251f98c3b320b764353))
+* **registration:** deregister cloud images with registercloudguest --clean ([#417](https://github.com/avaleror/rodeo-cli/issues/417)) ([#429](https://github.com/avaleror/rodeo-cli/issues/429)) ([209aa72](https://github.com/avaleror/rodeo-cli/commit/209aa7203053409c96409f87c4f1f83cf22a2ecc))
+* **secrets:** keep shipped secrets when the host's file lacks the harvester keys ([#417](https://github.com/avaleror/rodeo-cli/issues/417)) ([#428](https://github.com/avaleror/rodeo-cli/issues/428)) ([dae785f](https://github.com/avaleror/rodeo-cli/commit/dae785f1359da4e18c9c43ee0a53489c261a0037))
+
 ## [0.47.0](https://github.com/avaleror/rodeo-cli/compare/v0.46.1...v0.47.0) (2026-12-15)
 
 

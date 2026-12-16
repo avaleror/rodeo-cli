@@ -51,6 +51,11 @@ _MAX_DIR_BYTES = 8 * 1024 * 1024
 # host's ~/.rodeo/secrets.yaml, so the host deploys with the passwords the
 # operator already has locally instead of generating its own.
 _SHIPPED_SECRETS = ".rodeo-shipped-secrets.yaml"
+# A plan with a `registration:` block on a host with no repositories yet (a BYOS image):
+# the laptop ships what `suseconnect -r` needs (regcode, server, email, one per line) in
+# the same tar under this name, and the script registers the host before install.sh
+# runs zypper. Deleted on the host right after use, on success and on failure.
+_PREREGISTER = ".rodeo-preregister"
 
 
 def on_ec2(*, timeout: float = 0.4) -> bool:
@@ -287,6 +292,7 @@ def remote_up_script(
     target: str = "aws",
     log_name: str | None = None,
     player: str = "",
+    preregister: bool = False,
 ) -> str:
     """Bootstrap + remote ``rodeo up --target aws`` (phases still run as baremetal).
 
@@ -329,7 +335,14 @@ def remote_up_script(
     install (see rodeo.player.setup.setup_command). Both run as one job, so the host keeps
     one log and the deploy one exit code; without it the job is ``rodeo up`` alone, byte for
     byte as before.
+
+    *preregister*: the shipped tar carries the plan's registration (see
+    preregister_fragment): the host is registered before the bootstrap installs rodeo with
+    zypper. Requires *ship_plan*. Without it the script is byte for byte as before.
     """
+    if preregister and not ship_plan:
+        raise ConfigError("registration: the host is registered from the shipped plan, "
+                          "and this deploy ships none")
     lab = shlex.quote(lab_dir)
     remote_target = shlex.quote(target)
     base = _log_base(log_name or target)
@@ -355,9 +368,12 @@ def remote_up_script(
     # Fragments built in hostjob from the flattened log stem and fixed text.
     prelude_q = hostjob.pidfile_prelude(base, detach=detach)
     job_q = hostjob.detached_job(up, base) if detach else hostjob.followed_job(up)
+    # Built from shlex.quote'd paths and fixed text (see preregister_fragment).
+    prereg_q = preregister_fragment(lab_dir) if preregister else ""
     return (
         "set -euo pipefail; "
         f"{unpack}"
+        f"{prereg_q}"
         f"{bootstrap_fragment(install_url=install_url, ref=ref)}; "
         f"mkdir -p {lab}; "
         f"{prelude_q}"
@@ -368,6 +384,54 @@ def remote_up_script(
         'rm -f "$exitf"; '
         f"{job_q}"
     )
+
+
+def preregister_fragment(lab_dir: str) -> str:
+    """Shell that registers the host from the shipped _PREREGISTER file, then deletes it.
+
+    Runs only when the file is there. Already registered (``suseconnect --status``):
+    nothing to do. Otherwise ``suseconnect -r -`` with the regcode piped from the file's
+    first line (never argv, a variable or the script text), ``--url``/``-e`` as
+    registration.register_commands builds them; on success the lab gets the same mark
+    registration.host_step writes. The file is removed on every path; a failure stops
+    the script. Products, patterns and packages stay in the host's ``rodeo up``.
+    """
+    from ..registration import MARK
+
+    pre = shlex.quote(f"{lab_dir}/{_PREREGISTER}")
+    mark = shlex.quote(f"{lab_dir}/{MARK}")
+    body = (
+        'st="$(suseconnect --status 2>/dev/null || true)"; '
+        "if printf '%s' \"$st\" | grep -E '\"status\" *: *\"Registered\"' >/dev/null; then "
+        "echo 'rodeo: host already registered'; else "
+        "a=(-r -); "
+        f'srv="$(sed -n 2p {pre})"; em="$(sed -n 3p {pre})"; '
+        'if [ -n "$srv" ] && [ "$srv" != scc ]; then a+=(--url "$srv"); fi; '
+        'if [ -n "$em" ]; then a+=(-e "$em"); fi; '
+        f'head -n 1 {pre} | suseconnect "${{a[@]}}"; '
+        'now="$(date -u +%Y-%m-%dT%H:%M:%S+00:00)"; '
+        "umask 077; "
+        'printf \'{\\n  "server": "%s",\\n  "registered_by": "rodeo",\\n  '
+        '"registered_at": "%s"\\n}\\n\' "${srv:-scc}" "$now" '
+        f"> {mark}; "
+        "echo 'rodeo: host registered'; fi"
+    )
+    return (
+        # Not `( ... ) || rc=$?`: bash ignores set -e inside a list like that.
+        f"if [ -f {pre} ]; then set +e; ( set -euo pipefail; {body} ); rc=$?; set -e; "
+        f"rm -f {pre}; if [ \"$rc\" -ne 0 ]; then "
+        "echo 'rodeo: registration failed before installing rodeo' >&2; exit \"$rc\"; fi; fi; "
+    )
+
+
+def preregister_payload(cfg: dict[str, Any]) -> bytes | None:
+    """The _PREREGISTER file's content for *cfg* (loaded with secrets), or None without a block."""
+    from ..registration import parse
+
+    reg = parse(cfg)
+    if reg is None:
+        return None
+    return f"{reg.regcode}\n{reg.server}\n{reg.email}\n".encode()
 
 
 _followed_job = hostjob.followed_job
@@ -446,7 +510,7 @@ def plan_dir_files(lab: Path) -> list[Path]:
     return found
 
 
-def pack_plan_files(lab: Path, *, with_secrets: bool = False) -> str:
+def pack_plan_files(lab: Path, *, with_secrets: bool = False, preregister: bytes | None = None) -> str:
     """Base64 tar of the lab's plan files (root-owned, 0600) for the remote.
 
     The rodeo's own chapters and their scripts (``story/``, ``checks/``) travel with the
@@ -455,6 +519,8 @@ def pack_plan_files(lab: Path, *, with_secrets: bool = False) -> str:
     *with_secrets* adds the laptop's values for the secrets the plan
     references (see shipped_secrets) so laptop and host share one set of
     passwords for them.
+
+    *preregister* adds the _PREREGISTER file (see preregister_payload).
     """
     buf = io.BytesIO()
 
@@ -474,6 +540,8 @@ def pack_plan_files(lab: Path, *, with_secrets: bool = False) -> str:
             secrets = shipped_secrets(lab)
             if secrets:
                 _add(_SHIPPED_SECRETS, yaml.safe_dump(secrets, sort_keys=True).encode())
+        if preregister is not None:
+            _add(_PREREGISTER, preregister)
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
@@ -510,6 +578,7 @@ def run_remote_up(
     provider_cfg = _provider_cfg(cfg)
     lab_dir = str(lab_dir or provider_cfg.get("lab_dir") or DEFAULT_LAB_DIR)
     install_url, resolved_ref = resolve_install_source(provider_cfg, ref=ref)
+    prereg = preregister_payload(cfg)
     script = remote_up_script(
         lab_dir=lab_dir,
         profile=profile,
@@ -520,10 +589,11 @@ def run_remote_up(
         target=target,
         log_name=log_name,
         player=player,
+        preregister=prereg is not None,
     )
     extra: dict[str, Any] = {}
     if plan_dir is not None:
-        extra["stdin"] = pack_plan_files(plan_dir, with_secrets=True)
+        extra["stdin"] = pack_plan_files(plan_dir, with_secrets=True, preregister=prereg)
     result = run_remote(
         inv,
         fh,
@@ -718,6 +788,10 @@ def _provision_and_run(
     # cost nothing. Validating it at first use would reject it only after an
     # i7i is already running and billing.
     resolve_install_source(_provider_cfg(cfg), ref=ref)
+    # Same for registration: the host is registered from the shipped plan (#417).
+    if preregister_payload(cfg) is not None and plan_dir is None:
+        raise ConfigError("registration: the host is registered from the shipped plan, "
+                          "and this deploy ships none")
     host = provision_primary(cfg, get_provider_fn=get_provider_fn)
     lab_dir = str(_provider_cfg(cfg).get("lab_dir") or DEFAULT_LAB_DIR)
     # The host runs `rodeo up --target <aws|gcp>`: it detects that it *is* that cloud's

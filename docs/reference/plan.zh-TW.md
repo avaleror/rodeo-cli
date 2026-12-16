@@ -474,11 +474,11 @@ rodeo registration deregister --force  # 即使不是 rodeo 註冊的也取消�
 - **GCP**：rodeo 不會猜測 BYOS 映像檔。有 `registration:` 時，請將 `provider.image_family`
   （若不是 `suse-cloud`，也設定 `provider.image_project`）或 `provider.image` 設為 SLES BYOS
   映像檔；否則 `rodeo up` 會在建立任何資源前停止。
-- 在 BYOS 主機上，筆電不會等待映像檔的套件庫：在 `rodeo up` 註冊主機之前並沒有套件庫。
-- 尚未實機驗證：rodeo 會在主機自己的 `rodeo up` 註冊主機之前先安裝到主機上，安裝程式會用 zypper
-  安裝 `python3`、`python3-pip` 與 `git`。在沒有套件庫的 BYOS 映像檔上，若缺少其中任何一個，
-  此步驟會失敗，部署會在註冊前停止。在 AWS 上執行 BYOS 路徑是發行關卡（見 [Releasing](../releasing.md)）；
-  通過之前，若雲端部署不能失敗，請用 `provider.ami_name_filter` 固定 PAYG 映像檔。
+- 主機會在安裝 rodeo 之前先註冊：BYOS 映像檔沒有套件庫，而安裝程式會用 zypper 安裝
+  `python3`、`python3-pip` 與 `git`。筆電把 regcode、伺服器與 email 放在計畫的 tar 中
+  （0600 檔案，從不出現在命令列），主機以 stdin 傳入 regcode 執行 `suseconnect -r -`，
+  寫入 `.rodeo-registration.json` 後刪除該檔案。已註冊的主機維持原樣。產品、patterns 與套件
+  由主機自己的 `rodeo up` 加入，與實體機相同。在 BYOS 主機上，筆電不會等待映像檔的套件庫。
 - `rodeo destroy --cloud` 會先透過 SSH 在主機上執行 `rodeo registration deregister`
   釋放訂閱，再終止主機。這是盡力而為：無法連線的主機仍會被終止，並顯示指名該主機的警告。
   看到警告時，請到 SCC（或你的 RMT/SMLM 伺服器）檢查該系統。沒有此區塊時，destroy 從不連線到主機。

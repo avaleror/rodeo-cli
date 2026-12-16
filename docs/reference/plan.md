@@ -494,14 +494,14 @@ On a cloud target the block also changes the image and the destroy step:
   `provider.image_family` (and `provider.image_project` when it is not `suse-cloud`),
   or `provider.image`, to a SLES BYOS image; otherwise `rodeo up` stops before it
   creates anything.
-- The laptop does not wait for the image's repositories on a BYOS host: there are none
-  until `rodeo up` registers it.
-- Not yet verified live: rodeo is installed on the host before the host's own
-  `rodeo up` registers it, and the installer adds `python3`, `python3-pip` and `git`
-  with zypper. On a BYOS image without repositories that step fails if any of them is
-  missing, and the deploy stops before registration. Running the BYOS path on AWS is a
-  release gate (see [Releasing](../releasing.md)); until it passes, pin a PAYG image
-  with `provider.ami_name_filter` if a cloud deploy must not fail.
+- The host is registered before rodeo is installed on it: a BYOS image has no
+  repositories, and the installer adds `python3`, `python3-pip` and `git` with zypper.
+  The laptop ships the regcode, server and email in the plan's tar (a 0600 file, never
+  on the command line), the host runs `suseconnect -r -` with the regcode on stdin,
+  writes `.rodeo-registration.json` and deletes the file. A host that is already
+  registered is left as it is. Products, patterns and packages are added by the
+  host's own `rodeo up`, as on bare metal. The laptop does not wait for the image's
+  repositories on a BYOS host.
 - `rodeo destroy --cloud` first runs `rodeo registration deregister` on the host over
   SSH, so the subscription is freed, then terminates it. This is best effort: a host
   that cannot be reached is still terminated, with a warning naming it. Check the

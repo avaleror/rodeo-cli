@@ -149,3 +149,145 @@ def test_ssh_runner_runs_in_the_lab_dir(monkeypatch):
     rc = lifecycle._ssh_runner(dep)(dep.store.load()[0], ["sudo", "rodeo", "registration", "deregister"])
     assert rc == 0 and seen["host"] == "1.2.3.4" and seen["user"] == "ec2-user"
     assert seen["argv"] == ["bash", "-c", "cd '/root/my lab' && rodeo registration deregister"]
+
+
+# --------------------------------------------------------------------------- #
+# Round 2: register the host before install.sh runs zypper
+# --------------------------------------------------------------------------- #
+
+import base64  # noqa: E402
+import io  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+import tarfile  # noqa: E402
+
+from rodeo.providers import remote_up as ru  # noqa: E402
+
+REGCODE = "SECRET-REGCODE-123"
+CFG_REG = {"name": "lab", "provider": {"type": "aws"},
+           "registration": {"regcode": REGCODE, "server": "https://rmt.example.com",
+                            "email": "ops@example.com", "packages": ["tuned"]}}
+
+
+def _script(**kw):
+    return ru.remote_up_script(lab_dir="/root/lab", profile="test", ship_plan=True, **kw)
+
+
+def test_preregister_runs_before_the_installer():
+    script = _script(preregister=True)
+    boot = ru.bootstrap_fragment(install_url=ru._DEFAULT_INSTALL, ref=None)
+    assert script.index("suseconnect") < script.index(boot)
+    assert script.index("base64 -d") < script.index("suseconnect")
+
+
+def test_regcode_is_not_in_the_script(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(ru, "run_remote", lambda inv, fh, argv, **kw: seen.update(argv=argv, **kw)
+                        or type("R", (), {"ok": True, "rc": 0, "stdout": "", "stderr": ""})())
+    monkeypatch.setattr(ru, "pack_plan_files", lambda lab, **kw: seen.update(pack=kw) or "TAR")
+    monkeypatch.setattr(ru, "resolve_ssh_identity", lambda **kw: "/k")
+    ru.run_remote_up(CFG_REG, ProvisionedHost(id="h", ssh="1.2.3.4", public_ip="1.2.3.4"),
+                     plan_dir=ru.Path("/lab"))
+    script = seen["argv"][-1]
+    assert ".rodeo-preregister" in script
+    assert REGCODE not in script and REGCODE not in " ".join(seen["argv"])
+    assert REGCODE.encode() in seen["pack"]["preregister"]
+
+
+def _members(b64: str) -> dict[str, tarfile.TarInfo]:
+    with tarfile.open(fileobj=io.BytesIO(base64.b64decode(b64))) as tar:
+        return {m.name: m for m in tar.getmembers()}
+
+
+def test_packed_tar_holds_preregister_only_with_the_block(tmp_path):
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    (lab / "rodeo-plan.yaml").write_text("name: x\n")
+    without = _members(ru.pack_plan_files(lab, preregister=ru.preregister_payload({"name": "x"})))
+    assert ".rodeo-preregister" not in without
+    payload = ru.preregister_payload(CFG_REG)
+    assert payload == f"{REGCODE}\nhttps://rmt.example.com\nops@example.com\n".encode()
+    members = _members(ru.pack_plan_files(lab, preregister=payload))
+    assert members[".rodeo-preregister"].mode == 0o600
+
+
+def test_no_block_leaves_the_script_unchanged():
+    assert _script() == _script(preregister=False)
+    assert "preregister" not in _script() and "suseconnect" not in _script()
+
+
+def test_registration_without_shipped_plan_is_a_config_error():
+    with pytest.raises(ConfigError, match="registration"):
+        ru.remote_up_script(lab_dir="/root/lab", profile="t", preregister=True)
+    with pytest.raises(ConfigError, match="registration"):
+        ru.execute_aws_up(CFG_REG, plan_dir=None, get_provider_fn=lambda t: pytest.fail("provisioned"))
+
+
+def _run_fragment(tmp_path, *, registered: bool, fail: bool = False):
+    if not shutil.which("bash"):
+        pytest.skip("bash not available")
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    (lab / ".rodeo-preregister").write_bytes(ru.preregister_payload(CFG_REG))
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "calls"
+    status = '[{"identifier":"SLES","status":"Registered"}]' if registered else \
+        '[{"identifier":"SLES","status":"Not Registered"}]'
+    fake = bindir / "suseconnect"
+    fake.write_text(
+        "#!/bin/bash\n"
+        f'if [ "$1" = --status ]; then echo \'{status}\'; exit 0; fi\n'
+        f'echo "argv: $*" >> {log}; echo "stdin: $(cat)" >> {log}\n'
+        f"exit {1 if fail else 0}\n"
+    )
+    fake.chmod(0o755)
+    env = {"PATH": f"{bindir}:/usr/bin:/bin"}
+    proc = subprocess.run(
+        ["bash", "-c", "set -euo pipefail; " + ru.preregister_fragment(str(lab)) + "echo AFTER"],
+        env=env, text=True, capture_output=True,
+    )
+    return lab, log, proc
+
+
+def test_fragment_registers_and_writes_the_mark(tmp_path):
+    import json
+
+    lab, log, proc = _run_fragment(tmp_path, registered=False)
+    assert proc.returncode == 0, proc.stderr
+    assert "AFTER" in proc.stdout
+    calls = log.read_text()
+    assert "argv: -r - --url https://rmt.example.com -e ops@example.com" in calls
+    assert f"stdin: {REGCODE}" in calls
+    mark = lab / reg.MARK
+    data = json.loads(mark.read_text())
+    assert data["server"] == "https://rmt.example.com" and data["registered_by"] == "rodeo"
+    assert data["registered_at"].endswith("+00:00")
+    assert REGCODE not in mark.read_text()
+    assert oct(mark.stat().st_mode & 0o777) == "0o600"
+    assert reg.read_mark(lab) is not None
+    assert not (lab / ".rodeo-preregister").exists()
+
+
+def test_fragment_skips_an_already_registered_host(tmp_path):
+    lab, log, proc = _run_fragment(tmp_path, registered=True)
+    assert proc.returncode == 0, proc.stderr
+    assert not log.exists()
+    assert not (lab / reg.MARK).exists()
+    assert not (lab / ".rodeo-preregister").exists()
+
+
+def test_fragment_failure_stops_the_script_and_still_deletes_the_file(tmp_path):
+    lab, _, proc = _run_fragment(tmp_path, registered=False, fail=True)
+    assert proc.returncode != 0
+    assert "AFTER" not in proc.stdout
+    assert not (lab / reg.MARK).exists()
+    assert not (lab / ".rodeo-preregister").exists()
+    assert REGCODE not in proc.stdout + proc.stderr
+
+
+def test_fragment_does_nothing_without_the_file(tmp_path):
+    proc = subprocess.run(["bash", "-c", "set -euo pipefail; "
+                           + ru.preregister_fragment(str(tmp_path)) + "echo AFTER"],
+                          text=True, capture_output=True)
+    assert proc.returncode == 0 and "AFTER" in proc.stdout

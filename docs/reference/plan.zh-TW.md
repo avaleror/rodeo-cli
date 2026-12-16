@@ -462,7 +462,8 @@ rodeo registration deregister          # suseconnect -d，只在由 rodeo 註冊
 rodeo registration deregister --force  # 即使不是 rodeo 註冊的也取消註冊
 ```
 
-非 root 執行時兩者都會使用 sudo。
+非 root 執行時兩者都會使用 sudo。在 SUSE 雲端映像檔上（已安裝 `registercloudguest`），
+取消註冊會執行 `registercloudguest --clean` 而非 `suseconnect -d`。
 
 在雲端目標上，此區塊也會改變映像檔與銷毀步驟：
 

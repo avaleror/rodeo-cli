@@ -1,7 +1,7 @@
 """rodeo registration: the SLES host's suseconnect registration, on the host itself.
 
     rodeo registration status              # suseconnect --status, and whether rodeo registered it
-    rodeo registration deregister          # suseconnect -d, only when rodeo registered the host
+    rodeo registration deregister          # suseconnect -d (registercloudguest --clean on cloud images), only when rodeo registered the host
     rodeo registration deregister --force  # deregister even without rodeo's mark
 
 Both run suseconnect here, with sudo when not root.
@@ -65,7 +65,7 @@ def status_cmd(lab_dir: str | None) -> None:
 @click.option("--dir", "lab_dir", default=None, metavar="DIR", help="Lab directory (default: detected).")
 @click.option("--force", is_flag=True, help="Deregister even when rodeo did not register this host.")
 def deregister_cmd(lab_dir: str | None, force: bool) -> None:
-    """Deregister this host (`suseconnect -d`) when rodeo registered it."""
+    """Deregister this host (`suseconnect -d`, or `registercloudguest --clean` on cloud images) when rodeo registered it."""
     lab = _lab(lab_dir)
     if lab is None and not force:
         console.print("[red]✗  No lab here: run it in the lab, pass --dir, or use --force.[/red]")
@@ -74,8 +74,11 @@ def deregister_cmd(lab_dir: str | None, force: bool) -> None:
         console.print("Nothing to do: rodeo did not register this host for this lab "
                       "(--force deregisters anyway).")
         return
-    if registration.deregister_step(lab or Path.cwd(), registration.sudo_run, force=force):
+    reason: list[str] = []
+    if registration.deregister_step(lab or Path.cwd(), registration.sudo_run, force=force, reason=reason):
         console.print("[green]✓[/green]  Host deregistered.")
         return
-    console.print("[red]✗  suseconnect -d failed; the mark is kept so you can retry.[/red]")
+    console.print("[red]✗  Deregistration failed; the mark is kept so you can retry.[/red]")
+    for why in reason:
+        console.print(f"   {escape(why)}")
     raise SystemExit(1)

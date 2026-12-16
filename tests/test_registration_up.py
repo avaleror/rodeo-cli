@@ -10,6 +10,12 @@ from rodeo.config import ConfigError
 SECRET = "SECRET-REGCODE-123"
 
 
+@pytest.fixture(autouse=True)
+def _no_cloudguest(monkeypatch):
+    """Tests run the same on a SUSE cloud image as on a laptop."""
+    monkeypatch.setattr(reg.shutil, "which", lambda name: None)
+
+
 class FakeRun:
     def __init__(self, status="[]", fail=None):
         self.calls, self.status, self.fail = [], status, fail or {}
@@ -210,3 +216,28 @@ def test_runner_failure_line_comes_from_stderr(monkeypatch):
     with pytest.raises(ConfigError) as exc:
         reg.ensure(reg.parse(_cfg()), reg.default_run)
     assert "Invalid registration code" in str(exc.value) and SECRET not in str(exc.value)
+
+
+def test_deregister_reason_is_masked_and_cli_prints_it(tmp_path, monkeypatch):
+    from rodeo.commands import registration_cmd as cmd
+
+    monkeypatch.setattr(reg.shutil, "which",
+                        lambda name: "/usr/sbin/registercloudguest" if name == "registercloudguest" else None)
+    reg.host_step(_cfg(), tmp_path, FakeRun())
+    monkeypatch.setattr(reg, "sudo_run", FakeRun(fail={"registercloudguest --clean": "x\n[bold]nope[/bold]\n"}))
+    res = CliRunner().invoke(cmd.registration_cmd, ["deregister", "--dir", str(tmp_path)])
+    assert res.exit_code == 1
+    assert "registercloudguest --clean (exit 1): [bold]nope[/bold]" in res.output
+    assert (tmp_path / reg.MARK).exists()
+
+
+def test_deregister_step_exception_gives_reason_and_does_not_raise(tmp_path, monkeypatch):
+    monkeypatch.setattr(reg.shutil, "which", lambda name: None)
+    reg.host_step(_cfg(), tmp_path, FakeRun())
+
+    def boom(argv, stdin=None):
+        raise OSError("no sudo")
+
+    reason = []
+    assert reg.deregister_step(tmp_path, boom, reason=reason) is False
+    assert reason and reason[0].startswith("suseconnect -d") and "no sudo" in reason[0]

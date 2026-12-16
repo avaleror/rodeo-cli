@@ -303,12 +303,24 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
         if cannot_host:
             console.print(f"[dim]{cannot_host}: setting up the lab only.[/dim]\n")
 
-    if not control_plane and not cannot_host:
+    # A lab with a `registration:` block registers the host (registration.host_step)
+    # before install-deps, so a BYOS SLES host has its repos when the KVM stack goes in.
+    # That needs the lab's secrets, so host dependencies wait until after step 3.
+    # The lab may not exist yet: look at the plan step 2 will deploy (the profile's).
+    local_host = not control_plane and not cannot_host
+    registering = local_host and _plan_has_registration(_planned_lab(lab, profile))
+    deps_done = False
+    if local_host:
         _print_host(host)
         # 1. Host dependencies.
-        if not _ensure_host_ready(host, assume_yes):
+        if registering:
+            console.print("[dim]This lab registers the host (registration:): host dependencies "
+                          "are installed after registration, at deploy time.[/dim]")
+        elif not _ensure_host_ready(host, assume_yes):
             raise SystemExit(1)
-        host = detect_host()  # re-read after any install
+        else:
+            deps_done = True
+            host = detect_host()  # re-read after any install
     else:
         console.print(
             f"[dim]{_CLOUD_LABEL.get(str(deployment_target), 'Cloud')} control plane — will "
@@ -372,6 +384,17 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
     if provisioner and lab is not None:
         _save_provisioner(lab, provisioner)
 
+    if local_host:
+        # Step 2 settled the lab: its own plan decides (the guess at step 1 may be off).
+        registering = _plan_has_registration(lab)
+        if registering and deps_done:
+            console.print("[yellow]⚠  This lab registers the host (registration:), but host "
+                          "dependencies were already installed: registering now.[/yellow]")
+        elif not registering and not deps_done:
+            if not _ensure_host_ready(host, assume_yes):
+                raise SystemExit(1)
+            host = detect_host()
+
     # 3. Secrets — silent, file-based.
     _, _, created = ensure_secrets_file()
     where = "~/.rodeo/secrets.yaml"
@@ -426,6 +449,10 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
                 _plan_data["deployment_target"] = deployment_target
                 with keep_trust(lab):
                     write_lab_file(lab, "rodeo-plan.yaml", _yaml.dump(_plan_data, default_flow_style=False), 0o644)
+
+    if registering:
+        assert lab is not None
+        _register_host(lab, host, assume_yes)
 
     if not is_root():
         console.print("\n[bold]Switching to root for the install[/bold] (sudo)…")
@@ -1001,6 +1028,60 @@ def _print_host(host: dict) -> None:
     t.add_row("Nested virt", "[green]on[/green]" if host["nested"] else "[yellow]off/unknown[/yellow]")
     t.add_row("Package mgr", host["pkg_mgr"])
     console.print(t)
+
+
+def _planned_lab(lab: Path | None, profile: str | None) -> Path | None:
+    """The config-dir whose plan step 2 will deploy: the lab's, else the profile's source."""
+    if lab is not None and (lab / "rodeo-plan.yaml").is_file():
+        return lab
+    if not profile:
+        return lab
+    from ..labseed import resolve_profile_source
+
+    try:
+        return resolve_profile_source(profile)
+    except FileNotFoundError:
+        return lab
+
+
+def _plan_has_registration(lab: Path | None) -> bool:
+    """Whether the lab's plan carries a `registration:` block (read raw: no secrets needed)."""
+    import yaml as _yaml
+
+    if lab is None or not (lab / "rodeo-plan.yaml").exists():
+        return False
+    try:
+        plan = _yaml.safe_load((lab / "rodeo-plan.yaml").read_text()) or {}
+    except (OSError, _yaml.YAMLError):
+        return False
+    return isinstance(plan, dict) and plan.get("registration") is not None
+
+
+def _register_host(lab: Path, host: dict, assume_yes: bool) -> None:
+    """Register with suseconnect, install the KVM stack, then the block's extra packages."""
+    from .. import registration
+
+    try:
+        cfg = load_config("rodeo-plan.yaml", config_dir=str(lab), secrets="all")
+        console.print("\n[bold]Registering this host[/bold] (suseconnect)…")
+        result = registration.host_step(cfg, lab, registration.sudo_run)
+    except ValueError as exc:
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
+        raise SystemExit(1)
+    if result == "registered":
+        console.print("[green]✓[/green]  Host registered (rodeo registration deregister undoes it).")
+    else:
+        console.print("[green]✓[/green]  Host already registered: left as it is.")
+
+    if not _ensure_host_ready(host, assume_yes):
+        raise SystemExit(1)
+
+    try:
+        if registration.extras_step(cfg, registration.sudo_run):
+            console.print("[green]✓[/green]  Installed the registration block's patterns and packages.")
+    except ValueError as exc:
+        console.print(f"[red]✗  {escape(str(exc))}[/red]")
+        raise SystemExit(1)
 
 
 def _ensure_host_ready(host: dict, assume_yes: bool) -> bool:

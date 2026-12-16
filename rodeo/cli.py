@@ -54,6 +54,7 @@ _COMMANDS: dict[str, tuple[str, str]] = {
     "mcp": ("mcp_cmd", "mcp_cmd"),
     "agent-setup": ("agent_setup_cmd", "agent_setup_cmd"),
     "player": ("player_cmd", "player_cmd"),
+    "registration": ("registration_cmd", "registration_cmd"),
 }
 
 

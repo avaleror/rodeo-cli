@@ -444,6 +444,45 @@ All credential values must use `??` placeholders. Plain text passwords in plan f
 
 `rodeo up` and `rodeo init` generate random values and write them to `~/.rodeo/secrets.yaml` (chmod 600). Never commit that file.
 
+### `registration`: registering SLES hosts
+
+Optional. For a SLES KVM host that is not registered yet (a BYOS cloud image, a fresh
+bare-metal install), `rodeo up` registers it with `suseconnect` before it installs the
+KVM stack, so the host has its repositories first. Without this block nothing changes.
+
+```yaml
+registration:
+  regcode: ??scc_regcode            # asked for once, like other operator secrets
+  server: scc                       # or the https:// URL of an RMT or SMLM server
+  email: ops@example.com            # optional
+  products: [sle-module-python3/16.0/x86_64]   # optional extra modules
+  patterns: [kvm_server]            # optional, installed after the KVM stack
+  packages: [tuned]                 # optional, installed after the KVM stack
+```
+
+- The order on the host is: `suseconnect` (base product, then each of `products`),
+  then `rodeo install-deps`, then `zypper install` of `patterns` and `packages`.
+- `rodeo up` never generates `??scc_regcode`: it asks for it (or, with `--yes`, stops
+  and tells you to add it to `~/.rodeo/secrets.yaml`). The regcode goes to `suseconnect`
+  on stdin only; it never shows up in a command line, a log, the lab or an error.
+- A host that is already registered is left as it is. When rodeo did the registration, it
+  writes `.rodeo-registration.json` (0600: server and time, no regcode) into the lab.
+- It runs wherever `rodeo up` deploys locally: bare metal, and the AWS, GCP or remote
+  host that `rodeo up --target aws|gcp|remote` drives (the laptop itself is never
+  registered).
+- A failed step stops `rodeo up` with the step and the last line `suseconnect` or
+  `zypper` printed, for example a wrong regcode or no route to the server.
+
+On the host, from the lab directory:
+
+```bash
+rodeo registration status              # suseconnect --status as a table, and whether rodeo registered it
+rodeo registration deregister          # suseconnect -d, only when rodeo registered the host
+rodeo registration deregister --force  # deregister even when rodeo did not register it
+```
+
+Both use sudo when not run as root.
+
 ### `player`
 
 Optional. The [lab player](../player.md) for a lab that carries its own chapters

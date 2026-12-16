@@ -430,6 +430,40 @@ Local SSD 以 375 GiB 的 NVMe 磁碟提供，超過 8 vCPU 的機型會有好�
 
 `rodeo up` 與 `rodeo init` 會產生隨機值，並寫入 `~/.rodeo/secrets.yaml`（chmod 600）。絕對不要 commit 這個檔案。
 
+### `registration`：註冊 SLES 主機 { #registration-registering-sles-hosts }
+
+選用。對於尚未註冊的 SLES KVM 主機（BYOS 雲端映像、全新安裝的實體機），`rodeo up`
+會在安裝 KVM 套件之前先用 `suseconnect` 註冊主機，讓主機先有軟體庫。沒有這個區塊時，一切照舊。
+
+```yaml
+registration:
+  regcode: ??scc_regcode            # 像其他 operator secret 一樣只詢問一次
+  server: scc                       # 或 RMT / SMLM 伺服器的 https:// URL
+  email: ops@example.com            # 選用
+  products: [sle-module-python3/16.0/x86_64]   # 選用的額外模組
+  patterns: [kvm_server]            # 選用，在 KVM 套件之後安裝
+  packages: [tuned]                 # 選用，在 KVM 套件之後安裝
+```
+
+- 主機上的順序：`suseconnect`（基本產品，再來是每個 `products`），接著 `rodeo install-deps`，
+  最後用 `zypper install` 安裝 `patterns` 與 `packages`。
+- `rodeo up` 從不產生 `??scc_regcode`：它會詢問（使用 `--yes` 時則停止並請你加到
+  `~/.rodeo/secrets.yaml`）。regcode 只透過 stdin 傳給 `suseconnect`，不會出現在命令列、日誌、lab 或錯誤訊息中。
+- 已註冊的主機維持原樣。由 rodeo 註冊時，會在 lab 中寫入 `.rodeo-registration.json`（0600：伺服器與時間，不含 regcode）。
+- 只要 `rodeo up` 在本機部署就會執行：實體機，以及 `rodeo up --target aws|gcp|remote`
+  所操作的 AWS、GCP 或遠端主機（筆電本身從不註冊）。
+- 步驟失敗時，`rodeo up` 會停止並顯示該步驟及 `suseconnect` 或 `zypper` 輸出的最後一行，例如 regcode 錯誤或連不到伺服器。
+
+在主機上的 lab 目錄中：
+
+```bash
+rodeo registration status              # 以表格顯示 suseconnect --status，以及是否由 rodeo 註冊
+rodeo registration deregister          # suseconnect -d，只在由 rodeo 註冊時
+rodeo registration deregister --force  # 即使不是 rodeo 註冊的也取消註冊
+```
+
+非 root 執行時兩者都會使用 sudo。
+
 ### `player`
 
 選用。給自備章節（`story/`）的 lab 用的 [lab player](../player.md)：部署成功後，不論是哪一種

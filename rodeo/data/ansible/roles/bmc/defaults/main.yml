@@ -18,3 +18,5 @@ bmc_allowed_instances: []
 bmc_dir: /etc/rodeo/sushy
 bmc_service: rodeo-sushy
 bmc_libvirt_uri: "qemu:///system"
+# libvirt pool sushy puts virtual-media ISOs in. Lever labs pass lever's pool.
+bmc_storage_pool: default

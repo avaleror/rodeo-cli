@@ -67,3 +67,24 @@ def test_lever_network_name_reaches_bmc_but_not_the_vms_role():
     assert 'vars_data["libvirt_network_name"]' not in src
     bmc = (Path(runner.__file__).parent.parent / "data/ansible/roles/bmc/tasks/main.yml").read_text()
     assert "bmc_network_name" in bmc
+
+
+def test_sushy_uses_levers_pool_on_lever_labs():
+    """sushy-tools looks up a 'default' pool for virtual media unless told otherwise, and
+    lever labs only have lever's pool: telco site-host inspection failed on AWS (v0.48.0)."""
+    import inspect
+
+    import jinja2
+
+    from rodeo.engine import runner
+    from rodeo.lever.render import POOL
+
+    assert 'vars_data["bmc_storage_pool"] = POOL' in inspect.getsource(runner)
+    role = Path(runner.__file__).parent.parent / "data/ansible/roles/bmc"
+    assert "bmc_storage_pool: default" in (role / "defaults/main.yml").read_text()
+    env = jinja2.Environment()
+    env.filters["to_json"] = __import__("json").dumps
+    tpl = env.from_string((role / "templates/sushy-emulator.conf.j2").read_text())
+    conf = tpl.render(bmc_listen_ip="192.168.122.1", bmc_port=8000, bmc_libvirt_uri="qemu:///system",
+                      bmc_allowed_instances=[], bmc_storage_pool=POOL)
+    assert f"SUSHY_EMULATOR_STORAGE_POOL = '{POOL}'" in conf

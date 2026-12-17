@@ -5,6 +5,8 @@ SUSHY_EMULATOR_SSL_CERT = '/etc/sushy/sushy.crt'
 SUSHY_EMULATOR_SSL_KEY = '/etc/sushy/sushy.key'
 SUSHY_EMULATOR_AUTH_FILE = '/etc/sushy/htpasswd'
 SUSHY_EMULATOR_LIBVIRT_URI = '{{ bmc_libvirt_uri }}'
+# Pool for virtual-media ISOs: it must exist ('default' on the Ansible path, lever's on lever).
+SUSHY_EMULATOR_STORAGE_POOL = '{{ bmc_storage_pool }}'
 # Honour Ironic's boot-device requests, as real hardware does.
 SUSHY_EMULATOR_IGNORE_BOOT_DEVICE = False
 # Ironic serves virtual-media ISOs with a self-signed cert.

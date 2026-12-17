@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.49.0](https://github.com/avaleror/rodeo-cli/compare/v0.48.0...v0.49.0) (2026-12-17)
+
+
+### Features
+
+* **registration:** regcode per architecture and documented safe sources ([#417](https://github.com/avaleror/rodeo-cli/issues/417)) ([#432](https://github.com/avaleror/rodeo-cli/issues/432)) ([4fbf5b7](https://github.com/avaleror/rodeo-cli/commit/4fbf5b70c80939308c234e43c80cd21e6cfad7b6))
+
+
+### Bug Fixes
+
+* **telco:** point sushy-tools at lever's pool on lever labs ([#435](https://github.com/avaleror/rodeo-cli/issues/435)) ([b9b9f12](https://github.com/avaleror/rodeo-cli/commit/b9b9f129f8f73ac208cf71e9889c25563285fa3a))
+
 ## [0.48.0](https://github.com/avaleror/rodeo-cli/compare/v0.47.0...v0.48.0) (2026-12-16)
 
 

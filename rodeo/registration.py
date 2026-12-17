@@ -23,6 +23,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -172,6 +173,10 @@ def transactional() -> bool:
         return False
 
 
+def _is_transactional() -> bool:
+    return transactional()  # looked up at call time, so tests can patch transactional
+
+
 def register_commands(reg: Registration, transactional: bool = False,
                       ) -> list[tuple[list[str], str | None]]:
     """argv + stdin pairs: base registration (regcode on stdin), then each product."""
@@ -245,18 +250,20 @@ def ensure(
     run: Runner | None = None,
     install: bool = True,
     on_registered: Callable[[], None] | None = None,
+    transactional: bool | None = None,
 ) -> str:
     """Register unless already registered, add products, install extras (unless install=False).
 
     Returns "registered" or "skipped" (base registration already in place).
     ``on_registered`` runs right after base registration succeeds, before any
     product step, so a later failure still leaves a trace of what rodeo did.
+    ``transactional`` None detects this host; True/False is used as given (a guest).
     """
     run = run or default_run
     rc, out = run(["suseconnect", "--status"])  # read only: works on transactional hosts too
     already = rc == 0 and is_registered(out)
 
-    tu = transactional()
+    tu = _is_transactional() if transactional is None else transactional
     cmds = register_commands(reg, tu)
     base = cmds[0][0]
     if already:
@@ -307,12 +314,13 @@ def host_step(cfg: dict, lab_dir: str | Path, run: Runner | None = None) -> str:
     return ensure(reg, run, install=False, on_registered=mark)
 
 
-def extras_step(cfg: dict, run: Runner | None = None) -> bool:
+def extras_step(cfg: dict, run: Runner | None = None, transactional: bool | None = None) -> bool:
     """Install the block's patterns and packages (after install-deps). True when they ran.
 
     On a transactional host they go into a new snapshot, active after a reboot."""
     reg = parse(cfg)
-    argv = install_command(reg, transactional()) if reg is not None else None
+    tu = _is_transactional() if transactional is None else transactional
+    argv = install_command(reg, tu) if reg is not None else None
     if argv is None:
         return False
     rc, out = (run or default_run)(argv, stdin=None)
@@ -321,9 +329,9 @@ def extras_step(cfg: dict, run: Runner | None = None) -> bool:
     return True
 
 
-def read_mark(lab_dir: str | Path) -> dict | None:
+def read_mark(lab_dir: str | Path, name: str = MARK) -> dict | None:
     """The lab's registration mark, or None when rodeo did not register this host."""
-    path = Path(lab_dir) / MARK
+    path = Path(lab_dir) / name
     if path.is_symlink() or not path.is_file():
         return None
     try:
@@ -406,20 +414,20 @@ def status_rows(status_json: str) -> list[tuple[str, str, str]]:
             for p in products if isinstance(p, dict)]
 
 
-def _write_mark(lab: Path, text: str) -> None:
+def _write_mark(lab: Path, text: str, name: str = MARK) -> None:
     from .config import keep_trust
     from .labfs import write_lab_file
 
     with keep_trust(lab):
-        write_lab_file(lab, MARK, text, 0o600)
+        write_lab_file(lab, name, text, 0o600)
 
 
-def _remove_mark(lab: Path) -> None:
+def _remove_mark(lab: Path, name: str = MARK) -> None:
     from .config import keep_trust
 
     with keep_trust(lab):
         try:
-            (lab / MARK).unlink()
+            (lab / name).unlink()
         except FileNotFoundError:
             pass
 
@@ -452,3 +460,125 @@ def sudo_run(argv: list[str], stdin: str | None = None) -> tuple[int, str]:
     except FileNotFoundError as exc:
         return 127, f"{exc.filename}: command not found"
     return _output(proc)
+
+
+# --------------------------------------------------------------------------- #
+# Guests: lab VMs and other machines, over SSH
+# --------------------------------------------------------------------------- #
+
+def _command_runner(build: Callable[[str], list[str]]) -> Runner:
+    """A Runner that runs `sudo -n ARGV` through the ssh argv *build* makes from the
+    remote command line. stdin (the regcode) goes to the ssh process, never argv."""
+    def run(argv: list[str], stdin: str | None = None) -> tuple[int, str]:
+        remote = shlex.join(["sudo", "-n", *argv])  # ssh joins argv into one command line
+        try:
+            proc = subprocess.run(build(remote), input=stdin, capture_output=True,
+                                  text=True, check=False)
+        except FileNotFoundError as exc:
+            return 127, f"{exc.filename}: command not found"
+        return _output(proc)
+    return run
+
+
+def ssh_runner(prefix: list[str]) -> Runner:
+    """A Runner for a guest: *prefix* is the ssh argv up to and including the destination."""
+    prefix = list(prefix)
+    return _command_runner(lambda remote: [*prefix, remote])
+
+
+_TU_PROBE = ("command -v transactional-update >/dev/null && "
+             "findmnt -no OPTIONS / | tr , '\\n' | grep -qx ro")
+
+
+def remote_transactional(run: Runner) -> bool:
+    """True when the guest has transactional-update and a read-only /."""
+    try:
+        rc, _ = run(["sh", "-c", _TU_PROBE], stdin=None)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return rc == 0
+
+
+def remote_arch(run: Runner) -> str:
+    """The guest's architecture (`uname -m`), normalized."""
+    try:
+        rc, out = run(["uname", "-m"], stdin=None)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ConfigError(f"cannot read the guest's architecture ({type(exc).__name__})") from None
+    words = (out or "").split()
+    if rc != 0 or not words:
+        raise ConfigError(f"cannot read the guest's architecture (uname -m exit {rc})")
+    return normalize_arch(words[-1])
+
+
+def guest_mark_name(guest: str) -> str:
+    """The guest's mark file in the lab; *guest* made safe for a file name."""
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", str(guest)) or "_"
+    return f".rodeo-registration-{safe}.json"
+
+
+def _remote_has(run: Runner, tool: str) -> bool:
+    try:
+        rc, _ = run(["sh", "-c", f"command -v {tool} >/dev/null"], stdin=None)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return rc == 0
+
+
+def guest_step(cfg: dict, lab_dir: str | Path, guest: str, run: Runner) -> str:
+    """Register a guest over *run* with the lab's block: its own arch, its own kind.
+
+    Returns "absent", "registered" or "skipped" like :func:`host_step`, and installs
+    the extras too. On "registered" the lab gets the guest's 0600 mark.
+    """
+    if cfg.get("registration") is None:
+        return "absent"
+    reg = parse(cfg, arch=remote_arch(run))
+    name = guest_mark_name(guest)
+
+    def mark() -> None:
+        data = {
+            "server": reg.server,
+            "registered_by": "rodeo",
+            "registered_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "guest": str(guest),
+        }
+        _write_mark(Path(lab_dir), json.dumps(data, indent=2) + "\n", name)
+
+    return ensure(reg, run, install=True, on_registered=mark,
+                  transactional=remote_transactional(run))
+
+
+def guest_deregister(lab_dir: str | Path, guest: str, run: Runner, force: bool = False,
+                     reason: list[str] | None = None) -> bool:
+    """Deregister a guest rodeo registered (or ``force``). Never raises; see deregister_step."""
+    lab = Path(lab_dir)
+    name = guest_mark_name(guest)
+    if read_mark(lab, name) is None and not force:
+        return False
+    try:
+        cloud_guest = _remote_has(run, "registercloudguest")
+        cmds = deregister_commands(cloud_guest, remote_transactional(run))
+    except Exception as exc:  # noqa: BLE001 - never raise from here
+        if reason is not None:
+            reason.append(f"cannot reach the guest ({type(exc).__name__})")
+        return False
+    for argv in cmds:
+        try:
+            rc, out = run(argv, stdin=None)
+        except (OSError, subprocess.SubprocessError) as exc:
+            rc, out = -1, f"{type(exc).__name__}: {exc}"
+        except Exception as exc:  # noqa: BLE001
+            rc, out = -1, type(exc).__name__
+        if rc != 0:
+            if reason is not None:
+                try:
+                    reason.append(_why(argv, rc, out))
+                except Exception:  # noqa: BLE001 - never raise from here
+                    reason.append(_step(argv))
+            return False
+    try:
+        _remove_mark(lab, name)
+    except (OSError, ValueError):
+        pass
+    return True

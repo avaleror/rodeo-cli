@@ -515,6 +515,22 @@ rodeo registration deregister --force  # 即使不是 rodeo 註冊的也取消�
 取消註冊會執行 `registercloudguest --clean` 而非 `suseconnect -d`；
 在 transactional 主機上則執行 `transactional-update register -d`。
 
+#### 註冊 VM { #registering-vms }
+
+同一個區塊也能註冊 lab 的 VM，或任何 rodeo 能透過 SSH 連到的機器（例如 SVMM guest），在 lab 目錄中：
+
+```bash
+rodeo registration register --vm web-1              # lab 的 VM，解析方式同 `rodeo ssh web-1`
+rodeo registration register --ssh sles@10.0.0.5     # 任何機器；使用 lab 的受管金鑰（--key 可覆寫）
+rodeo registration status --vm web-1                # guest 的產品，以及是否由 rodeo 註冊
+rodeo registration deregister --vm web-1            # 只在由 rodeo 註冊該 guest 時（否則用 --force）
+```
+
+- guest 的 SSH 使用者需要免密碼 sudo（`sudo -n`）：每個指令都透過它執行。
+- regcode 依 guest 自身的架構（guest 中的 `uname -m`）選取，並經由 ssh 的 stdin 傳送，絕不出現在命令列。
+- 產品、pattern 與套件在同一次執行中加入。transactional guest（SL Micro、SLES 16 immutable）以 `transactional-update` 註冊；之後依 rodeo 提示重新開機。
+- 已註冊的 guest 維持原樣。由 rodeo 註冊時，會在 lab 中寫入 `.rodeo-registration-<guest>.json`（0600，不含 regcode），`<guest>` 為 VM 名稱或 `USER@HOST`（`@` 改為 `_`）。取消註冊只作用於有此標記的 guest。
+
 在雲端目標上，此區塊也會改變映像檔與銷毀步驟：
 
 - **AWS**：有 `registration:` 時，rodeo 會選用最新的 SLES 16 BYOS AMI

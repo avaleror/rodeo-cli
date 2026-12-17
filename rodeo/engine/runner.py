@@ -1112,6 +1112,11 @@ class DeployRunner:
 
             vars_data["bmc_network_name"] = network_name(
                 {"name": stack_name(self._plan_name)}, "lab")
+            # sushy-tools stores virtual-media ISOs in a libvirt pool; lever labs have no
+            # 'default' pool (the vms role skips it), only lever's.
+            from ..lever.render import POOL
+
+            vars_data["bmc_storage_pool"] = POOL
         # Downstream cluster node flavors exist only in profiles that size them,
         # so every other profile's vars file stays byte-identical.
         for flavor in DOWNSTREAM_FLAVORS:

@@ -129,3 +129,10 @@ def test_ensure_secrets_file_force_rewrites_partial(tmp_path):
     _, _, created = secretgen.ensure_secrets_file(path, force=True)
     assert created is True
     assert "scc_regcode" not in path.read_text()
+
+
+def test_registration_keys_per_arch_are_operator_secrets():
+    from rodeo.secretgen import registration_secret_keys
+
+    plan = {"registration": {"regcode": {"x86_64": "??scc_x86", "aarch64": "??cmd:pass show x"}}}
+    assert registration_secret_keys(plan) == {"scc_x86"}

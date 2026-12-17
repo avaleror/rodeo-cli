@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 import shlex
 import tarfile
 import urllib.error
@@ -56,6 +57,17 @@ _SHIPPED_SECRETS = ".rodeo-shipped-secrets.yaml"
 # the same tar under this name, and the script registers the host before install.sh
 # runs zypper. Deleted on the host right after use, on success and on failure.
 _PREREGISTER = ".rodeo-preregister"
+# The AWS and GCP hosts rodeo creates are x86_64 today (the instance types and the BYOS
+# image filter). preregister_payload runs on the laptop, often an Apple silicon Mac, so
+# it must pick the regcode for this, not for platform.machine(). A `deployment_target:
+# remote` host is the operator's own (a Raspberry Pi 5 is aarch64): run_remote_up asks
+# it with `uname -m` instead (host_arch).
+CLOUD_HOST_ARCH = "x86_64"
+# A regcode written as ??cmd:/??env:/??file: resolves on the laptop (the keychain, the
+# password manager, the variable are there, not on the host). The shipped plan gets a
+# plain ??key in its place and the shipped secrets the value, so the host's own
+# `rodeo up` neither runs the command nor reads the variable. One key per entry.
+_REGCODE_KEY = "rodeo_shipped_regcode"
 
 
 def on_ec2(*, timeout: float = 0.4) -> bool:
@@ -424,11 +436,14 @@ def preregister_fragment(lab_dir: str) -> str:
     )
 
 
-def preregister_payload(cfg: dict[str, Any]) -> bytes | None:
-    """The _PREREGISTER file's content for *cfg* (loaded with secrets), or None without a block."""
+def preregister_payload(cfg: dict[str, Any], arch: str = CLOUD_HOST_ARCH) -> bytes | None:
+    """The _PREREGISTER file's content for *cfg* (loaded with secrets), or None without a block.
+
+    *arch* is the target host's architecture (not the laptop's): it picks the code when
+    ``regcode`` is a mapping by architecture."""
     from ..registration import parse
 
-    reg = parse(cfg)
+    reg = parse(cfg, arch=arch)
     if reg is None:
         return None
     return f"{reg.regcode}\n{reg.server}\n{reg.email}\n".encode()
@@ -487,6 +502,59 @@ def shipped_secrets(lab: Path) -> dict[str, Any]:
     return {k: v for k, v in local_secrets(lab).items() if k in keys}
 
 
+def regcode_sources(lab: Path, regcode: object) -> tuple[dict[str, str], dict[str, str]]:
+    """(plan text replacements, shipped secrets) for the regcode's ??cmd:/??env:/??file: entries.
+
+    *regcode* is the laptop's resolved ``registration.regcode`` (a string or a mapping
+    by architecture). The raw entries come from *lab*'s plan as the host will load it.
+    Each source entry becomes ``??rodeo_shipped_regcode[_<arch>]`` in the shipped plan,
+    with the laptop's value under that key. Plain ``??key`` entries already travel as
+    shipped secrets and are left alone. Values never appear in error text.
+    """
+    from ..config import is_secret_source, load_config
+
+    plan = lab / "rodeo-plan.yaml"
+    if regcode is None or not plan.is_file():
+        return {}, {}
+    block = load_config(plan, config_dir=lab, secrets="off").get("registration")
+    raw = block.get("regcode") if isinstance(block, dict) else None
+    if isinstance(raw, dict) and isinstance(regcode, dict):
+        pairs = [(str(k), v, regcode.get(k)) for k, v in raw.items()]
+    else:
+        pairs = [("", raw, regcode)]
+    text = plan.read_text()
+    replace: dict[str, str] = {}
+    secrets: dict[str, str] = {}
+    for arch, src, value in pairs:
+        if not is_secret_source(src):
+            continue
+        where = f"registration.regcode{'.' + arch if arch else ''}"
+        if not isinstance(value, str) or not value or value.startswith("??"):
+            raise ConfigError(f"{where}: the source returned nothing on this machine, "
+                              "check the variable, file or command")
+        if replace_sources(text, {src: ""}) == text:
+            raise ConfigError(f"{where}: write the ??cmd:/??env:/??file: source literally "
+                              "in rodeo-plan.yaml (not built by a template), so the "
+                              "shipped plan can carry the resolved code instead")
+        key = _REGCODE_KEY + ("_" + "".join(c if c.isalnum() else "_" for c in arch) if arch else "")
+        replace[src] = f"??{key}"
+        secrets[key] = value
+    return replace, secrets
+
+
+def replace_sources(text: str, replace: dict[str, str]) -> str:
+    """*text* with each whole source scalar in *replace* swapped for its placeholder.
+
+    One pass, longest source first, and a source only matches where its scalar ends
+    (quote, space, comma, brace or end of line), so ``??env:SCC`` never eats the start
+    of ``??env:SCC_ARM`` and a placeholder is never replaced again.
+    """
+    if not replace:
+        return text
+    alts = "|".join(re.escape(s) for s in sorted(replace, key=len, reverse=True))
+    return re.sub(rf"(?:{alts})(?=[\"'\s,}}]|$)", lambda m: replace[m.group(0)], text, flags=re.M)
+
+
 def plan_dir_files(lab: Path) -> list[Path]:
     """The lab's chapter and check files, in a stable order.
 
@@ -510,7 +578,8 @@ def plan_dir_files(lab: Path) -> list[Path]:
     return found
 
 
-def pack_plan_files(lab: Path, *, with_secrets: bool = False, preregister: bytes | None = None) -> str:
+def pack_plan_files(lab: Path, *, with_secrets: bool = False, preregister: bytes | None = None,
+                    regcode: object = None) -> str:
     """Base64 tar of the lab's plan files (root-owned, 0600) for the remote.
 
     The rodeo's own chapters and their scripts (``story/``, ``checks/``) travel with the
@@ -521,7 +590,11 @@ def pack_plan_files(lab: Path, *, with_secrets: bool = False, preregister: bytes
     passwords for them.
 
     *preregister* adds the _PREREGISTER file (see preregister_payload).
+
+    *regcode* (with *with_secrets*) is the laptop's resolved ``registration.regcode``:
+    its ??cmd:/??env:/??file: entries are shipped resolved (see regcode_sources).
     """
+    replace, regcode_secrets = regcode_sources(lab, regcode) if with_secrets else ({}, {})
     buf = io.BytesIO()
 
     def _add(name: str, data: bytes) -> None:
@@ -532,17 +605,42 @@ def pack_plan_files(lab: Path, *, with_secrets: bool = False, preregister: bytes
     with tarfile.open(fileobj=buf, mode="w") as tar:
         for name in _PLAN_FILES:
             path = lab / name
-            if path.is_file():
+            if not path.is_file():
+                continue
+            if name == "rodeo-plan.yaml" and replace:
+                _add(name, replace_sources(path.read_text(), replace).encode())
+            else:
                 _add(name, path.read_bytes())
         for path in plan_dir_files(lab):
             _add(path.relative_to(lab).as_posix(), path.read_bytes())
         if with_secrets:
-            secrets = shipped_secrets(lab)
+            secrets = {**shipped_secrets(lab), **regcode_secrets}
             if secrets:
                 _add(_SHIPPED_SECRETS, yaml.safe_dump(secrets, sort_keys=True).encode())
         if preregister is not None:
             _add(_PREREGISTER, preregister)
     return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def host_arch(cfg: dict[str, Any], inv: FleetInventory, fh: FleetHost, target: str) -> str:
+    """The architecture of the host the lab goes to, for picking its regcode.
+
+    AWS and GCP hosts are CLOUD_HOST_ARCH. Another target is the operator's own host:
+    asked with ``uname -m`` over SSH, but only when the regcode is a mapping by
+    architecture (a plain string fits any host, so nothing extra runs).
+    """
+    if target in CLOUD_TARGETS:
+        return CLOUD_HOST_ARCH
+    block = cfg.get("registration")
+    if not (isinstance(block, dict) and isinstance(block.get("regcode"), dict)):
+        return CLOUD_HOST_ARCH
+    result = run_remote(inv, fh, ["uname", "-m"], timeout=60, as_root=False)
+    words = (result.stdout or "").split()  # the last word: a login banner may come first
+    arch = words[-1] if words else ""
+    if not result.ok or not arch:
+        raise ConfigError(f"registration: could not read the architecture of {fh.id} "
+                          f"(`uname -m` exit {result.rc}) to pick its regcode")
+    return arch
 
 
 def run_remote_up(
@@ -560,8 +658,12 @@ def run_remote_up(
     lab_dir: str | None = None,
     detach: bool = False,
     player: str = "",
+    arch: str | None = None,
 ) -> dict[str, Any] | None:
     """SSH to the provisioned host and run ``rodeo up`` as baremetal.
+
+    *arch* is the host's architecture, for a regcode given per architecture; None
+    works it out (see host_arch).
 
     With *plan_dir* the host deploys that lab's plan (see remote_up_script). *target*,
     *log_name*, *ssh_user*, *identity_file* and *lab_dir* serve a host that no provider
@@ -578,7 +680,7 @@ def run_remote_up(
     provider_cfg = _provider_cfg(cfg)
     lab_dir = str(lab_dir or provider_cfg.get("lab_dir") or DEFAULT_LAB_DIR)
     install_url, resolved_ref = resolve_install_source(provider_cfg, ref=ref)
-    prereg = preregister_payload(cfg)
+    prereg = preregister_payload(cfg, arch or host_arch(cfg, inv, fh, target))
     script = remote_up_script(
         lab_dir=lab_dir,
         profile=profile,
@@ -593,7 +695,11 @@ def run_remote_up(
     )
     extra: dict[str, Any] = {}
     if plan_dir is not None:
-        extra["stdin"] = pack_plan_files(plan_dir, with_secrets=True, preregister=prereg)
+        block = cfg.get("registration")
+        extra["stdin"] = pack_plan_files(
+            plan_dir, with_secrets=True, preregister=prereg,
+            regcode=block.get("regcode") if isinstance(block, dict) else None,
+        )
     result = run_remote(
         inv,
         fh,

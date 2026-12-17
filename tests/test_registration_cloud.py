@@ -291,3 +291,157 @@ def test_fragment_does_nothing_without_the_file(tmp_path):
                            + ru.preregister_fragment(str(tmp_path)) + "echo AFTER"],
                           text=True, capture_output=True)
     assert proc.returncode == 0 and "AFTER" in proc.stdout
+
+
+# --------------------------------------------------------------------------- #
+# A regcode from ??cmd:/??env:/??file: resolves on the laptop only
+# --------------------------------------------------------------------------- #
+
+def _unpack(b64: str) -> dict[str, bytes]:
+    with tarfile.open(fileobj=io.BytesIO(base64.b64decode(b64))) as tar:
+        return {m.name: tar.extractfile(m).read() for m in tar.getmembers()}
+
+
+def _lab(tmp_path, monkeypatch, regcode_yaml: str):
+    monkeypatch.setattr(ru, "rodeo_secrets_path", lambda: tmp_path / "none.yaml")
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    (lab / "rodeo-plan.yaml").write_text(f"name: x\nregistration:\n  regcode: {regcode_yaml}\n")
+    return lab
+
+
+def test_source_regcode_ships_resolved_and_the_host_runs_nothing(tmp_path, monkeypatch):
+    import yaml
+
+    from rodeo.config import load_config
+
+    lab = _lab(tmp_path, monkeypatch, "'??cmd:security find-generic-password -w -s scc'")
+    files = _unpack(ru.pack_plan_files(lab, with_secrets=True, regcode=REGCODE))
+    plan = files["rodeo-plan.yaml"].decode()
+    assert "??cmd:" not in plan and "??rodeo_shipped_regcode" in plan
+    assert REGCODE not in plan
+    secrets = yaml.safe_load(files[".rodeo-shipped-secrets.yaml"])
+    assert secrets == {"rodeo_shipped_regcode": REGCODE}
+
+    # The host: the shipped secrets, a ??key in the plan; nothing to run, no variable to read.
+    host = tmp_path / "host"
+    host.mkdir()
+    (host / "rodeo-plan.yaml").write_bytes(files["rodeo-plan.yaml"])
+    (host / ".rodeo-secrets.yaml").write_bytes(files[".rodeo-shipped-secrets.yaml"])
+    monkeypatch.setattr("rodeo.config.subprocess.run",
+                        lambda *a, **k: pytest.fail("the host ran the laptop's command"))
+    cfg = load_config(host / "rodeo-plan.yaml", config_dir=host, secrets="keys")
+    assert reg.parse(cfg).regcode == REGCODE
+
+
+def test_source_regcode_per_arch_ships_each_entry(tmp_path, monkeypatch):
+    import yaml
+
+    lab = _lab(tmp_path, monkeypatch,
+               "{x86_64: '??env:SCC_X86', aarch64: '??env:SCC_ARM'}")
+    monkeypatch.delenv("SCC_X86", raising=False)
+    files = _unpack(ru.pack_plan_files(
+        lab, with_secrets=True, regcode={"x86_64": "X86-CODE", "aarch64": "ARM-CODE"}))
+    plan = yaml.safe_load(files["rodeo-plan.yaml"])
+    assert plan["registration"]["regcode"] == {
+        "x86_64": "??rodeo_shipped_regcode_x86_64", "aarch64": "??rodeo_shipped_regcode_aarch64"}
+    assert yaml.safe_load(files[".rodeo-shipped-secrets.yaml"]) == {
+        "rodeo_shipped_regcode_x86_64": "X86-CODE", "rodeo_shipped_regcode_aarch64": "ARM-CODE"}
+
+
+def test_plain_key_regcode_ships_as_before(tmp_path, monkeypatch):
+    lab = _lab(tmp_path, monkeypatch, "'??scc_regcode'")
+    before = (lab / "rodeo-plan.yaml").read_bytes()
+    files = _unpack(ru.pack_plan_files(lab, with_secrets=True, regcode=REGCODE))
+    assert files["rodeo-plan.yaml"] == before
+
+
+def test_unresolved_source_stops_without_the_code(tmp_path, monkeypatch):
+    lab = _lab(tmp_path, monkeypatch, "'??env:SCC_MISSING'")
+    with pytest.raises(ConfigError, match="registration.regcode"):
+        ru.pack_plan_files(lab, with_secrets=True, regcode="??env:SCC_MISSING")
+
+
+def test_run_remote_up_passes_the_resolved_regcode(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(ru, "run_remote", lambda inv, fh, argv, **kw:
+                        type("R", (), {"ok": True, "rc": 0, "stdout": "", "stderr": ""})())
+    monkeypatch.setattr(ru, "pack_plan_files", lambda lab, **kw: seen.update(kw) or "TAR")
+    monkeypatch.setattr(ru, "resolve_ssh_identity", lambda **kw: "/k")
+    ru.run_remote_up(CFG_REG, ProvisionedHost(id="h", ssh="1.2.3.4", public_ip="1.2.3.4"),
+                     plan_dir=ru.Path("/lab"))
+    assert seen["regcode"] == REGCODE
+
+
+# --------------------------------------------------------------------------- #
+# deployment_target: remote: the operator's own host may be aarch64 (a Pi 5)
+# --------------------------------------------------------------------------- #
+
+BY_ARCH_REG = {"name": "lab", "registration": {"regcode": {"x86_64": "X86-CODE", "aarch64": "ARM-CODE"}}}
+
+
+def _remote_up(monkeypatch, cfg, *, uname: str = "aarch64\n", target: str = "baremetal", ok=True):
+    seen = {"argv": []}
+
+    def fake_run(inv, fh, argv, **kw):
+        seen["argv"].append(list(argv))
+        out = uname if list(argv) == ["uname", "-m"] else ""
+        return type("R", (), {"ok": ok or argv != ["uname", "-m"], "rc": 0 if ok else 255,
+                              "stdout": out, "stderr": ""})()
+
+    monkeypatch.setattr(ru, "run_remote", fake_run)
+    monkeypatch.setattr(ru, "pack_plan_files", lambda lab, **kw: seen.update(pack=kw) or "TAR")
+    monkeypatch.setattr(ru, "resolve_ssh_identity", lambda **kw: "/k")
+    cfg = {**cfg, "deployment_target": "aws" if target == "aws" else "remote"}
+    if target == "aws":
+        cfg["provider"] = {"type": "aws"}
+    ru.run_remote_up(cfg, ProvisionedHost(id="pi", ssh="10.0.0.5", public_ip="10.0.0.5"),
+                     plan_dir=ru.Path("/lab"), target=target, ssh_user="root",
+                     identity_file="/k")
+    return seen
+
+
+def test_remote_aarch64_host_gets_the_aarch64_code(monkeypatch):
+    seen = _remote_up(monkeypatch, BY_ARCH_REG, uname="arm64\n")
+    assert seen["pack"]["preregister"].startswith(b"ARM-CODE\n")
+    assert ["uname", "-m"] in seen["argv"]
+
+
+def test_remote_aarch64_host_with_only_its_code(monkeypatch):
+    cfg = {"name": "lab", "registration": {"regcode": {"aarch64": "ARM-CODE"}}}
+    seen = _remote_up(monkeypatch, cfg)
+    assert seen["pack"]["preregister"].startswith(b"ARM-CODE\n")
+
+
+def test_cloud_target_does_not_ask_the_host(monkeypatch):
+    seen = _remote_up(monkeypatch, BY_ARCH_REG, target="aws")
+    assert seen["pack"]["preregister"].startswith(b"X86-CODE\n")
+    assert ["uname", "-m"] not in seen["argv"]
+
+
+def test_plain_regcode_on_remote_does_not_ask_the_host(monkeypatch):
+    seen = _remote_up(monkeypatch, {"name": "lab", "registration": {"regcode": REGCODE}})
+    assert seen["pack"]["preregister"].startswith(REGCODE.encode() + b"\n")
+    assert ["uname", "-m"] not in seen["argv"]
+
+
+def test_unreadable_remote_arch_stops_before_the_deploy(monkeypatch):
+    with pytest.raises(ConfigError, match="architecture of pi"):
+        _remote_up(monkeypatch, BY_ARCH_REG, ok=False)
+
+
+def test_shipped_plan_handles_a_source_that_prefixes_another(tmp_path, monkeypatch):
+    """??env:SCC must not eat the start of ??env:SCC_ARM (reviewer, 17 Dec)."""
+    import yaml as _yaml
+    from rodeo.providers import remote_up as ru
+
+    monkeypatch.setenv("SCC", "X86-CODE")
+    monkeypatch.setenv("SCC_ARM", "ARM-CODE")
+    (tmp_path / "rodeo-plan.yaml").write_text(
+        "name: t\nregistration:\n  server: scc\n  regcode:\n"
+        "    x86_64: \"??env:SCC\"\n    aarch64: \"??env:SCC_ARM\"\n")
+    replace, secrets = ru.regcode_sources(tmp_path, {"x86_64": "X86-CODE", "aarch64": "ARM-CODE"})
+    text = ru.replace_sources((tmp_path / "rodeo-plan.yaml").read_text(), replace)
+    regcode = _yaml.safe_load(text)["registration"]["regcode"]
+    assert secrets[regcode["x86_64"][2:]] == "X86-CODE"
+    assert secrets[regcode["aarch64"][2:]] == "ARM-CODE"

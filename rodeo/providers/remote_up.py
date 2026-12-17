@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 import shlex
 import tarfile
 import urllib.error
@@ -531,7 +532,7 @@ def regcode_sources(lab: Path, regcode: object) -> tuple[dict[str, str], dict[st
         if not isinstance(value, str) or not value or value.startswith("??"):
             raise ConfigError(f"{where}: the source returned nothing on this machine, "
                               "check the variable, file or command")
-        if src not in text:
+        if replace_sources(text, {src: ""}) == text:
             raise ConfigError(f"{where}: write the ??cmd:/??env:/??file: source literally "
                               "in rodeo-plan.yaml (not built by a template), so the "
                               "shipped plan can carry the resolved code instead")
@@ -539,6 +540,19 @@ def regcode_sources(lab: Path, regcode: object) -> tuple[dict[str, str], dict[st
         replace[src] = f"??{key}"
         secrets[key] = value
     return replace, secrets
+
+
+def replace_sources(text: str, replace: dict[str, str]) -> str:
+    """*text* with each whole source scalar in *replace* swapped for its placeholder.
+
+    One pass, longest source first, and a source only matches where its scalar ends
+    (quote, space, comma, brace or end of line), so ``??env:SCC`` never eats the start
+    of ``??env:SCC_ARM`` and a placeholder is never replaced again.
+    """
+    if not replace:
+        return text
+    alts = "|".join(re.escape(s) for s in sorted(replace, key=len, reverse=True))
+    return re.sub(rf"(?:{alts})(?=[\"'\s,}}]|$)", lambda m: replace[m.group(0)], text, flags=re.M)
 
 
 def plan_dir_files(lab: Path) -> list[Path]:
@@ -594,10 +608,7 @@ def pack_plan_files(lab: Path, *, with_secrets: bool = False, preregister: bytes
             if not path.is_file():
                 continue
             if name == "rodeo-plan.yaml" and replace:
-                text = path.read_text()
-                for src, placeholder in replace.items():
-                    text = text.replace(src, placeholder)
-                _add(name, text.encode())
+                _add(name, replace_sources(path.read_text(), replace).encode())
             else:
                 _add(name, path.read_bytes())
         for path in plan_dir_files(lab):

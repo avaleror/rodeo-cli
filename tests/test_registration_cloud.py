@@ -428,3 +428,20 @@ def test_plain_regcode_on_remote_does_not_ask_the_host(monkeypatch):
 def test_unreadable_remote_arch_stops_before_the_deploy(monkeypatch):
     with pytest.raises(ConfigError, match="architecture of pi"):
         _remote_up(monkeypatch, BY_ARCH_REG, ok=False)
+
+
+def test_shipped_plan_handles_a_source_that_prefixes_another(tmp_path, monkeypatch):
+    """??env:SCC must not eat the start of ??env:SCC_ARM (reviewer, 17 Dec)."""
+    import yaml as _yaml
+    from rodeo.providers import remote_up as ru
+
+    monkeypatch.setenv("SCC", "X86-CODE")
+    monkeypatch.setenv("SCC_ARM", "ARM-CODE")
+    (tmp_path / "rodeo-plan.yaml").write_text(
+        "name: t\nregistration:\n  server: scc\n  regcode:\n"
+        "    x86_64: \"??env:SCC\"\n    aarch64: \"??env:SCC_ARM\"\n")
+    replace, secrets = ru.regcode_sources(tmp_path, {"x86_64": "X86-CODE", "aarch64": "ARM-CODE"})
+    text = ru.replace_sources((tmp_path / "rodeo-plan.yaml").read_text(), replace)
+    regcode = _yaml.safe_load(text)["registration"]["regcode"]
+    assert secrets[regcode["x86_64"][2:]] == "X86-CODE"
+    assert secrets[regcode["aarch64"][2:]] == "ARM-CODE"

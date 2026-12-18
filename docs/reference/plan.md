@@ -547,6 +547,30 @@ Both use sudo when not run as root. On SUSE cloud images (where `registercloudgu
 installed) deregister runs `registercloudguest --clean` instead of `suseconnect -d`;
 on a transactional host it runs `transactional-update register -d`.
 
+#### Registering VMs
+
+The same block registers the lab's VMs, or any machine rodeo reaches over SSH (an
+SVMM guest, for example), from the lab directory:
+
+```bash
+rodeo registration register --vm web-1              # a VM of the lab, found as `rodeo ssh web-1` finds it
+rodeo registration register --ssh sles@10.0.0.5     # any machine; the lab's managed key (--key to override)
+rodeo registration status --vm web-1                # the guest's products, and whether rodeo registered it
+rodeo registration deregister --vm web-1            # only when rodeo registered that guest (--force otherwise)
+```
+
+- The guest's SSH user needs sudo without a password (`sudo -n`): every command runs
+  through it.
+- The regcode is the one for the guest's own architecture (`uname -m` in the guest),
+  and goes to the guest on the stdin of ssh, never on a command line.
+- Products, patterns and packages are added in the same run. A transactional guest
+  (SL Micro, SLES 16 immutable) registers with `transactional-update`; reboot it
+  afterwards, as rodeo says.
+- A guest that is already registered keeps its registration. When rodeo registers
+  one it writes `.rodeo-registration-<guest>.json` (0600, no regcode) into the lab,
+  where `<guest>` is the VM name or `USER@HOST` with `@` as `_`. Deregister only acts
+  on guests with that mark.
+
 On a cloud target the block also changes the image and the destroy step:
 
 - **AWS**: with `registration:` rodeo picks the newest SLES 16 BYOS AMI

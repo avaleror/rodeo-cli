@@ -1039,6 +1039,14 @@ def load_config(
         profile_defaults = get_profile(type_name).default_cfg(config_dir=config_dir)
     except (ImportError, ValueError):
         profile_defaults = {}
+    # #444: the definition's harvester_node_names (even []) reaches cfg, so it
+    # wins over the name heuristic in harvester_vm_names(). A plan or -P still
+    # overrides it; a definition without the key keeps the heuristic.
+    if "harvester_node_names" not in profile_defaults:
+        from .inventory import declared_harvester_node_names
+        declared = declared_harvester_node_names(type_name, config_dir)
+        if declared is not None:
+            profile_defaults["harvester_node_names"] = declared
 
     # Deep copy: _deep_merge shares nested dicts it doesn't override, and
     # finalize_cfg mutates cfg["network"] in place. The old always-on secret

@@ -239,6 +239,27 @@ cd ~/.rodeo/profiles/mylab
 rodeo plan
 ```
 
+`rodeo plan --diff` shows only what would change, one row per VM and network:
+
+```text
+  + domain   rancher
+  ~ domain   harvester2
+        memory: 16384 MiB -> 20480 MiB
+        running: takes effect at its next reboot
+  - domain   harvester4
+  ! domain   gitea
+        exists, not made by this lab's stack (unmarked)
+    network  lab
+
+  Plan: 1 to create, 1 to change, 1 to delete, 1 in conflict, 1 unchanged.
+```
+
+`+` create, `~` change, `-` delete (a leftover of this lab no longer in the plan), `!` conflict
+(the name is taken by something this lab did not create: deploy stops there and touches
+nothing). A running VM is never restarted to apply a change. On a lab with
+`provisioner: lever` (every bundled plan) the rows come from the same plan `rodeo deploy`
+applies. `--diff --output json` prints the rows with an `op` field and a `summary`.
+
 ---
 
 ## Re-running after a deploy

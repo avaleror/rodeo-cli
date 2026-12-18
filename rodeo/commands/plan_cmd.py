@@ -10,7 +10,7 @@ import click
 from rich.console import Console
 from rich.markup import escape
 
-from ..config import ConfigError, load_config, validate_config
+from ..config import ConfigError, load_config, provisioner, validate_config
 from ..drift import DriftReport, collect_drift, inspect_host
 from ..engine.libvirt import LibvirtDriver, names_safe_to_clean
 from ..inventory import plan_vm_rows
@@ -35,12 +35,18 @@ PLAN_JSON_SCHEMA = 1
     show_default=True,
     help="json prints one object (no credentials, no secret values) for scripts and MCP.",
 )
+@click.option(
+    "--diff", "show_diff", is_flag=True,
+    help="Show only what would change, one row per VM and network: "
+         "+ create, ~ change, - delete, ! conflict.",
+)
 def plan_cmd(
     config_path: str,
     config_dir: str | None,
     params: tuple[str, ...],
     paramfile: str | None,
     output_fmt: str = "text",
+    show_diff: bool = False,
 ) -> None:
     """Show what `rodeo deploy` would do, without changing anything."""
     as_json = output_fmt.lower() == "json"
@@ -68,6 +74,20 @@ def plan_cmd(
         if not as_json:
             console.print(f"\n[yellow]⚠  Config issue (deploy will refuse): {escape(str(exc))}[/yellow]")
     profile = get_profile(cfg.get("type", "suse-virt"))
+
+    if show_diff:
+        rows, note = diff_rows(cfg, profile)
+        if as_json:
+            out = {"schema": PLAN_JSON_SCHEMA, "name": cfg.get("name", "default"),
+                   "provisioner": provisioner(cfg), "note": note, "rows": rows,
+                   "summary": diff_summary(rows),
+                   "config_error": str(config_error) if config_error is not None else None}
+            click.echo(json.dumps(scrub(out, cfg), indent=2))
+        else:
+            _print_diff(rows, note)
+        if config_error is not None:
+            raise SystemExit(2)
+        return
 
     actual = _inspect_host(cfg)
     report = collect_drift(cfg, actual=actual)
@@ -106,6 +126,126 @@ def plan_cmd(
         console.print("  [bold green]Nothing to do — deployment matches the plan.[/bold green]\n")
     if config_error is not None:
         raise SystemExit(2)
+
+
+# --- Diff view (--diff) -----------------------------------------------------
+
+#: The symbol of each row state. lever never replaces an object, so there is no
+#: replace symbol: a changed VM is redefined and picks the change up at its next reboot.
+OPS = {"create": "+", "update": "~", "drift": "~", "delete": "-", "conflict": "!", "ok": " "}
+
+
+def diff_rows(cfg: dict, profile) -> tuple[list[dict], str | None]:
+    """(rows, note) for --diff. Each row: op, kind, name, state, diff (list of
+    ``field: host -> plan`` lines), and for lever domains reboot_needed. The note
+    says why the view is partial (host unreachable, images not prepared yet)."""
+    if provisioner(cfg) == "lever":
+        return _lever_diff_rows(cfg, profile)
+    return _ansible_diff_rows(cfg)
+
+
+def _ansible_diff_rows(cfg: dict) -> tuple[list[dict], str | None]:
+    actual = _inspect_host(cfg)
+    report = collect_drift(cfg, actual=actual)
+    rows = []
+    for c in report.vm_changes:
+        if c.kind == "create":
+            rows.append({"op": "+", "kind": "domain", "name": c.name, "state": "create", "diff": []})
+        else:
+            unit = " MiB" if c.kind == "memory" else ""
+            rows.append({"op": "~", "kind": "domain", "name": c.name, "state": "update",
+                         "diff": [f"{c.kind}: {c.from_value}{unit} -> {c.to_value}{unit}"]})
+    for name, _desired, _ip, _state in report.vm_ok:
+        if report.reachable:
+            rows.append({"op": " ", "kind": "domain", "name": name, "state": "ok", "diff": []})
+        else:
+            rows.append({"op": "+", "kind": "domain", "name": name, "state": "create", "diff": []})
+    if report.reachable and report.net_active:
+        rows.append({"op": " ", "kind": "network", "name": "default", "state": "ok", "diff": []})
+    else:
+        rows.append({"op": "+", "kind": "network", "name": "default", "state": "create", "diff": []})
+    note = None if report.reachable else "libvirt not reachable: every object shows as create."
+    return rows, note
+
+
+def _saved_stack_id(plan_name: str) -> str | None:
+    """The lab's lever stack id if a deploy already made one. Never creates it: plan is read-only."""
+    sid = (load_state(plan_name).get("lever") or {}).get("stack_id")
+    return str(sid) if sid else None
+
+
+def _lever_diff_rows(cfg: dict, profile) -> tuple[list[dict], str | None]:
+    import uuid
+
+    from ..inventory import plan_vm_rows
+    from ..lever.backend import LibvirtBackend
+    from ..lever.errors import LeverError
+    from ..lever.plan import plan as lever_plan
+    from ..lever.schema import check_stack
+
+    plan_name = cfg.get("name", "default")
+    sid = _saved_stack_id(plan_name)
+    note = None
+    if sid is None:
+        # Never deployed: a throwaway id renders the same names, so every object shows
+        # as create, or as conflict when something else already holds the name.
+        sid = str(uuid.uuid4())
+        note = "not deployed yet."
+    try:
+        stack = check_stack(profile.lever_stack(cfg, sid))
+    except (ConfigError, LeverError) as exc:
+        rows = [{"op": "+", "kind": "domain", "name": name, "state": "create", "diff": []}
+                for name, _ in plan_vm_rows(cfg)]
+        return rows, f"cannot build the lab's stack yet ({exc}): planned VMs only."
+    uri = cfg.get("libvirt", {}).get("uri", "qemu:///system")
+    try:
+        result = lever_plan(stack, LibvirtBackend(uri))
+    except LeverError as exc:
+        rows = [{"op": "+", "kind": "domain", "name": vm["name"], "state": "create", "diff": []}
+                for vm in stack.get("vms", [])]
+        return rows, f"libvirt not reachable ({exc}): planned VMs only."
+    rows = []
+    for r in result["rows"]:
+        row = {"op": OPS[r["state"]], "kind": r["kind"], "name": r["name"],
+               "state": r["state"], "diff": list(r.get("diff") or [])}
+        if r["state"] == "conflict":
+            holder = r.get("holder")
+            row["diff"] = (["exists, not made by this lab's stack (unmarked)"] if holder == "unmarked"
+                           else [f"held by another stack ({holder})"])
+        if r.get("reboot_needed"):
+            row["reboot_needed"] = True
+        rows.append(row)
+    return rows, note
+
+
+def diff_summary(rows: list[dict]) -> dict[str, int]:
+    out = {"create": 0, "change": 0, "delete": 0, "conflict": 0, "unchanged": 0}
+    key = {"+": "create", "~": "change", "-": "delete", "!": "conflict", " ": "unchanged"}
+    for r in rows:
+        out[key[r["op"]]] += 1
+    return out
+
+
+_OP_STYLE = {"+": "green", "~": "yellow", "-": "red", "!": "red", " ": "dim"}
+
+
+def _print_diff(rows: list[dict], note: str | None) -> None:
+    console.print()
+    if note:
+        console.print(f"  [yellow]⚠  {escape(note)}[/yellow]")
+    for r in rows:
+        style = _OP_STYLE[r["op"]]
+        console.print(f"  [{style}]{escape(r['op'])} {r['kind']:<8} {escape(r['name'])}[/{style}]")
+        for line in r["diff"]:
+            console.print(f"        [dim]{escape(line)}[/dim]")
+        if r.get("reboot_needed"):
+            console.print("        [dim]running: takes effect at its next reboot[/dim]")
+    s = diff_summary(rows)
+    parts = [f"{s['create']} to create", f"{s['change']} to change", f"{s['delete']} to delete"]
+    if s["conflict"]:
+        parts.append(f"{s['conflict']} in conflict")
+    parts.append(f"{s['unchanged']} unchanged")
+    console.print(f"\n  Plan: {', '.join(parts)}.\n")
 
 
 # --- JSON output ------------------------------------------------------------

@@ -25,6 +25,14 @@ TAG_OWNER = "rodeo-owner"
 TAG_DEPLOYMENT = "rodeo-deployment"
 TAG_VERSION = "rodeo-version"
 TAG_CREATED_BY = "rodeo-created-by"
+# `rodeo protect --cloud`: destroy and fleet deprovision refuse a host tagged
+# "true". Only rodeo honours it: the dead-man switch still ends the host.
+TAG_PROTECT = "rodeo-protect"
+PROTECT_HINT = "protected: run `rodeo unprotect --cloud` first"
+
+
+def is_protected(tags: dict[str, str]) -> bool:
+    return str(tags.get(TAG_PROTECT, "")).lower() == "true"
 OWNER_ENV = "RODEO_OWNER"
 MAX_TAG_VALUE = 256  # AWS tag value limit
 

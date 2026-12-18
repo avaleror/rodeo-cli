@@ -262,6 +262,18 @@ applies. `--diff --output json` prints the rows with an `op` field and a `summar
 
 ---
 
+## Protecting a lab
+
+`rodeo protect` (in the lab directory, on the KVM host) marks every VM and network of
+the lab as protected. `rodeo clean` then stops before it touches anything, and a deploy
+that would delete one of those VMs (you removed it from the plan) refuses too. Only the
+mark changes: nothing is redefined or restarted. `rodeo unprotect` undoes it. It needs a
+lab deployed with `provisioner: lever` (every bundled plan).
+
+For the cloud host itself, see `rodeo protect --cloud` in [Get started](get-started.md).
+
+---
+
 ## Re-running after a deploy
 
 Idempotency here is **phase-level, not resource-level**. Each phase (`kvm_host`, `vms`,

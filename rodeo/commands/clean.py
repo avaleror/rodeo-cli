@@ -9,6 +9,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from ..engine.libvirt import LibvirtDriver, discover_rodeo_vm_names, domain_name, names_safe_to_clean
 
@@ -44,6 +45,22 @@ def _lever_stack_ids(plan_name: str | None) -> list[str]:
         if sid:
             ids.append(sid)
     return ids
+
+
+def _protected_objects(plan_name: str | None, uri: str) -> list[str]:
+    """``kind name`` of every protected object of the lab's lever stack (with --all,
+    of every plan's). A host lever cannot read has nothing it can protect."""
+    ids = _lever_stack_ids(plan_name)
+    if not ids:
+        return []
+    try:
+        from ..lever.apply import protected
+        from ..lever.backend import LibvirtBackend
+
+        backend = LibvirtBackend(uri)
+        return [obj for sid in ids for obj in protected(sid, backend)]
+    except Exception:  # noqa: BLE001 - no libvirt-python: lever made nothing here
+        return []
 
 
 def _destroy_lever_stacks(plan_name: str | None, uri: str, expected: bool = False) -> bool:
@@ -240,6 +257,12 @@ def clean_cmd(
             console.print(
                 f"[yellow]⚠  skip {name}: owned by plan {owner}, not {plan_name}[/yellow]"
             )
+
+    # A protected lab (rodeo protect) stops clean before anything is stopped or removed.
+    if held := _protected_objects(None if all else (cfg or {}).get("name", "default"), uri0):
+        console.print(f"[red]✗  protected, nothing removed: {escape(', '.join(held))}. "
+                      "Run `rodeo unprotect` first.[/red]")
+        raise SystemExit(1)
 
     # Confirmation: tailor message for --all vs normal per-plan clean.
     if not yes:

@@ -98,6 +98,8 @@ No `provider:` block needed: rodeo uses `eu-north-1` (or `$RODEO_AWS_REGION`), t
 
 Every cloud host has a **6-hour dead-man switch**: it powers off and AWS terminates it. Set `provider.ttl_hours` for longer sessions, and tear down sooner with `rodeo destroy --cloud --yes --config-dir ~/rodeo-labs/<profile>`. See [provider fields](reference/plan.md#provider-when-deployment_target-aws).
 
+To keep a host from being torn down by accident (a shared plan, a teammate running `rodeo destroy` in the wrong directory), protect it: `rodeo protect --cloud --config-dir ~/rodeo-labs/<profile>`. `rodeo destroy --cloud`, `rodeo fleet deprovision` and `rodeo cloud destroy` then refuse it until `rodeo unprotect --cloud`. The dead-man switch still applies: protect is about rodeo commands, not about cost.
+
 ## On Google Cloud, from your laptop
 
 Same flow on GCP. Log in once with Application Default Credentials and deploy:

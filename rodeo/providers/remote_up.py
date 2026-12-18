@@ -27,7 +27,7 @@ from ..paths import rodeo_secrets_path, rodeo_state_dir
 from ..player import deploy as player_deploy
 from ..ssh_key import resolve_ssh_identity
 from . import deadman
-from .base import SINGLE_HOST_ID, ProvisionedHost
+from .base import SINGLE_HOST_ID, ProvisionedHost, ProvisionSpec
 from .registry import get_provider
 
 # install_url / ref resolution is shared with fleet deploy — see install_source.
@@ -839,6 +839,23 @@ def destroy_primary(
         provider_cfg=provider_cfg, store=stores.SingleHostStore(plan_name),
     )
     return lifecycle.release(dep, get_provider_fn=get_provider_fn or get_provider)
+
+
+def protect_primary(
+    cfg: dict[str, Any],
+    on: bool,
+    *,
+    get_provider_fn: Callable[[str], Any] | None = None,
+) -> list[Any]:
+    """Tag (or untag) this login's single host of the plan with the protect tag."""
+    provider_cfg = _provider_cfg(cfg)
+    plan_name = str(cfg.get("name") or "rodeo")
+    spec = ProvisionSpec(workshop=plan_name, host_ids=[SINGLE_HOST_ID], ssh_user="",
+                         wait_ssh=False, known_instance_ids=[h.provider_id for h in
+                                             stores.SingleHostStore(plan_name).load()
+                                             if h.provider_id])
+    provider = (get_provider_fn or get_provider)(str(provider_cfg["type"]))
+    return provider.set_protect(spec, provider_cfg, on)
 
 
 def execute_aws_up(

@@ -21,6 +21,10 @@ stack's short id and is no longer wanted is deleted, after the domains that went
 destroy removes every domain and network whose mark carries this stack's id, the
 stack's volumes and its seeds directory. Unmarked objects and other stacks' objects
 are never touched.
+
+Protection: a mark with <protect>true</protect> (set_protect) makes destroy refuse the
+whole stack, and apply refuse to delete that object, before anything changes. apply
+keeps the flag when it re-stamps a mark.
 """
 from __future__ import annotations
 
@@ -104,6 +108,11 @@ def apply(stack: dict, backend: Backend, writer, paths: Paths | None = None,
     conflicts = [r for r in rows if r["state"] == "conflict"]
     if conflicts:
         raise LeverError("conflict, nothing changed: " + "; ".join(map(_conflict, conflicts)))
+    keep = [f"{r['kind']} {r['name']}" for r in rows
+            if r["state"] == "delete" and _protected(backend, r["kind"], r["name"])]
+    if keep:
+        raise LeverError("protected, nothing changed: apply would delete " + ", ".join(keep)
+                         + " (unprotect the stack first)")
     writer.ensure_pool(POOL, paths.pool)
     _check_sizes(stack, writer)
 
@@ -122,7 +131,8 @@ def apply(stack: dict, backend: Backend, writer, paths: Paths | None = None,
             current = backend.network_xml(name, True)
             gen = _generation(current) + 1
             writer.define_network(_keep_uuid(data[("network", name)].decode(), current))
-            writer.mark_network(name, mark_element(stack, spec_hash(data[("network", name)]), gen))
+            writer.mark_network(name, mark_element(stack, spec_hash(data[("network", name)]), gen,
+                                                   _was_protected(current)))
             report.did("network", name, state, f"generation {gen}")
             if state != "create" and writer.network_active(name):
                 report.restart_needed.append(name)
@@ -144,9 +154,11 @@ def apply(stack: dict, backend: Backend, writer, paths: Paths | None = None,
                 report.did("domain", name, "keep", "reconcile create")
             continue
         if state in ("create", "update", "drift"):
-            gen = _generation(backend.domain_xml(name, True)) + 1
+            current = backend.domain_xml(name, True)
+            gen = _generation(current) + 1
             writer.define_domain(data[("domain", name)].decode())
-            writer.mark_domain(name, mark_element(stack, spec_hash(data[("domain", name)]), gen))
+            writer.mark_domain(name, mark_element(stack, spec_hash(data[("domain", name)]), gen,
+                                                  _was_protected(current)))
             report.did("domain", name, state, f"generation {gen}")
             if state != "create" and writer.domain_active(name):
                 report.reboot_needed.append(name)
@@ -286,10 +298,54 @@ def inventory(stack: dict, backend: Backend, host: str | None = None) -> dict:
                                   "host": host or stack["host"], "vms": vms})
 
 
+def _was_protected(xml: str) -> bool:
+    return bool((read_mark(xml) or {}).get("protect")) if xml else False
+
+
+def _protected(backend: Backend, kind: str, name: str) -> bool:
+    get = backend.domain_xml if kind == "domain" else backend.network_xml
+    return _was_protected(get(name, True))
+
+
+def _marked(stack_id: str, backend: Backend) -> list[tuple[str, str, dict]]:
+    """(kind, name, mark) of every domain and network carrying this stack's mark."""
+    out = []
+    for kind, names, get in (("domain", backend.domain_names(), backend.domain_xml),
+                             ("network", backend.network_names(), backend.network_xml)):
+        for name in names:
+            mark = read_mark(get(name, True))
+            if mark and mark["id"] == stack_id:
+                out.append((kind, name, mark))
+    return out
+
+
+def protected(stack_id: str, backend: Backend) -> list[str]:
+    """``kind name`` of each object of this stack whose mark says protect."""
+    return [f"{kind} {name}" for kind, name, mark in _marked(stack_id, backend)
+            if mark.get("protect")]
+
+
+def set_protect(stack_id: str, backend: Backend, writer, on: bool) -> list[str]:
+    """Stamp (or clear) protect on every object of this stack. Only the mark changes:
+    no redefine, no restart. Returns ``kind name`` of the objects whose flag changed."""
+    changed = []
+    for kind, name, mark in _marked(stack_id, backend):
+        if bool(mark.get("protect")) == on:
+            continue
+        element = mark_element(mark, mark.get("spec_hash", ""), mark.get("generation", 0), on)
+        (writer.mark_domain if kind == "domain" else writer.mark_network)(name, element)
+        changed.append(f"{kind} {name}")
+    return changed
+
+
 def destroy(stack: dict, backend: Backend, writer, paths: Paths | None = None) -> dict:
-    """Remove everything that carries this stack's mark, its volumes and its seeds."""
+    """Remove everything that carries this stack's mark, its volumes and its seeds.
+    A protected stack is refused before anything is removed."""
     paths = paths or Paths()
     sid = stack["id"]
+    if held := protected(sid, backend):
+        raise LeverError("protected, nothing removed: " + ", ".join(held)
+                         + " (unprotect the stack first)")
     report = Report()
     for kind, names, get, remove in (
             ("domain", backend.domain_names(), backend.domain_xml, writer.remove_domain),

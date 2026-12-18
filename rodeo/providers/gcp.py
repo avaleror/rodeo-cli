@@ -50,17 +50,20 @@ from ..registration import PROVIDER_FLAG as REGISTRATION_FLAG
 from . import deadman
 from .base import (
     OWNER_ENV,
+    PROTECT_HINT,
     TAG_CREATED_BY,
     TAG_DEPLOYMENT,
     TAG_HOST_ID,
     TAG_MANAGED_BY_VALUE,
     TAG_OWNER,
+    TAG_PROTECT,
     TAG_VERSION,
     TAG_WORKSHOP,
     DeprovisionResult,
     ProvisionedHost,
     ProvisionSpec,
     check_owner,
+    is_protected,
     reject_reserved_labels,
 )
 
@@ -1004,6 +1007,10 @@ class GcpHostProvider:
         want = {label_value(h) for h in spec.host_ids} if spec.host_ids else None
         targets = [i for i in lab if want is None or i["labels"].get(LABEL_HOST_ID) in want]
         results: list[DeprovisionResult] = []
+        for inst in [i for i in targets if is_protected(i["labels"])]:
+            results.append(DeprovisionResult(id=inst["labels"].get(LABEL_HOST_ID) or inst["name"],
+                                             ok=False, error=PROTECT_HINT, provider_id=inst["name"]))
+        targets = [i for i in targets if not is_protected(i["labels"])]
         for inst in targets:
             hid = inst["labels"].get(LABEL_HOST_ID) or inst["name"]
             try:
@@ -1013,7 +1020,7 @@ class GcpHostProvider:
             except Exception as exc:  # noqa: BLE001
                 results.append(DeprovisionResult(id=hid, ok=False, error=str(exc),
                                                  provider_id=inst["name"]))
-        if not targets:
+        if not targets and not results:
             results = [DeprovisionResult(id=h, ok=True, detail="no matching instance")
                        for h in spec.host_ids] or [DeprovisionResult(id="*", ok=True,
                                                                      detail="no matching instances")]
@@ -1030,6 +1037,36 @@ class GcpHostProvider:
         return results
 
     # -- rodeo cloud (issue #175) ----------------------------------------------
+    def _lab_hosts(self, spec: ProvisionSpec, config: dict[str, Any]) -> tuple[Any, list[dict[str, Any]]]:
+        """(api, instances) of this caller's lab hosts. Read-only: adopts nothing."""
+        self.validate({**config, "instance_tier": config.get("instance_tier") or "recommended"})
+        api = self._client(config)
+        self.owner(config)
+        key = load_lab_ssh_key(spec.workshop)
+        lab = self._mine(api, spec.workshop, key) if key is not None else self._recorded(api, spec)
+        want = {label_value(h) for h in spec.host_ids} if spec.host_ids else None
+        return api, [i for i in lab if want is None or i["labels"].get(LABEL_HOST_ID) in want]
+
+    def protected_host_ids(self, spec: ProvisionSpec, config: dict[str, Any]) -> set[str]:
+        """Host ids of this lab that carry the protect label."""
+        _, lab = self._lab_hosts(spec, config)
+        return {i["labels"].get(LABEL_HOST_ID) or i["name"] for i in lab if is_protected(i["labels"])}
+
+    def set_protect(self, spec: ProvisionSpec, config: dict[str, Any], on: bool) -> list[DeprovisionResult]:
+        """Label this lab's hosts protect=true (or false). Nothing else changes."""
+        api, lab = self._lab_hosts(spec, config)
+        results = []
+        for inst in lab:
+            hid = inst["labels"].get(LABEL_HOST_ID) or inst["name"]
+            try:
+                api.set_labels(inst["zone"], inst["name"], {TAG_PROTECT: "true" if on else "false"})
+                results.append(DeprovisionResult(id=hid, ok=True, provider_id=inst["name"],
+                                                 detail="protected" if on else "unprotected"))
+            except Exception as exc:  # noqa: BLE001
+                results.append(DeprovisionResult(id=hid, ok=False, provider_id=inst["name"],
+                                                 error=str(exc)))
+        return results
+
     def list_deployments(self, config: dict[str, Any]) -> list[dict[str, Any]]:
         """Every rodeo instance in the project, grouped by deployment (``legacy`` without one)."""
         api = self._client(config)
@@ -1084,6 +1121,9 @@ class GcpHostProvider:
                 f"deployment {deployment} belongs to {', '.join(foreign)}, not to you "
                 f"({owner}). Pass --not-mine to remove it anyway."
             )
+        if any(is_protected(i["labels"]) for i in insts):
+            raise ConfigError(f"deployment {deployment} has a protected host, nothing removed: "
+                              "run `rodeo unprotect --cloud` in its lab first")
         results: list[DeprovisionResult] = []
         for inst in insts:
             api.delete_instance(inst["zone"], inst["name"])

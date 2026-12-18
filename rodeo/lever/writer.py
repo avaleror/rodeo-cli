@@ -17,12 +17,15 @@ from .marks import NS
 KEY = "lever"
 
 
-def mark_element(stack: dict, spec_hash: str, generation: int) -> str:
-    """The <lever:stack> element as setMetadata takes it: no prefix, no xmlns."""
+def mark_element(stack: dict, spec_hash: str, generation: int, protect: bool = False) -> str:
+    """The <lever:stack> element as setMetadata takes it: no prefix, no xmlns.
+    *protect* adds <protect>true</protect>: destroy and apply refuse to remove the object."""
     from xml.sax.saxutils import escape
 
     fields = [(k, stack[k]) for k in ("id", "name", "owner", "host")]
     fields += [("generation", generation), ("spec-hash", spec_hash)]
+    if protect:
+        fields.append(("protect", "true"))
     return "<stack>" + "".join(f"<{k}>{escape(str(v))}</{k}>" for k, v in fields) + "</stack>"
 
 

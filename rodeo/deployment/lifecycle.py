@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 from .. import registration
 from ..config import ConfigError
-from ..providers.base import DeprovisionResult, ProvisionedHost, ProvisionSpec
+from ..providers.base import PROTECT_HINT, DeprovisionResult, ProvisionedHost, ProvisionSpec
 from ..providers.registry import get_provider
 from .stores import RecordStore
 
@@ -51,15 +51,27 @@ def release(
         identity_file=dep.identity_file, wait_ssh=False,
         known_instance_ids=[h.provider_id for h in known if h.provider_id],
     )
+    provider = (get_provider_fn or get_provider)(str(dep.provider_cfg["type"]))
     if dep.provider_cfg.get(registration.PROVIDER_FLAG):
         # Free the SCC subscription before the host goes (#417). Best effort: a host
-        # that cannot be reached is still terminated, with a warning.
-        hosts = [h for h in known if h.id in dep.host_ids and (h.ssh or h.public_ip)]
+        # that cannot be reached is still terminated, with a warning. A protected host
+        # stays, so it keeps its registration too.
+        read = getattr(provider, "protected_host_ids", None)
+        try:
+            keep = read(spec, dep.provider_cfg) if read else set()
+        except Exception:  # noqa: BLE001 - deprovision still refuses a protected host
+            keep = set()
+        hosts = [h for h in known
+                 if h.id in dep.host_ids and h.id not in keep and (h.ssh or h.public_ip)]
         for line in registration.remote_deregister(hosts, ssh_run or _ssh_runner(dep)):
             (warn or _warn)(line)
-    results = (get_provider_fn or get_provider)(str(dep.provider_cfg["type"])).deprovision(spec, dep.provider_cfg)
+    results = provider.deprovision(spec, dep.provider_cfg)
     if dep.forget_on_release:
-        dep.store.forget(dep.host_ids)
+        # A protected host was refused and is still there: keep its record.
+        kept = {r.id for r in results if not r.ok and r.error == PROTECT_HINT}
+        left = [h for h in dep.host_ids if h not in kept]
+        if left or not dep.host_ids:
+            dep.store.forget(left)
     return results
 
 

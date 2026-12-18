@@ -50,6 +50,8 @@ _COMMANDS: dict[str, tuple[str, str]] = {
     "eject-iso": ("eject_iso_cmd", "eject_iso_cmd"),
     "fleet": ("fleet_cmd", "fleet_cmd"),
     "destroy": ("destroy_cmd", "destroy_cmd"),
+    "protect": ("protect_cmd", "protect_cmd"),
+    "unprotect": ("protect_cmd", "unprotect_cmd"),
     "cloud": ("cloud_cmd", "cloud_cmd"),
     "mcp": ("mcp_cmd", "mcp_cmd"),
     "agent-setup": ("agent_setup_cmd", "agent_setup_cmd"),

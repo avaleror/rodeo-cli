@@ -238,6 +238,14 @@ rodeo plan
 
 ---
 
+## 保護 lab { #protecting-a-lab }
+
+在 KVM 主機上的 lab 目錄執行 `rodeo protect`，會把這個 lab 的每一台 VM 和每一個網路標記為受保護。之後 `rodeo clean` 在動到任何東西之前就會停下，而會刪除其中某台 VM 的 deploy（你把它從 plan 移除了）也會拒絕執行。只會改變標記：不會重新定義，也不會重新啟動。`rodeo unprotect` 可以取消。需要用 `provisioner: lever` 部署的 lab（所有內建 plan 都是）。
+
+雲端主機本身請參考 [Get started](get-started.md) 中的 `rodeo protect --cloud`。
+
+---
+
 ## 部署之後重新執行 { #re-running-after-a-deploy }
 
 這裡的可重複執行是**階段層級，不是資源層級**。每個階段（`kvm_host`、`vms`、

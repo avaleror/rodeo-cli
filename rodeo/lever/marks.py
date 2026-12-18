@@ -38,6 +38,8 @@ def read_mark(xml: str) -> dict | None:
             pass
     if spec_hash := text("spec-hash"):
         mark["spec_hash"] = spec_hash
+    if text("protect") == "true":
+        mark["protect"] = True
     return mark
 
 

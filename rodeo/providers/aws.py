@@ -35,11 +35,13 @@ from . import deadman
 from .base import (
     OWNER_ENV,
     NON_LAB_ROLES,
+    PROTECT_HINT,
     ROLE_OPERATOR,
     ROLE_PORTAL,
     TAG_DEPLOYMENT,
     TAG_HOST_ID,
     TAG_OWNER,
+    TAG_PROTECT,
     TAG_ROLE,
     TAG_MANAGED_BY,
     TAG_MANAGED_BY_VALUE,
@@ -48,6 +50,7 @@ from .base import (
     ProvisionedHost,
     ProvisionSpec,
     check_owner,
+    is_protected,
     deployment_tags,
     ownership_tags,
     reject_reserved_labels,
@@ -1648,6 +1651,11 @@ class AwsHostProvider:
                     continue  # the portal and the operator host have their own teardown
                 if want is not None and hid not in want:
                     continue
+                if is_protected(tags):
+                    found_any = True
+                    results.append(DeprovisionResult(id=hid, ok=False, error=PROTECT_HINT,
+                                                     provider_id=inst["InstanceId"]))
+                    continue
                 targets.append((hid, inst["InstanceId"]))
             if targets:
                 found_any = True
@@ -1729,6 +1737,50 @@ class AwsHostProvider:
             {"Name": f"tag:{TAG_DEPLOYMENT}", "Values": [identity[TAG_DEPLOYMENT]]},
             {"Name": f"tag:{TAG_OWNER}", "Values": [identity[TAG_OWNER]]},
         ])
+
+    def _lab_hosts(self, spec: ProvisionSpec, config: dict[str, Any]) -> list[tuple[Any, str, dict]]:
+        """(ec2 client, host id, instance) of this caller's lab hosts, in every region
+        the lab uses, portal and operator left out. Read-only: adopts nothing."""
+        self.validate(config)
+        owner = self.owner(config)
+        key = load_lab_ssh_key(spec.workshop)
+        home = str(config["region"])
+        want = set(spec.host_ids) if spec.host_ids else None
+        out = []
+        for region in self.lab_regions(config, key):
+            rcfg = config if region == home else {
+                k: v for k, v in config.items() if k not in ("subnet_id", "placement")
+            } | {"region": region, "_any_vpc": True}
+            ec2 = self._client(rcfg)
+            lab = self._mine(ec2, spec.workshop, key) if key is not None \
+                else self._recorded(ec2, spec, owner)
+            for inst in lab:
+                tags = _tags(inst)
+                hid = tags.get(TAG_HOST_ID) or inst["InstanceId"]
+                if tags.get(TAG_ROLE) in NON_LAB_ROLES or (want is not None and hid not in want):
+                    continue
+                out.append((ec2, hid, inst))
+        return out
+
+    def protected_host_ids(self, spec: ProvisionSpec, config: dict[str, Any]) -> set[str]:
+        """Host ids of this lab that carry the protect tag."""
+        return {hid for _, hid, inst in self._lab_hosts(spec, config) if is_protected(_tags(inst))}
+
+    def set_protect(self, spec: ProvisionSpec, config: dict[str, Any], on: bool) -> list[DeprovisionResult]:
+        """Tag (or untag) this lab's hosts with the protect tag. Nothing else changes."""
+        results = []
+        for ec2, hid, inst in self._lab_hosts(spec, config):
+            iid = inst["InstanceId"]
+            try:
+                if on:
+                    ec2.create_tags(Resources=[iid], Tags=[{"Key": TAG_PROTECT, "Value": "true"}])
+                else:
+                    ec2.delete_tags(Resources=[iid], Tags=[{"Key": TAG_PROTECT}])
+                results.append(DeprovisionResult(id=hid, ok=True, provider_id=iid,
+                                                 detail="protected" if on else "unprotected"))
+            except Exception as exc:  # noqa: BLE001
+                results.append(DeprovisionResult(id=hid, ok=False, provider_id=iid, error=str(exc)))
+        return results
 
     def _mine(
         self, ec2: Any, workshop: str, key: LabKey | None, *, exclude: set[str] | None = None,
@@ -2688,6 +2740,9 @@ class AwsHostProvider:
             {"Name": f"tag:{TAG_MANAGED_BY}", "Values": [TAG_MANAGED_BY_VALUE]},
             {"Name": f"tag:{TAG_DEPLOYMENT}", "Values": [deployment]},
         ])
+        if any(is_protected(_tags(i)) for i in insts):
+            raise ConfigError(f"deployment {deployment} has a protected host, nothing removed: "
+                              "run `rodeo unprotect --cloud` in its lab first")
         dep_filter = [
             {"Name": f"tag:{TAG_MANAGED_BY}", "Values": [TAG_MANAGED_BY_VALUE]},
             {"Name": f"tag:{TAG_DEPLOYMENT}", "Values": [deployment]},

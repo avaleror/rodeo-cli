@@ -93,6 +93,8 @@ rodeo up --profile harvester --target aws --yes
 
 每台雲端主機都有 **6 小時自動銷毀計時（dead-man switch）**：時間到會關機，接著由 AWS 終止。需要更長的時段請設定 `provider.ttl_hours`；要提早拆除，執行 `rodeo destroy --cloud --yes --config-dir ~/rodeo-labs/<profile>`。請見 [provider 欄位](reference/plan.md#provider-when-deployment_target-aws)。
 
+為了避免主機被誤刪（共用的 plan、同事在錯的目錄執行 `rodeo destroy`），可以保護它：`rodeo protect --cloud --config-dir ~/rodeo-labs/<profile>`。之後 `rodeo destroy --cloud`、`rodeo fleet deprovision` 和 `rodeo cloud destroy` 都會拒絕，直到執行 `rodeo unprotect --cloud`。自動銷毀計時照常生效：protect 管的是 rodeo 指令，不是費用。
+
 ## 從筆電部署到 Google Cloud { #on-google-cloud-from-your-laptop }
 
 GCP 上的流程相同。用 Application Default Credentials 登入一次，然後部署：

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.50.0](https://github.com/avaleror/rodeo-cli/compare/v0.49.0...v0.50.0) (2026-12-18)
+
+
+### Features
+
+* **plan:** --diff shows one row per VM and network with + ~ - ! ([#440](https://github.com/avaleror/rodeo-cli/issues/440)) ([65c9cba](https://github.com/avaleror/rodeo-cli/commit/65c9cba674b673bc382b516bcf132093861fe697))
+* **registration:** register lab VMs and other guests over SSH ([#417](https://github.com/avaleror/rodeo-cli/issues/417)) ([#437](https://github.com/avaleror/rodeo-cli/issues/437)) ([b582157](https://github.com/avaleror/rodeo-cli/commit/b582157c3eda1600de79654a5aa5f008a8c3a90e))
+* rodeo protect / unprotect against an accidental destroy ([#442](https://github.com/avaleror/rodeo-cli/issues/442)) ([3225c3a](https://github.com/avaleror/rodeo-cli/commit/3225c3a772155c6f15c1593e415c687e61806b14))
+
 ## [0.49.0](https://github.com/avaleror/rodeo-cli/compare/v0.48.0...v0.49.0) (2026-12-17)
 
 

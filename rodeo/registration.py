@@ -472,8 +472,10 @@ def _command_runner(build: Callable[[str], list[str]]) -> Runner:
     def run(argv: list[str], stdin: str | None = None) -> tuple[int, str]:
         remote = shlex.join(["sudo", "-n", *argv])  # ssh joins argv into one command line
         try:
-            proc = subprocess.run(build(remote), input=stdin, capture_output=True,
-                                  text=True, check=False)
+            # Without stdin, ssh would read rodeo's own: a `while read vm` loop would lose its list.
+            feed = {"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}
+            proc = subprocess.run(build(remote), capture_output=True, text=True, check=False,
+                                  **feed)
         except FileNotFoundError as exc:
             return 127, f"{exc.filename}: command not found"
         return _output(proc)

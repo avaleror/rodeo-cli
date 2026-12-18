@@ -137,3 +137,19 @@ def test_extras_step_takes_an_explicit_transactional_flag(monkeypatch):
 
 def test_guest_step_without_a_block_is_absent(tmp_path):
     assert reg.guest_step({}, tmp_path, "web", lambda *a, **k: (0, "")) == "absent"
+
+
+def test_ssh_steps_without_a_regcode_do_not_read_rodeos_stdin(monkeypatch):
+    """ssh reads stdin unless told otherwise; a probe must not eat a `while read` loop's input."""
+    calls = []
+
+    def fake(argv, **kw):
+        calls.append(kw)
+        return subprocess.CompletedProcess(argv, 0, "x86_64\n", "")
+
+    monkeypatch.setattr(reg.subprocess, "run", fake)
+    run = reg.ssh_runner(["ssh", "root@guest"])
+    run(["uname", "-m"])
+    run(["SUSEConnect", "--regcode", "-"], stdin="CODE")
+    assert calls[0].get("stdin") is subprocess.DEVNULL and "input" not in calls[0]
+    assert calls[1].get("input") == "CODE" and "stdin" not in calls[1]

@@ -294,7 +294,11 @@ def run_self_update(branch: str | None = None, *, force: bool = False, restart: 
     # 5. Reinstall the package from the aligned tree.
     pip = [str(_VENV_PIP)] if _VENV_PIP.exists() else [sys.executable, "-m", "pip"]
     console.print("Reinstalling package...")
-    r = subprocess.run([*pip, "install", "--quiet", "-e", str(_REPO_ROOT)], capture_output=False)
+    # [lever] as install.sh does (#443): a host set up before lever lacks jsonschema.
+    # pip keeps any other extra already installed (e.g. [dev]), so add only this one.
+    r = subprocess.run(
+        [*pip, "install", "--quiet", "-e", f"{_REPO_ROOT}[lever]"], capture_output=False
+    )
     if r.returncode != 0:
         console.print("[red]✗  pip install failed — the CLI may be in a broken state.[/red]")
         raise SystemExit(r.returncode)

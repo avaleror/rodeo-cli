@@ -65,22 +65,6 @@ def _load_topology(profile_name: str, config_dir: str | Path | None = None) -> d
     return data.get("definition") or data.get("topology")
 
 
-def declared_harvester_node_names(profile_name: str, config_dir: str | Path | None = None) -> list[str] | None:
-    """The definition's ``harvester_node_names`` when it declares the key (even ``[]``), else None.
-
-    None leaves harvester_vm_names() on its name heuristic; a declared list
-    (#444) wins over it, so a lab VM outside every downstream cluster is not
-    taken for a Harvester node.
-    """
-    try:
-        topology = _load_topology(profile_name, config_dir)
-    except (FileNotFoundError, ValueError, OSError, yaml.YAMLError):
-        return None
-    if not isinstance(topology, dict) or "harvester_node_names" not in topology:
-        return None
-    return list(topology.get("harvester_node_names") or [])
-
-
 def build_inventory(cfg: dict) -> dict:
     """Render the final inventory from the definition + any plan overrides in cfg.
 
@@ -142,7 +126,9 @@ def build_inventory(cfg: dict) -> dict:
     return {
         "vm_nodes": nodes,                    # normalized to have both modern interfaces + legacy flat macs
         "start_order": topology.get("start_order", []),
-        "harvester_node_names": topology.get("harvester_node_names", []),
+        # None when the definition omits the key, so harvester_vm_names() keeps
+        # its name heuristic; a declared list (even []) wins over it (#444).
+        "harvester_node_names": topology.get("harvester_node_names"),
         "harvester_ready_count": topology.get("harvester_ready_count", 3),
         "etcd_join_gap_seconds": topology.get("etcd_join_gap_seconds", 90),
 

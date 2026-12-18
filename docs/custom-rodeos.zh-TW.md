@@ -274,6 +274,11 @@ rodeo clean --yes && rodeo up --profile mylab   # 銷毀這個 lab 的 VM 並重
 階段狀態。對於**正在執行**的 domain，libvirt 仍然不會即時調整大小，
 請停止／啟動 domain（或 `clean` + 重新部署），讓非作用中的 XML 生效。
 
+使用 `provisioner: lever` 的 lab 則依照 `rodeo plan --diff` 來調整。定義中新增或移除的
+VM 會重新執行 `vms` 以及之後的每個階段，讓新節點加入叢集。變更的 VM 只會重新執行
+`vms`：正在執行的 VM 會在下次重新開機時套用新的大小，不需要 `clean`。無法讀取 plan 時
+（libvirt 無法連線、stack 還無法建立），deploy 會改用上面的記憶體／vCPU 檢查。
+
 ---
 
 ## 完整流程 { #the-loop-end-to-end }

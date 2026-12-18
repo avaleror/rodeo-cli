@@ -190,3 +190,16 @@ def test_collect_drift_missing_vm_is_create_only_not_also_dhcp(monkeypatch):
     report = collect_drift(cfg, actual=actual)
     kinds = [c.kind for c in report.vm_changes if c.name == "harvester1"]
     assert kinds == ["create"]
+
+
+def test_lever_reconcile_reset_by_row_state():
+    from rodeo.drift import lever_reconcile_reset
+
+    phases = ["a", "vms", "b"]
+    row = lambda s: {"state": s}  # noqa: E731
+    assert lever_reconcile_reset([row("ok")], "t", phases) == []
+    assert lever_reconcile_reset([row("ok"), row("update")], "t", phases) == ["vms"]
+    assert lever_reconcile_reset([row("drift")], "t", phases) == ["vms"]
+    assert lever_reconcile_reset([row("update"), row("create")], "t", phases) == ["vms", "b"]
+    assert lever_reconcile_reset([row("delete")], "t", phases) == ["vms", "b"]
+    assert lever_reconcile_reset([row("create")], "t", ["a"]) == []

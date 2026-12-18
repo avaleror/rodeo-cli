@@ -410,3 +410,21 @@ def test_deploy_keeps_the_lab_trusted(fake_profile, fake_cfg, tmp_path):
     events = _events(runner)
     assert isinstance(events[-1], DeployComplete)
     assert is_lab_trusted(lab)
+
+
+def test_lever_reconcile_falls_back_when_plan_has_a_note(fake_profile, fake_cfg, tmp_path, monkeypatch):
+    """#446: lever's plan unreadable (note set) means no reset on a guess."""
+    from rodeo import state
+    from rodeo.drift import DriftReport
+
+    fake_cfg["provisioner"] = "lever"
+    fake_profile.phases = ["alpha", "vms", "gamma"]
+    for p in fake_profile.phases:
+        state.mark_phase_done(p, "test-plan", "lever" if p == "vms" else None)
+    monkeypatch.setattr("rodeo.drift.collect_drift",
+                        lambda cfg, actual=None: DriftReport(reachable=False))
+    rows = [{"op": "+", "kind": "domain", "name": "vm0", "state": "create", "diff": []}]
+    monkeypatch.setattr("rodeo.commands.plan_cmd.diff_rows",
+                        lambda cfg, profile: (rows, "libvirt not reachable (x): planned VMs only."))
+    list(DeployRunner(fake_cfg, tmp_path).run())
+    assert fake_profile.ran == []

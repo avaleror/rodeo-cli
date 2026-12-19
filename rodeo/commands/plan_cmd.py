@@ -17,7 +17,7 @@ from ..engine.libvirt import LibvirtDriver, names_safe_to_clean
 from ..inventory import plan_vm_rows
 from ..labimport import SECRET_KEY_RE
 from ..profiles import get_profile
-from ..state import load_state
+from ..state import is_phase_done, load_state
 from ._options import config_options
 
 console = Console()
@@ -503,9 +503,12 @@ def _phase_rows(cfg: dict, profile, vms_drift: bool = False) -> list[dict]:
     rows = []
     for phase in profile.phases:
         info = state.get(phase, {})
+        # vms keeps the vms_drift check (the runner adds its lever key); other phases
+        # count as done only for the key they completed with.
+        key = None if phase == "vms" else profile.phase_key(phase, cfg)
         if info.get("completed") and phase == "vms" and vms_drift:
             st = "drift"
-        elif info.get("completed"):
+        elif is_phase_done(phase, plan_name, key):
             st = "done"
         elif guard and phase in profile.guarded_phases:
             st = "guarded"

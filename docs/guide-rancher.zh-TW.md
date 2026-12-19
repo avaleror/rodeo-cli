@@ -138,6 +138,8 @@ rodeo deploy -P resources.rke2-node.memory_mib=6144   # 套用到每個 RKE2 節
 
 在定義中把節點移到另一個叢集也是一樣：下次部署時，會移除該節點舊的 agent（以及它的 K3s 或 RKE2），節點再加入定義指定的叢集。若 Rancher 無法回報節點屬於哪個叢集，該節點會保持原樣。
 
+一般的 `rodeo deploy` 就會套用 `downstream_clusters` 的變更：新增、移除或重新命名叢集，或移動節點時，downstream 階段會再次執行，在那之前 `rodeo plan` 會將它顯示為 pending。其他階段保留各自的快取。
+
 要複製一份可以編輯、重新部署的版本：
 
 ```bash

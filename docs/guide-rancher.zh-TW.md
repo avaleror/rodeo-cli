@@ -134,6 +134,8 @@ rodeo deploy -P resources.rke2-node.memory_mib=6144   # 套用到每個 RKE2 節
 
 有哪些叢集、哪台 VM 加入哪個叢集，定義在 `definition.yaml`（`downstream_clusters` 與 `nodes`）。
 
+從定義中移除叢集或節點，下次部署時也會從 Rancher 移除：downstream 階段會刪除該叢集，或在保留的叢集中刪除該節點的 machine，之後再加回來時會加入一個乾淨的叢集。它只刪除 rodeo 建立的叢集（標註為 `rodeo downstream cluster`），且只在 `fleet-default` 中，絕不刪除 `local` 或你手動建立的叢集。
+
 要複製一份可以編輯、重新部署的版本：
 
 ```bash

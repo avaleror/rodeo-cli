@@ -21,6 +21,9 @@ from ..runner import DeployEvent, LogLine, ProgressUpdate
 
 _K3S_KUBECONFIG = "export KUBECONFIG=/etc/rancher/k3s/k3s.yaml\n"
 _DISTROS = ("k3s", "rke2")
+_NS = "fleet-default"
+# Every cluster record rodeo applies carries this; prune never touches one without it.
+_RODEO_NOTE = ("field.cattle.io/description", "rodeo downstream cluster")
 
 # Image pre-load: the upstream image list for the exact version, fetched on the
 # Rancher VM. RKE2 gets core + Calico (Rancher's default CNI), minus Calico
@@ -78,6 +81,9 @@ class DownstreamMixin:
 
     def stream_downstream_clusters(self) -> Generator[DeployEvent, None, bool]:
         """Create every downstream cluster, register its nodes, wait until all are Ready."""
+        # Prune first, so a cluster or node added back later joins a clean cluster.
+        for line in self._prune_downstream():
+            yield LogLine(line)
         if not self.downstream_clusters:
             yield LogLine("No downstream clusters in this topology.")
             return True
@@ -122,6 +128,66 @@ class DownstreamMixin:
         if not ok:
             return False
         return (yield from self._wait_downstream_ready())
+
+    # ---------- prune what left the definition ----------
+
+    def _kubectl_list(self, resource: str) -> list[dict] | None:
+        """Every <resource> in fleet-default, or None when Rancher does not answer."""
+        r = self._ssh_script(_K3S_KUBECONFIG + f"kubectl get {resource} -n {_NS} -o json\n", timeout=60)
+        if r.returncode != 0:
+            return None
+        try:
+            items = json.loads(r.stdout).get("items")
+        except (ValueError, AttributeError):
+            return None
+        return items if isinstance(items, list) else None
+
+    def _prune_plan(self, clusters: list[dict], machines: list[dict]) -> list[tuple[str, str, str]]:
+        """(resource, name, log line) for every rodeo cluster and node machine that left the definition."""
+        wanted = {c.get("name"): set(c.get("nodes") or []) for c in self.downstream_clusters}
+        ours = set()
+        for c in clusters:
+            meta = c.get("metadata") or {}
+            name = meta.get("name")
+            if (name and name != "local" and meta.get("namespace", _NS) == _NS
+                    and (meta.get("annotations") or {}).get(_RODEO_NOTE[0]) == _RODEO_NOTE[1]):
+                ours.add(name)
+        plan = [("clusters.provisioning.cattle.io", n, f"  {n}: not in the definition, deleted from Rancher.")
+                for n in sorted(ours - set(wanted))]
+        for m in machines:
+            meta = m.get("metadata") or {}
+            cluster = (m.get("spec") or {}).get("clusterName")
+            node = ((m.get("status") or {}).get("nodeRef") or {}).get("name")
+            # No nodeRef yet: still provisioning, never touched.
+            if (not meta.get("name") or not node or meta.get("namespace", _NS) != _NS
+                    or cluster not in ours or cluster not in wanted or node in wanted[cluster]):
+                continue
+            plan.append(("machines.cluster.x-k8s.io", meta["name"],
+                         f"  {cluster}: node '{node}' not in the definition, its machine deleted from Rancher."))
+        return plan
+
+    def _prune_downstream(self) -> list[str]:
+        """Delete rodeo clusters and node machines the definition no longer has.
+
+        Only clusters carrying rodeo's annotation, only in fleet-default, never
+        `local`. A failed read or delete is a warning line, never a failed phase.
+        """
+        clusters = self._kubectl_list("clusters.provisioning.cattle.io")
+        machines = self._kubectl_list("machines.cluster.x-k8s.io") if clusters is not None else None
+        if clusters is None or machines is None:
+            return ["  Could not read downstream clusters from Rancher; nothing pruned."]
+        lines = []
+        for resource, name, line in self._prune_plan(clusters, machines):
+            r = self._ssh_script(
+                _K3S_KUBECONFIG + f"kubectl delete {resource} {shlex.quote(name)} -n {_NS} --wait=false\n",
+                timeout=60,
+            )
+            if r.returncode == 0:
+                lines.append(line)
+            else:
+                err = (r.stderr or "").strip().splitlines()[-1:] or [f"exit {r.returncode}"]
+                lines.append(f"  {name}: could not delete from Rancher ({err[0]}); left in place.")
+        return lines
 
     def _register_as_ready(self, pool, preloads) -> Generator[DeployEvent, None, bool]:
         """Poll every cluster's registration command; register its nodes the moment it is ready."""

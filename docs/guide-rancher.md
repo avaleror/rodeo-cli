@@ -134,6 +134,8 @@ rodeo deploy -P resources.rke2-node.memory_mib=6144   # every RKE2 node
 
 The clusters, and which VM joins which, are in `definition.yaml` (`downstream_clusters` and `nodes`).
 
+Removing a cluster or a node from the definition removes it from Rancher on the next deploy: the downstream phase deletes the cluster, or the node's machine in a cluster that stays, so adding it back later joins a clean cluster. It only deletes clusters rodeo made (annotated `rodeo downstream cluster`) in `fleet-default`, never `local` or a cluster you created by hand.
+
 To make a modified copy you can edit and redeploy:
 
 ```bash

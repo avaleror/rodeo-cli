@@ -351,7 +351,10 @@ def test_downstream_phase_rejects_unknown_node_and_distro(tmp_path):
 def test_downstream_phase_is_a_no_op_without_clusters():
     cfg = get_profile("suse-edge").default_cfg()
     cfg["network"] = {}
-    assert _drain(RancherPhase(cfg).stream_downstream_clusters()) is True
+    remote = _Remote()
+    assert _drain(_phase(cfg, remote).stream_downstream_clusters()) is True
+    # Rancher did not answer with a list: nothing is deleted, the phase still passes.
+    assert not any("delete" in s for s in remote.rancher_scripts)
 
 
 def test_success_screen_lists_the_clusters():

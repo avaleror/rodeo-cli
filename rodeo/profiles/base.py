@@ -156,6 +156,11 @@ class RodeoProfile(ABC):
         downstream = inv.get("downstream_clusters") if inv is not None else None
         if downstream:
             cfg["downstream_clusters"] = downstream
+        # #444: a declared harvester_node_names (even []) wins over the name
+        # heuristic in harvester_vm_names(); a missing key leaves it None.
+        declared = inv.get("harvester_node_names") if inv is not None else None
+        if declared is not None:
+            cfg["harvester_node_names"] = list(declared)
         cfg.update(self.extra_cfg())
         # Return a deep copy so callers that merge/mutate the config in place
         # never corrupt the shared class-attribute defaults for later calls.

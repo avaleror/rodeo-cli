@@ -126,7 +126,9 @@ def build_inventory(cfg: dict) -> dict:
     return {
         "vm_nodes": nodes,                    # normalized to have both modern interfaces + legacy flat macs
         "start_order": topology.get("start_order", []),
-        "harvester_node_names": topology.get("harvester_node_names", []),
+        # None when the definition omits the key, so harvester_vm_names() keeps
+        # its name heuristic; a declared list (even []) wins over it (#444).
+        "harvester_node_names": topology.get("harvester_node_names"),
         "harvester_ready_count": topology.get("harvester_ready_count", 3),
         "etcd_join_gap_seconds": topology.get("etcd_join_gap_seconds", 90),
 

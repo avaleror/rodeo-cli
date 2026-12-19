@@ -4,13 +4,15 @@ A config dir is a self-contained folder with:
   - (optional) definition.yaml  — custom/override for the rodeo type
   - (optional) rodeo-plan.yaml  — the user's plan + parameters
   - certs/      — CA certs etc to make available
-  - manifests/  — k8s manifests (for pre-apply or image extraction like EIB)
+  - <node-name>/ — Kubernetes manifests (*.yaml, *.yml) for that node; the apply
+                  phase runs kubectl apply on each, in sorted order
+  - manifests/  — recorded below but not read by any phase; use <node-name>/
   - helm/       — values/ for charts, etc.
   - custom/scripts/ — ordered (numbered) scripts for custom steps
   - rpms/, network/, files/, pxe/ etc. as needed later
 
 The dir is recorded in inventory under _config_dir so renderer/build phases
-can consume artifacts (e.g. embed manifests, copy scripts).
+can consume artifacts (e.g. copy scripts).
 For Phase 2: support loading definition from the dir + recording contents.
 """
 
@@ -53,7 +55,8 @@ def load_config_dir(path: str | Path | None = None) -> dict[str, Any]:
     if certs.is_dir():
         info["certs"] = sorted(str(f) for f in certs.iterdir() if f.is_file())
 
-    # manifests/ (for pre-seeding clusters, like EIB embedded registry extraction)
+    # manifests/ is only recorded; no phase reads it. Manifests to apply go in
+    # <node-name>/ (see the apply phase in engine/runner.py).
     manifests = root / "manifests"
     if manifests.is_dir():
         info["manifests"] = sorted(str(f) for f in manifests.iterdir() if f.is_file())

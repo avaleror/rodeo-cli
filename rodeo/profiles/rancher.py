@@ -73,12 +73,11 @@ class RancherProfile(RodeoProfile):
 
     def phase_key(self, phase: str, cfg: dict) -> str | None:
         """downstream runs again when downstream_clusters changes: a cluster added,
-        removed or renamed, its distro changed or a node moved. None without clusters."""
+        removed or renamed, its distro changed or a node moved. An empty list has a key
+        too: removing the last cluster must run the phase again so it prunes."""
         if phase != "downstream":
             return None
         clusters = cfg.get("downstream_clusters") or []
-        if not clusters:
-            return None
         shape = sorted(
             (
                 {"name": c.get("name", ""), "distro": c.get("distro", ""),

@@ -54,3 +54,15 @@ def test_seed_and_load_rancher_lab(tmp_path):
     cfg = config.load_config("rodeo-plan.yaml", config_dir=str(lab), secrets="all")
     config.validate_config(cfg)
     assert list(cfg["vms"]) == ["rancher", "k3s", "rke2", "rke2-ha1", "rke2-ha2", "rke2-ha3"]
+
+
+def test_downstream_key_changes_when_every_cluster_is_removed():
+    """#467: emptying downstream_clusters must re-run downstream so it prunes."""
+    from rodeo import state
+
+    prof = get_profile("rancher-test")
+    cfg = prof.default_cfg()
+    state.mark_phase_done("downstream", "t467", prof.phase_key("downstream", cfg))
+    empty_key = prof.phase_key("downstream", {**cfg, "downstream_clusters": []})
+    assert empty_key is not None
+    assert not state.is_phase_done("downstream", "t467", empty_key)

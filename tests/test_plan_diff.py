@@ -138,3 +138,18 @@ class _NoImages(_LeverProfile):
     def lever_stack(self, cfg, stack_id):
         from rodeo.config import ConfigError
         raise ConfigError("lever stack: base image /x.qcow2 is missing")
+
+
+def test_diff_json_keeps_manifest_rows_out(tmp_path):
+    """#461: manifest rows are text only; --output json rows stay VMs and networks."""
+    import json as _json
+
+    from click.testing import CliRunner
+
+    from rodeo.commands.plan_cmd import plan_cmd
+    from tests.test_issue_461_plan_diff_manifests import _lab
+
+    lab = _lab(tmp_path)
+    result = CliRunner().invoke(plan_cmd, ["--config-dir", str(lab), "--diff", "--output", "json"])
+    data = _json.loads(result.output)
+    assert not [r for r in data["rows"] if r["kind"] == "manifest"]

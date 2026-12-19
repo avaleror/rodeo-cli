@@ -215,6 +215,9 @@ Removing a file, or an object from a file, removes that object from the node on 
 next deploy. rodeo only deletes what it applied itself from that folder, never objects
 created another way. Namespaces and CRDs are the exception: rodeo leaves them in place
 and logs their names, so you can delete them by hand if you no longer need them.
+`rodeo plan --diff` lists these files too, from the lab's local record: `+ manifest`
+for a file not applied yet, `~` for one changed since its last apply, `-` for one that
+is gone.
 
 ---
 

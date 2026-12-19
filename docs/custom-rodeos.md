@@ -302,6 +302,12 @@ Default reconcile clears the cached `vms` (and later) phase state when live memo
 differs from the plan. For **running** domains, libvirt still will not live-resize,
 stop/start the domain (or `clean` + redeploy) so the inactive XML is applied.
 
+Labs with `provisioner: lever` follow `rodeo plan --diff` instead. A VM added to or
+removed from the definition re-runs `vms` and every later phase, so a new node joins
+its cluster. A changed VM re-runs `vms` only: a running VM takes its new size at its
+next reboot, no `clean` needed. When the plan cannot be read (libvirt unreachable,
+stack not buildable yet), deploy falls back to the memory/vCPU check above.
+
 ---
 
 ## The loop, end to end

@@ -286,7 +286,36 @@ class DeployRunner:
         # Drift reconcile is the default. Memory/vcpu/DHCP-host mismatch clears
         # the vms phase cache so deploy re-enters it instead of skipping.
         # --no-reconcile keeps phase-cache-only behaviour.
-        if self.reconcile and not self.force and "vms" in profile.phases:
+        # A lever lab follows lever's plan (the one `rodeo plan --diff` shows), which
+        # also sees VMs added or removed; when that plan cannot be read it falls back
+        # to the memory/vCPU/DHCP check below, never resetting on a guess.
+        lever_handled = False
+        if (self.reconcile and not self.force and "vms" in profile.phases
+                and provisioner(self.cfg) == "lever"):
+            from ..commands.plan_cmd import diff_rows
+            from ..drift import lever_reconcile_reset
+
+            rows, note = diff_rows(self.cfg, profile)
+            if note is None:
+                lever_handled = True
+                for r in rows:
+                    if r["state"] in ("create", "delete", "update", "drift"):
+                        detail = f" ({'; '.join(r['diff'])})" if r.get("diff") else ""
+                        yield LogLine(f"  {r['op']} drift: {r['kind']} {r['name']}{detail}")
+                reset = lever_reconcile_reset(rows, self._plan_name, profile.phases)
+                if reset == ["vms"]:
+                    yield LogLine(
+                        "  ⚠  --reconcile: resetting only 'vms' (VM changed). A running VM "
+                        "takes its new size at its next reboot."
+                    )
+                elif reset:
+                    yield LogLine(
+                        "  ⚠  --reconcile: resetting from 'vms' onwards: "
+                        f"{', '.join(reset)} (VM added or removed)."
+                    )
+                if reset:
+                    start_idx = min(start_idx, profile.phases.index("vms"))
+        if self.reconcile and not self.force and "vms" in profile.phases and not lever_handled:
             from ..drift import collect_drift, reconcile_reset
 
             report = collect_drift(self.cfg)

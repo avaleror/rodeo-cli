@@ -216,3 +216,24 @@ def reconcile_reset(report: DriftReport, plan_name: str, phases: list[str]) -> l
         return list(phases[phases.index("vms"):])
     reset_phase("vms", plan_name)
     return ["vms"]
+
+
+def lever_reconcile_reset(rows: list[dict], plan_name: str, phases: list[str]) -> list[str]:
+    """Reset the phases a lever lab must redo to apply its plan rows and return them.
+
+    A VM or network to create or delete re-runs ``vms`` and every later phase, so a
+    new node joins its cluster. A change only (``update``/``drift``) re-runs ``vms``.
+    Nothing is reset when every row is unchanged.
+    """
+    from .state import reset_from, reset_phase
+
+    if "vms" not in phases:
+        return []
+    states = {r.get("state") for r in rows}
+    if states & {"create", "delete"}:
+        reset_from("vms", plan_name, phases)
+        return list(phases[phases.index("vms"):])
+    if states & {"update", "drift"}:
+        reset_phase("vms", plan_name)
+        return ["vms"]
+    return []

@@ -134,7 +134,7 @@ class DownstreamMixin:
 
     def _kubectl_list(self, resource: str) -> list[dict] | None:
         """Every <resource> in fleet-default, or None when Rancher does not answer."""
-        r = self._ssh_script(_K3S_KUBECONFIG + f"kubectl get {resource} -n {_NS} -o json\n", timeout=60)
+        r = self._ssh_script(_K3S_KUBECONFIG + f"kubectl get {q(resource)} -n {_NS} -o json\n", timeout=60)
         if r.returncode != 0:
             return None
         try:
@@ -180,7 +180,7 @@ class DownstreamMixin:
         lines = []
         for resource, name, line in self._prune_plan(clusters, machines):
             r = self._ssh_script(
-                _K3S_KUBECONFIG + f"kubectl delete {resource} {shlex.quote(name)} -n {_NS} --wait=false\n",
+                _K3S_KUBECONFIG + f"kubectl delete {q(resource)} {shlex.quote(name)} -n {_NS} --wait=false\n",
                 timeout=60,
             )
             if r.returncode == 0:

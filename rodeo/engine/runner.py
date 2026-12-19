@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import atexit
+import hashlib
 import json
 import logging
 import os
@@ -19,7 +20,14 @@ import yaml
 from ..config import ConfigError, provisioner
 from ..inventory import harvester_vm_names
 from ..ssh import ssh_opts
-from ..state import is_phase_done, mark_phase_done, mark_phase_failed, reset_from
+from ..state import (
+    is_phase_done,
+    load_state,
+    mark_phase_done,
+    mark_phase_failed,
+    reset_from,
+    save_state,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +174,79 @@ _HARVESTER_ISO_CHECKSUMS = {
 _LAB_DIRS = frozenset(
     {"story", "custom", "certs", "manifests", "checks", "guide", "scripts", "bake"}
 )
+
+
+# Kinds the apply phase never deletes when they leave a node's folder (#460):
+# deleting them would take everything inside with them.
+_PRUNE_KEEP_KINDS = frozenset({"Namespace", "CustomResourceDefinition"})
+
+# kubectl's answer when an object's kind is gone from the cluster (its CRD was
+# uninstalled): nothing is left to delete, so the object counts as gone.
+_KIND_GONE = ("no matches for kind", "the server doesn't have a resource type")
+
+
+def _kubectl_remote(kubectl: str) -> str:
+    """The remote command for the apply phase: *kubectl* under sudo with the node's kubeconfig.
+
+    Harvester nodes SSH in as the non-root `rancher` user, but the RKE2
+    kubeconfig (/etc/rancher/rke2/rke2.yaml) is root-only (0600), so a plain
+    `kubectl apply` fails with "permission denied". Run kubectl under sudo with
+    whichever kubeconfig exists (RKE2 on Harvester, K3s on the Rancher node) and
+    the rke2/k3s bin dirs on PATH: works on any node regardless of the login user.
+    K3s links kubectl into /usr/local/bin, which sudo's secure_path leaves out on Leap 16.
+    """
+    return (
+        "sudo bash -c '"
+        "for f in /etc/rancher/rke2/rke2.yaml /etc/rancher/k3s/k3s.yaml; do "
+        "[ -f \"$f\" ] && export KUBECONFIG=\"$f\" && break; done; "
+        "export PATH=\"$PATH:/usr/local/bin:/var/lib/rancher/rke2/bin:/var/lib/rancher/k3s/bin\"; "
+        f"{kubectl}"
+        "'"
+    )
+
+
+def _manifest_objects(data: bytes) -> list[dict]:
+    """The ids (apiVersion, kind, namespace, name) of the objects in a manifest file."""
+    out = []
+    for doc in yaml.safe_load_all(data):
+        if not isinstance(doc, dict):
+            continue
+        meta = doc.get("metadata") or {}
+        if not (doc.get("apiVersion") and doc.get("kind") and meta.get("name")):
+            continue
+        out.append({"apiVersion": str(doc["apiVersion"]), "kind": str(doc["kind"]),
+                    "namespace": str(meta.get("namespace") or ""), "name": str(meta["name"])})
+    return out
+
+
+def _object_id(obj: dict) -> tuple:
+    """The key that tells whether two recorded objects are the same live object.
+
+    The API server serves one object under every version of its group, so the
+    version is left out (autoscaling/v1 and autoscaling/v2 are one HPA), and a
+    missing namespace means `default`. Without this, bumping an apiVersion or
+    writing `namespace: default` out made the old id look stale and the prune
+    deleted the object it had just applied.
+    """
+    api = str(obj.get("apiVersion") or "")
+    group = api.rsplit("/", 1)[0] if "/" in api else ""
+    namespace = obj.get("namespace") or ""
+    if namespace == "default":
+        namespace = ""
+    return (group, obj.get("kind"), namespace, obj.get("name"))
+
+
+def _kubectl_delete(ssh_argv: list[str], docs: list[dict]) -> tuple[bool, str]:
+    """Delete *docs* (minimal manifests) on the node; return (ok, kubectl output)."""
+    try:
+        r = subprocess.run(
+            [*ssh_argv, _kubectl_remote("kubectl delete --ignore-not-found --wait=false -f -")],
+            input=yaml.safe_dump_all(docs, sort_keys=False),
+            capture_output=True, text=True, timeout=120,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "timed out after 120 s"
+    return r.returncode == 0, r.stdout + r.stderr
 
 
 def keep_autostart(stack: dict, uri: str) -> None:
@@ -695,6 +776,11 @@ class DeployRunner:
         Walks <config_dir>/<hostname>/ for each hostname subdirectory,
         SSHes into that VM, and runs 'kubectl apply -f -' for every *.yaml / *.yml
         file found, in sorted order. Silent no-op when no hostname dirs are present.
+
+        What each file applied is recorded in the lab state (ids only, never the
+        manifest content), so an object whose file, or whose entry in a file, left
+        the folder is deleted on the next run (#460). Namespaces and CRDs are left
+        in place; a failed delete is a warning and is tried again next run.
         """
         config_dir = self.cfg.get("config_dir", "")
         if not config_dir:
@@ -711,8 +797,10 @@ class DeployRunner:
             key = "/root/.ssh/id_ed25519" if os.geteuid() == 0 else str(Path.home() / ".ssh" / "id_ed25519")
 
         vm_cfg = self.cfg.get("vms", {})
+        record = load_state(self._plan_name).get("applied_manifests") or {}
         failed = 0
 
+        host_files: dict[str, list[Path]] = {}
         for host_dir in sorted(d for d in manifests_root.iterdir() if d.is_dir()):
             hostname = host_dir.name
             # The lab dir also holds rodeo's own folders (story/chapters.yaml,
@@ -720,47 +808,44 @@ class DeployRunner:
             # lab tried `ssh story` and printed "Could not resolve hostname story".
             if hostname in _LAB_DIRS and hostname not in vm_cfg:
                 continue
-            files = sorted(
+            host_files[hostname] = sorted(
                 f for f in host_dir.iterdir()
                 if f.is_file() and f.suffix in (".yaml", ".yml")
             )
-            if not files:
+        # A node whose whole folder is gone still gets its applied objects pruned.
+        for hostname in record:
+            if hostname in vm_cfg and hostname not in host_files:
+                host_files[hostname] = []
+
+        for hostname in sorted(host_files):
+            files = host_files[hostname]
+            old = record.get(hostname) or {}
+            if not files and not old:
                 continue
 
             vm = vm_cfg.get(hostname, {})
             user = vm.get("user", "root")
             host = vm.get("ip", hostname)  # fall back to bare hostname (libvirt DNS)
+            # "--": a plan user such as "-oProxyCommand=..." is not an option.
+            ssh_argv = ["ssh", "-i", key, *ssh_opts(), "--", f"{user}@{host}"]
 
-            # Harvester nodes SSH in as the non-root `rancher` user, but the RKE2
-            # kubeconfig (/etc/rancher/rke2/rke2.yaml) is root-only (0600), so a
-            # plain `kubectl apply` fails with "permission denied". Run kubectl
-            # under sudo with whichever kubeconfig exists (RKE2 on Harvester, K3s
-            # on the Rancher node) and the rke2/k3s bin dirs on PATH — works on
-            # any node regardless of the login user. K3s links kubectl into
-            # /usr/local/bin, which sudo's secure_path leaves out on Leap 16.
-            remote_cmd = (
-                "sudo bash -c '"
-                "for f in /etc/rancher/rke2/rke2.yaml /etc/rancher/k3s/k3s.yaml; do "
-                "[ -f \"$f\" ] && export KUBECONFIG=\"$f\" && break; done; "
-                "export PATH=\"$PATH:/usr/local/bin:/var/lib/rancher/rke2/bin:/var/lib/rancher/k3s/bin\"; "
-                "kubectl apply -f -"
-                "'"
-            )
-
-            yield LogLine(f"Applying {len(files)} manifest(s) on {hostname} ({host})...")
+            new: dict[str, dict] = {}
+            node_failed = False
+            if files:
+                yield LogLine(f"Applying {len(files)} manifest(s) on {hostname} ({host})...")
             for f in files:
                 yield LogLine(f"  {hostname}: applying {f.name}...")
+                data = f.read_bytes()
                 try:
                     r = subprocess.run(
-                        # "--": a plan user such as "-oProxyCommand=..." is not an option.
-                        ["ssh", "-i", key, *ssh_opts(), "--", f"{user}@{host}",
-                         remote_cmd],
-                        input=f.read_text(),
+                        [*ssh_argv, _kubectl_remote("kubectl apply -f -")],
+                        input=data.decode(),
                         capture_output=True, text=True, timeout=120,
                     )
                 except subprocess.TimeoutExpired:
                     yield LogLine(f"  ✗ {hostname}: {f.name} timed out after 120 s")
                     failed += 1
+                    node_failed = True
                     continue
                 for line in (r.stdout + r.stderr).splitlines():
                     if line.strip():
@@ -768,10 +853,104 @@ class DeployRunner:
                 if r.returncode != 0:
                     yield LogLine(f"  ✗ {hostname}: {f.name} returned rc={r.returncode}")
                     failed += 1
-                else:
-                    yield LogLine(f"  ✓ {hostname}: {f.name} applied")
+                    node_failed = True
+                    continue
+                yield LogLine(f"  ✓ {hostname}: {f.name} applied")
+                try:
+                    objects = _manifest_objects(data)
+                except yaml.YAMLError as exc:
+                    yield LogLine(f"  ⚠ {hostname}: could not read the objects of {f.name} ({exc}); keeping its old record")
+                    node_failed = True
+                    continue
+                new[f.name] = {"sha256": hashlib.sha256(data).hexdigest(), "objects": objects}
+
+            if node_failed:
+                # An object may have moved into the file that failed: deleting it
+                # now would remove what the folder still asks for. Keep the whole
+                # old record (with the new entries on top) and prune next run.
+                yield LogLine(f"  {hostname}: a manifest failed, so nothing is deleted on this node this run")
+                merged = dict(old)
+                for fname, entry in new.items():
+                    # Keep the old objects of a changed file too: one dropped from it
+                    # must stay tracked until a clean run deletes it.
+                    ids = {_object_id(o) for o in entry.get("objects", [])}
+                    kept = [o for o in (old.get(fname) or {}).get("objects", []) if _object_id(o) not in ids]
+                    merged[fname] = {**entry, "objects": [*entry.get("objects", []), *kept]}
+                new = merged
+            else:
+                yield from self._prune_applied(hostname, ssh_argv, old, new)
+
+            state = load_state(self._plan_name)
+            applied = state.setdefault("applied_manifests", {})
+            if new:
+                applied[hostname] = new
+            else:
+                applied.pop(hostname, None)
+            if not applied:
+                state.pop("applied_manifests", None)
+            save_state(state, self._plan_name)
 
         self._last_rc = 1 if failed else 0
+
+    def _prune_applied(self, hostname: str, ssh_argv: list[str],
+                       old: dict, new: dict) -> Iterator[DeployEvent]:
+        """Delete the objects in *old* that no file in *new* holds any more.
+
+        Namespaces and CRDs are dropped from the record and left on the node. An
+        object whose delete fails is put back in *new*, so the next run tries again.
+        """
+        keep = {_object_id(o) for entry in new.values() for o in entry.get("objects", [])}
+        stale: list[tuple[str, dict]] = []
+        seen: set[tuple] = set()
+        for fname, entry in old.items():
+            for obj in entry.get("objects", []):
+                oid = _object_id(obj)
+                if oid in keep or oid in seen:
+                    continue
+                seen.add(oid)
+                if obj.get("kind") in _PRUNE_KEEP_KINDS:
+                    yield LogLine(
+                        f"  {hostname}: left {obj['kind'].lower()} {obj['name']} in place "
+                        "(delete it by hand if you no longer need it)."
+                    )
+                    continue
+                stale.append((fname, obj))
+        if not stale:
+            return
+
+        docs = []
+        for _, obj in stale:
+            meta = {"name": obj["name"]}
+            if obj.get("namespace"):
+                meta["namespace"] = obj["namespace"]
+            docs.append({"apiVersion": obj["apiVersion"], "kind": obj["kind"], "metadata": meta})
+        names = ", ".join(f"{o['kind']}/{o['name']}" for _, o in stale)
+        yield LogLine(f"  {hostname}: deleting {len(stale)} object(s) no longer in its folder: {names}")
+        ok, detail = _kubectl_delete(ssh_argv, docs)
+        for line in detail.splitlines():
+            if line.strip():
+                yield LogLine(f"    {line}")
+        if ok:
+            yield LogLine(f"  ✓ {hostname}: deleted {len(stale)} object(s)")
+            return
+        if any(m in detail for m in _KIND_GONE):
+            # One object's kind is gone from the cluster: tell it apart from the
+            # rest by deleting them one by one.
+            left = []
+            for (fname, obj), doc in zip(stale, docs):
+                one_ok, one_detail = _kubectl_delete(ssh_argv, [doc])
+                if one_ok or any(m in one_detail for m in _KIND_GONE):
+                    continue
+                left.append((fname, obj))
+            gone = len(stale) - len(left)
+            yield LogLine(f"  ✓ {hostname}: deleted {gone} object(s) (a kind no longer on the cluster counts as deleted)")
+            stale = left
+            if not stale:
+                return
+        yield LogLine(f"  ⚠ {hostname}: delete failed; rodeo tries again on the next run")
+        for fname, obj in stale:
+            entry = new.setdefault(fname, {"sha256": old[fname].get("sha256", ""), "objects": []})
+            entry["objects"] = [*entry.get("objects", []), obj]
 
     def stream_custom_scripts(self) -> Iterator[DeployEvent]:
         """Run ``<config_dir>/custom/scripts/*`` in sorted (numbered) order.

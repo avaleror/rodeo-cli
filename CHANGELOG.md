@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.50.1](https://github.com/avaleror/rodeo-cli/compare/v0.50.0...v0.50.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **apply:** find kubectl on K3s nodes and fail the phase on a failed manifest ([#453](https://github.com/avaleror/rodeo-cli/issues/453)) ([#454](https://github.com/avaleror/rodeo-cli/issues/454)) ([4dd0f56](https://github.com/avaleror/rodeo-cli/commit/4dd0f56482096b3be1373428636b802ae0186d78))
+* **config:** a definition's harvester_node_names wins over the name heuristic ([#444](https://github.com/avaleror/rodeo-cli/issues/444)) ([#448](https://github.com/avaleror/rodeo-cli/issues/448)) ([7d775fa](https://github.com/avaleror/rodeo-cli/commit/7d775fac32a8f9c9844e1668b98456e31b32a41f))
+* **deploy:** follow lever's plan to reconcile added, removed and changed VMs ([#446](https://github.com/avaleror/rodeo-cli/issues/446)) ([#449](https://github.com/avaleror/rodeo-cli/issues/449)) ([0f52335](https://github.com/avaleror/rodeo-cli/commit/0f523357440f340f430b33407cbc2326a5a94270))
+* **downstream:** prune clusters and machines that left the definition ([#450](https://github.com/avaleror/rodeo-cli/issues/450)) ([#451](https://github.com/avaleror/rodeo-cli/issues/451)) ([12c1d6c](https://github.com/avaleror/rodeo-cli/commit/12c1d6c2252134d62ad0bf9471a801913741871d))
+* **self-update:** reinstall with the [lever] extra ([#443](https://github.com/avaleror/rodeo-cli/issues/443)) ([#445](https://github.com/avaleror/rodeo-cli/issues/445)) ([145353b](https://github.com/avaleror/rodeo-cli/commit/145353b293d7b9dc08f627563b2900821a396c2e))
+
 ## [0.50.0](https://github.com/avaleror/rodeo-cli/compare/v0.49.0...v0.50.0) (2026-12-18)
 
 

@@ -320,6 +320,31 @@ def test_downstream_phase_skips_nodes_already_registered(tmp_path):
     assert registered == ["192.168.122.42"]
 
 
+class _UnlabelledSecret(_Remote):
+    """Node k3s has an active agent; its plan secret exists but carries no cluster label."""
+
+    def rancher(self, script, timeout=120):
+        if "machine-plan" in script and "insecureNodeCommand" not in script:
+            self.rancher_scripts.append(script)
+            return subprocess.CompletedProcess([], 0, stdout="custom-1-machine-plan|", stderr="")
+        return super().rancher(script, timeout)
+
+    def node(self, ip, script, timeout=120):
+        if "rancher2_connection_info" in script:
+            self.node_scripts.append((ip, script))
+            return subprocess.CompletedProcess([], 0, stdout="custom-1-machine-plan\n", stderr="")
+        return super().node(ip, script, timeout)
+
+
+def test_a_node_whose_plan_secret_has_no_cluster_label_is_not_reset(tmp_path):
+    cfg = _lab_cfg("rancher-test", tmp_path)
+    remote = _UnlabelledSecret(agent_active={"192.168.122.41"})
+    assert _drain(_phase(cfg, remote).stream_downstream_clusters()) is True
+    k3s = [s for ip, s in remote.node_scripts if ip == "192.168.122.41"]
+    assert not any("uninstall" in s for s in k3s)
+    assert not any("system-agent-install" in s for s in k3s)
+
+
 def test_downstream_phase_waits_for_every_node_not_just_status_ready(tmp_path):
     cfg = _lab_cfg("rancher", tmp_path)
     phase = _phase(cfg, _Remote(ready=False))

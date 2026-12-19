@@ -24,6 +24,20 @@ _DISTROS = ("k3s", "rke2")
 _NS = "fleet-default"
 # Every cluster record rodeo applies carries this; prune never touches one without it.
 _RODEO_NOTE = ("field.cattle.io/description", "rodeo downstream cluster")
+# The plan secret a node's agent watches, and nothing else of the file (it holds a token).
+# Plain sed: SL Micro nodes may lack python3.
+_SECRET_NAME_SCRIPT = (
+    "sed -n 's/.*\"secretName\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'"
+    " /var/lib/rancher/agent/rancher2_connection_info.json | head -n 1\n"
+)
+# Remove a node's agent and any K3s/RKE2 install so it can join another cluster.
+_RESET_NODE_SCRIPT = (
+    "set -uo pipefail\n"
+    "export PATH=\"$PATH:/usr/local/bin:/opt/bin:/opt/rke2/bin\"\n"
+    "for s in rancher-system-agent-uninstall.sh k3s-uninstall.sh k3s-agent-uninstall.sh rke2-uninstall.sh; do\n"
+    '  if command -v "$s" >/dev/null 2>&1; then "$s" >/dev/null 2>&1 || true; fi\n'
+    "done\n"
+)
 
 # Image pre-load: the upstream image list for the exact version, fetched on the
 # Rancher VM. RKE2 gets core + Calico (Rancher's default CNI), minus Calico
@@ -376,6 +390,33 @@ class DownstreamMixin:
             'printf \'%s\\n\' "$cmd"\n'
         )
 
+    def _agent_owner(self, ip: str) -> str | None:
+        """The cluster a node's active agent belongs to.
+
+        "" means its plan secret is gone (orphaned agent); None means the node
+        or Rancher could not answer, or the secret carries no cluster label,
+        and the caller must leave the node alone.
+        """
+        # Only secretName leaves the node: the rest of the file holds a token.
+        r = self._node_ssh_script(ip, _SECRET_NAME_SCRIPT, timeout=15)
+        secret = r.stdout.strip().splitlines()[0].strip() if r.returncode == 0 and r.stdout.strip() else ""
+        if not secret:
+            return None
+        r = self._ssh_script(
+            _K3S_KUBECONFIG
+            + f"kubectl get secret {q(secret)} -n {q(_NS)} --ignore-not-found"
+            " -o jsonpath='{.metadata.name}|{.metadata.labels.rke\\.cattle\\.io/cluster-name}'\n",
+            timeout=60,
+        )
+        if r.returncode != 0:
+            return None
+        out = r.stdout.strip()
+        if not out:
+            return ""  # secret gone
+        _, _, owner = out.rpartition("|")
+        # A secret without the label tells nothing: leave the node alone.
+        return owner.strip() or None
+
     def _register_node_sync(self, cluster: str, node: str, command: str) -> tuple[bool, list[str]]:
         """Register one node; runs in a worker thread, so it returns its log lines."""
         ip = self.vm_ips[node]
@@ -391,7 +432,23 @@ class DownstreamMixin:
         # Re-runs converge: a node whose agent is already running is registered.
         r = self._node_ssh_script(ip, "systemctl is-active --quiet rancher-system-agent", timeout=15)
         if r.returncode == 0:
-            return True, lines + [f"  {node}: already registered."]
+            # Unless it belongs to another cluster (#452): the node moved in the
+            # definition, or its old cluster or machine was pruned.
+            owner = self._agent_owner(ip)
+            if owner is None:
+                return True, lines + [
+                    f"  {node}: warning: could not tell which cluster its agent belongs to; leaving it as registered."
+                ]
+            if owner == cluster:
+                return True, lines + [f"  {node}: already registered."]
+            gone = f"'{owner}'" if owner else "a cluster that no longer exists"
+            lines.append(f"  {node}: agent belongs to {gone}, resetting it before it joins '{cluster}'.")
+            r = self._node_ssh_script(ip, _RESET_NODE_SCRIPT, timeout=300)
+            if r.returncode != 0:
+                tail = (r.stderr or r.stdout).strip().splitlines()[-5:]
+                lines += [f"    {line}" for line in tail]
+                self.error = f"{node}: reset before joining '{cluster}' failed"
+                return False, lines + [f"  ✗ {self.error}"]
 
         roles = "--etcd --controlplane --worker"
         script = (

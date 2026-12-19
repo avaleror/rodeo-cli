@@ -1,6 +1,7 @@
 """rodeo plan — read-only diff of desired (plan YAML) vs actual (host) state."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -37,7 +38,7 @@ PLAN_JSON_SCHEMA = 1
 )
 @click.option(
     "--diff", "show_diff", is_flag=True,
-    help="Show only what would change, one row per VM and network: "
+    help="Show only what would change, one row per VM, network and node manifest: "
          "+ create, ~ change, - delete, ! conflict.",
 )
 def plan_cmd(
@@ -84,7 +85,9 @@ def plan_cmd(
                    "config_error": str(config_error) if config_error is not None else None}
             click.echo(json.dumps(scrub(out, cfg), indent=2))
         else:
-            _print_diff(rows, note)
+            # Manifest rows are text only: deploy's reconcile and the JSON rows
+            # stay VMs and networks.
+            _print_diff(rows + manifest_rows(cfg), note)
         if config_error is not None:
             raise SystemExit(2)
         return
@@ -216,6 +219,42 @@ def _lever_diff_rows(cfg: dict, profile) -> tuple[list[dict], str | None]:
             row["reboot_needed"] = True
         rows.append(row)
     return rows, note
+
+
+def manifest_rows(cfg: dict) -> list[dict]:
+    """One row per node manifest, against the record the apply phase keeps (#461):
+    + not applied yet, ~ changed since its last apply, - recorded but gone. Local
+    only: reads the lab folder and the state file, never the node."""
+    from ..engine.runner import _LAB_DIRS
+
+    record = load_state(cfg.get("name", "default")).get("applied_manifests") or {}
+    config_dir = cfg.get("config_dir", "")
+    root = Path(config_dir) if config_dir else None
+    vm_cfg = cfg.get("vms", {})
+    files: dict[str, dict[str, Path]] = {}
+    if root is not None and root.is_dir():
+        for d in sorted(d for d in root.iterdir() if d.is_dir()):
+            if d.name in _LAB_DIRS and d.name not in vm_cfg:
+                continue
+            files[d.name] = {f.name: f for f in d.iterdir()
+                             if f.is_file() and f.suffix in (".yaml", ".yml")}
+    rows = []
+    # Like the apply phase: a node whose whole folder is gone is pruned only
+    # while it is still one of the lab's VMs.
+    nodes = set(files) | {n for n in record if n in vm_cfg}
+    for node in sorted(nodes):
+        local, old = files.get(node, {}), record.get(node) or {}
+        for fname in sorted(set(local) | set(old)):
+            if fname not in local:
+                op, st = "-", "delete"
+            elif fname not in old:
+                op, st = "+", "create"
+            elif hashlib.sha256(local[fname].read_bytes()).hexdigest() != old[fname].get("sha256"):
+                op, st = "~", "update"
+            else:
+                op, st = " ", "ok"
+            rows.append({"op": op, "kind": "manifest", "name": f"{node}/{fname}", "state": st, "diff": []})
+    return rows
 
 
 def diff_summary(rows: list[dict]) -> dict[str, int]:

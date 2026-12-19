@@ -437,11 +437,19 @@ class DownstreamMixin:
                 return False, False, lines + [f"  ✗ {self.error}"]
             if self._sleep(self.MACHINE_GONE_POLL):
                 return False, False, lines
-            if self._agent_owner(ip) == "":
-                break
-        # Rancher's cleanup may have uninstalled the agent: then there is nothing to reset.
+            now = self._agent_owner(ip)
+            if now == "" or now is None:
+                # Rancher's cleanup may have uninstalled the agent (and its connection
+                # file, so the owner reads unknown): then it is released, nothing to reset.
+                if not self._agent_is_active(ip):
+                    return True, False, lines
+                if now == "":
+                    return True, True, lines
+                # Unknown while the agent still runs: keep waiting, never reset on it.
+
+    def _agent_is_active(self, ip: str) -> bool:
         r = self._node_ssh_script(ip, "systemctl is-active --quiet rancher-system-agent", timeout=15)
-        return True, r.returncode == 0, lines
+        return r.returncode == 0
 
     def _register_node_sync(self, cluster: str, node: str, command: str) -> tuple[bool, list[str]]:
         """Register one node; runs in a worker thread, so it returns its log lines."""

@@ -77,3 +77,49 @@ def test_a_node_is_never_reset_when_rancher_cannot_answer(tmp_path):
     scripts = _run(tmp_path, _Moved(owner="", rancher_rc=1))
     assert not any("uninstall" in s for s in scripts)
     assert not any("system-agent-install" in s for s in scripts)
+
+
+class _Cleaned(_Moved):
+    """#469: the plan secret answers 'k3s-old', then `after` (None = gone). Rancher's cleanup
+    uninstalls the agent once it stops answering 'k3s-old'. connection_file=False: the cleanup
+    also removed the agent's connection file, so the node no longer names its secret."""
+
+    def __init__(self, after, connection_file=True):
+        super().__init__(owner="k3s-old")
+        self.after, self.connection_file = after, connection_file
+
+    def rancher(self, script, timeout=120):
+        r = super().rancher(script, timeout)
+        if SECRET in script and "insecureNodeCommand" not in script and self.owner == "k3s-old":
+            self.owner = self.after
+        elif SECRET in script and "insecureNodeCommand" not in script:
+            self.agent_active.discard(K3S_IP)
+        return r
+
+    def node(self, ip, script, timeout=120):
+        reads = [s for i, s in self.node_scripts if i == K3S_IP and "rancher2_connection_info" in s]
+        if ip == K3S_IP and "rancher2_connection_info" in script and not self.connection_file and reads:
+            self.agent_active.discard(K3S_IP)
+            self.node_scripts.append((ip, script))
+            return subprocess.CompletedProcess([], 1, stdout="", stderr="")
+        return super().node(ip, script, timeout)
+
+
+def _registered_without_reset(scripts):
+    assert not any("uninstall" in s for s in scripts)
+    assert any("system-agent-install" in s and "uninstall" not in s for s in scripts)
+
+
+def test_a_node_rancher_already_cleaned_registers_without_a_reset(tmp_path):
+    # The secret is gone and the agent with it: nothing is left to reset.
+    _registered_without_reset(_run(tmp_path, _Cleaned(after=None)))
+
+
+def test_a_cleaned_node_whose_connection_file_is_gone_does_not_wait_out_the_timeout(tmp_path):
+    # The cleanup removed the agent's files before the plan secret: every later poll reads unknown.
+    remote = _Cleaned(after="k3s-old", connection_file=False)
+    phase = _phase(_lab_cfg("rancher-test", tmp_path), remote)
+    phase._ssh_script, phase._node_ssh_script = remote.rancher, remote.node
+    phase.MACHINE_GONE_TIMEOUT = 1  # released at once: must not run out the clock
+    assert _drain(phase.stream_downstream_clusters()) is True, phase.error
+    _registered_without_reset(_k3s_scripts(remote))

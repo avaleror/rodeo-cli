@@ -9,6 +9,9 @@ clusters and registers their nodes.
 """
 from __future__ import annotations
 
+import hashlib
+import json
+
 from .base import BASE_VERSIONS, RodeoProfile, default_success_next_steps
 
 # Latest Rancher Prime and the newest Kubernetes it supports for K3s/RKE2
@@ -67,6 +70,24 @@ class RancherProfile(RodeoProfile):
         images = Path(cfg["storage"]["image_dir"])
         return lab_stack(cfg, stack_id, images / "downstream-base.qcow2",
                          lambda vm: images / f"{vm}-cloud-init.iso")
+
+    def phase_key(self, phase: str, cfg: dict) -> str | None:
+        """downstream runs again when downstream_clusters changes: a cluster added,
+        removed or renamed, its distro changed or a node moved. None without clusters."""
+        if phase != "downstream":
+            return None
+        clusters = cfg.get("downstream_clusters") or []
+        if not clusters:
+            return None
+        shape = sorted(
+            (
+                {"name": c.get("name", ""), "distro": c.get("distro", ""),
+                 "nodes": sorted(c.get("nodes") or [])}
+                for c in clusters
+            ),
+            key=lambda c: c["name"],
+        )
+        return hashlib.sha256(json.dumps(shape, sort_keys=True).encode()).hexdigest()[:16]
 
     def success_next_steps(self, cfg: dict) -> list[str]:
         lines = default_success_next_steps(cfg)

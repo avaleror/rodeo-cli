@@ -138,6 +138,8 @@ Removing a cluster or a node from the definition removes it from Rancher on the 
 
 Moving a node to another cluster in the definition works the same way: on the next deploy the node's old agent (and its K3s or RKE2) is removed and the node joins the cluster the definition gives it. A node whose cluster Rancher cannot report is left as it is.
 
+A plain `rodeo deploy` applies a change in `downstream_clusters`: the downstream phase runs again when a cluster is added, removed or renamed or a node moves, and `rodeo plan` shows it as pending until then. Other phases keep their cache.
+
 To make a modified copy you can edit and redeploy:
 
 ```bash

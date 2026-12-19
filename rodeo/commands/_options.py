@@ -22,8 +22,9 @@ def config_options(f):
     f = click.option(
         "--config-dir", "config_dir", default=None, metavar="DIR",
         type=click.Path(file_okay=False, dir_okay=True, exists=False),
-        help="Config directory for EIB-style declarative setup. Contains definition.yaml "
-             "(overrides bundled), optional rodeo-plan.yaml, certs/, manifests/, helm/, "
-             "custom/scripts/ etc. for artifacts and customizations.",
+        help="Config directory for declarative setup. Contains definition.yaml "
+             "(overrides bundled), optional rodeo-plan.yaml, certs/, helm/, "
+             "custom/scripts/ etc. Kubernetes manifests go in a folder named after "
+             "a node (<node-name>/*.yaml), applied by the apply phase; manifests/ is not read.",
     )(f)
     return f

@@ -174,8 +174,12 @@ def seed_lab(
     dest: Path,
     force: bool = False,
     deployment_target: str = "baremetal",
+    name: str | None = None,
 ) -> Path:
     """Copy a profile's source into ``dest`` and normalize its plan for `up`.
+
+    ``name`` is the plan's name (default: the lab directory's name). It is only
+    written to a plan rodeo creates here; an existing plan keeps its own name.
 
     Works for bundled examples and custom profiles. Returns the lab directory.
     Leaves credentials in ``??key`` form so deploy reads them straight from
@@ -229,7 +233,7 @@ def seed_lab(
     # An existing plan is the operator's (storage.device, name...): leave it;
     # rodeo up writes deployment_target to it on its own.
     if force or not plan_existed:
-        normalize_plan(dest / "rodeo-plan.yaml", name=dest.name, deployment_target=deployment_target)
+        normalize_plan(dest / "rodeo-plan.yaml", name=name or dest.name, deployment_target=deployment_target)
     if source_trusted and (fresh or keep):
         trust_lab(dest)
     return dest

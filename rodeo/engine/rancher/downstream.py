@@ -81,18 +81,19 @@ class DownstreamMixin:
 
     def stream_downstream_clusters(self) -> Generator[DeployEvent, None, bool]:
         """Create every downstream cluster, register its nodes, wait until all are Ready."""
+        # Validate before pruning: a typo in the definition must never delete a
+        # working cluster or node. An empty list is valid and still prunes.
+        err = self._validate_downstream()
+        if err:
+            self.error = err
+            yield LogLine(f"  ✗ {err}")
+            return False
         # Prune first, so a cluster or node added back later joins a clean cluster.
         for line in self._prune_downstream():
             yield LogLine(line)
         if not self.downstream_clusters:
             yield LogLine("No downstream clusters in this topology.")
             return True
-
-        err = self._validate_downstream()
-        if err:
-            self.error = err
-            yield LogLine(f"  ✗ {err}")
-            return False
 
         # Every cluster at once, and nothing waits on a cluster it does not
         # need: all records are applied, each distro's images are pre-loaded

@@ -739,32 +739,48 @@ def _runs_on_this_machine(lab: Path | None, profile: str | None) -> bool:
 
 
 def _infer_lab_profile(lab: Path) -> str | None:
-    """Best-effort profile name from lab directory or plan name.
+    """Best-effort profile name for an existing lab, in this order:
 
-    Picks the LONGEST matching PROFILE_EXAMPLE key, not the first found —
-    live-caught 2026-09-14: a plan named "virt-workshop-aws-2n-rodeo" matched
-    "virt-workshop-aws" (now virt-workshop) first (dict insertion order), since that shorter name
-    is also a substring of the longer one, silently inferring the wrong
-    profile (and provisioning the wrong, more expensive instance type) on any
-    resume/rerun that doesn't pass --profile explicitly.
+    1. the lab directory name, when it is a profile key;
+    2. the profile rodeo recorded in the plan (provider.lab_profile);
+    3. a key that is the whole plan name or its leading "<key>-" part, picking
+       the LONGEST such key (live-caught 2026-09-14: "virt-workshop-aws-2n-rodeo"
+       must not resolve to the shorter "virt-workshop-aws");
+    4. the plan's type, when it is a profile key.
+
+    A key that only appears inside the plan name is not a match (#455: a
+    kvm-hosts plan named "protect-cloud-test" was taken for the "test" profile).
     """
     name = lab.name.strip()
     from ..labseed import PROFILE_ALIASES, PROFILE_EXAMPLE
 
     # Labs seeded before a rename keep the old name in their dir/plan name.
     known = [*PROFILE_EXAMPLE, *PROFILE_ALIASES]
-    if name in known:
-        return PROFILE_ALIASES.get(name, name)
-    plan = lab / "rodeo-plan.yaml"
-    if plan.is_file():
-        import yaml as _yaml
 
-        data = _yaml.safe_load(plan.read_text()) or {}
-        pname = str(data.get("name") or "")
-        matches = [key for key in known if key in pname]
-        if matches:
-            best = max(matches, key=len)
-            return PROFILE_ALIASES.get(best, best)
+    def _canon(key: str) -> str:
+        return PROFILE_ALIASES.get(key, key)
+
+    if name in known:
+        return _canon(name)
+    plan = lab / "rodeo-plan.yaml"
+    if not plan.is_file():
+        return None
+    import yaml as _yaml
+
+    data = _yaml.safe_load(plan.read_text()) or {}
+    if not isinstance(data, dict):
+        return None
+    provider = data.get("provider")
+    recorded = str((provider or {}).get("lab_profile") or "") if isinstance(provider, dict) else ""
+    if recorded in known:
+        return _canon(recorded)
+    pname = str(data.get("name") or "")
+    matches = [key for key in known if pname == key or pname.startswith(f"{key}-")]
+    if matches:
+        return _canon(max(matches, key=len))
+    ptype = str(data.get("type") or "")
+    if ptype in known:
+        return _canon(ptype)
     return None
 
 

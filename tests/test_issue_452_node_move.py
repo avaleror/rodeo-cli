@@ -17,14 +17,16 @@ class _Moved(_Remote):
     """Node k3s has an active agent whose plan secret is labelled `owner`.
     owner=None: the secret no longer exists. rancher_rc != 0: the Rancher query fails."""
 
-    def __init__(self, owner, rancher_rc=0):
+    def __init__(self, owner, rancher_rc=0, release=False):
         super().__init__(agent_active={K3S_IP})
-        self.owner, self.rancher_rc = owner, rancher_rc
+        self.owner, self.rancher_rc, self.release = owner, rancher_rc, release
 
     def rancher(self, script, timeout=120):
         if SECRET in script and "insecureNodeCommand" not in script:
             self.rancher_scripts.append(script)
             out = "" if self.owner is None else self.owner
+            if self.release and self.owner:
+                self.owner = None  # Rancher removes the old machine after one poll (#469)
             return subprocess.CompletedProcess([], self.rancher_rc, stdout=out, stderr="")
         return super().rancher(script, timeout)
 
@@ -56,7 +58,8 @@ def _reset_then_register(scripts):
 
 
 def test_a_node_whose_agent_belongs_to_another_cluster_is_reset_and_registered(tmp_path):
-    _reset_then_register(_run(tmp_path, _Moved(owner="k3s-old")))
+    # Its old owner answers once, then Rancher has removed the machine (#469).
+    _reset_then_register(_run(tmp_path, _Moved(owner="k3s-old", release=True)))
 
 
 def test_a_node_whose_plan_secret_is_gone_is_reset_and_registered(tmp_path):

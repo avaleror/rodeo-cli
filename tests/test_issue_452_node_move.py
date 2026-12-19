@@ -123,3 +123,51 @@ def test_a_cleaned_node_whose_connection_file_is_gone_does_not_wait_out_the_time
     phase.MACHINE_GONE_TIMEOUT = 1  # released at once: must not run out the clock
     assert _drain(phase.stream_downstream_clusters()) is True, phase.error
     _registered_without_reset(_k3s_scripts(remote))
+
+
+class _Flaky(_Moved):
+    """#469: during the wait, one poll fails at the SSH level (rc 255) for both the owner
+    read and the is-active check; then the old owner answers again, then the secret is gone."""
+
+    def __init__(self):
+        super().__init__(owner="k3s-old")
+        self.owners, self.events, self.waiting, self.flaky = ["k3s-old", "k3s-old", None], [], False, False
+
+    def rancher(self, script, timeout=120):
+        if SECRET in script and "insecureNodeCommand" not in script:
+            self.owner = self.owners.pop(0) if len(self.owners) > 1 else self.owners[0]
+            self.events.append(("owner", self.owner))
+        return super().rancher(script, timeout)
+
+    def node(self, ip, script, timeout=120):
+        if ip == K3S_IP:
+            if "rancher2_connection_info" in script:
+                reads = sum(1 for i, s in self.node_scripts if i == K3S_IP and "rancher2_connection_info" in s)
+                if reads == 1:  # the first poll of the wait: SSH drops
+                    self.node_scripts.append((ip, script))
+                    self.events.append(("ssh-fail", None))
+                    self.flaky = True
+                    return subprocess.CompletedProcess([], 255, stdout="", stderr="ssh: connection reset")
+            elif "is-active" in script and self.flaky:
+                self.flaky = False
+                self.node_scripts.append((ip, script))
+                self.events.append(("is-active", 255))
+                return subprocess.CompletedProcess([], 255, stdout="", stderr="ssh: connection reset")
+            elif "uninstall" in script:
+                self.events.append(("reset", None))
+            elif "system-agent-install" in script:
+                self.events.append(("register", None))
+        return super().node(ip, script, timeout)
+
+
+def test_an_ssh_failure_during_the_wait_does_not_end_it(tmp_path):
+    remote = _Flaky()
+    _reset_then_register(_run(tmp_path, remote))
+    ev = remote.events
+    assert ("is-active", 255) in ev, ev
+    fail = ev.index(("is-active", 255))
+    first = min(ev.index(("reset", None)), ev.index(("register", None)))
+    # Nothing was reset or registered until the old owner answered again and the secret went.
+    assert fail < first
+    assert ("owner", "k3s-old") in ev[fail:first]
+    assert ev[first - 1] == ("owner", None)

@@ -441,15 +441,19 @@ class DownstreamMixin:
             if now == "" or now is None:
                 # Rancher's cleanup may have uninstalled the agent (and its connection
                 # file, so the owner reads unknown): then it is released, nothing to reset.
-                if not self._agent_is_active(ip):
+                if self._agent_is_gone(ip):
                     return True, False, lines
                 if now == "":
                     return True, True, lines
                 # Unknown while the agent still runs: keep waiting, never reset on it.
 
-    def _agent_is_active(self, ip: str) -> bool:
+    def _agent_is_gone(self, ip: str) -> bool:
+        """True only when systemd says the agent is inactive (3) or has no such unit (4).
+
+        An SSH failure (255) or any other code tells nothing, so the wait goes on.
+        """
         r = self._node_ssh_script(ip, "systemctl is-active --quiet rancher-system-agent", timeout=15)
-        return r.returncode == 0
+        return r.returncode in (3, 4)
 
     def _register_node_sync(self, cluster: str, node: str, command: str) -> tuple[bool, list[str]]:
         """Register one node; runs in a worker thread, so it returns its log lines."""

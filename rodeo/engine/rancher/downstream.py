@@ -62,6 +62,8 @@ class DownstreamMixin:
     REGISTRATION_POLL = 5
     REGISTRATION_TIMEOUT = 900  # cluster ID, CAPI cluster, registration command (15 min)
     PRELOAD_GRACE = 180  # extra wait for the image pre-load once registration could start
+    MACHINE_GONE_TIMEOUT = 900  # Rancher removes a moving node's old machine (15 min)
+    MACHINE_GONE_POLL = 10
 
     def _downstream_version(self, distro: str) -> str:
         return self.k3s_downstream_version if distro == "k3s" else self.rke2_downstream_version
@@ -417,6 +419,42 @@ class DownstreamMixin:
         # A secret without the label tells nothing: leave the node alone.
         return owner.strip() or None
 
+    def _wait_machine_gone(self, ip: str, node: str, owner: str, cluster: str) -> tuple[bool, bool, list[str]]:
+        """Wait until Rancher has removed the node's machine from `owner` (its plan secret is gone).
+
+        Rancher removes the etcd member and cleans the node through the still-running
+        agent; resetting the node before that breaks the old cluster's quorum (#469).
+        Returns (ok, reset_needed, lines). An unknown owner (None) keeps the wait going.
+        """
+        lines = [f"  {node}: still in '{owner}', waiting for Rancher to remove it before it joins '{cluster}'..."]
+        t0 = time.monotonic()
+        while True:
+            if time.monotonic() - t0 >= self.MACHINE_GONE_TIMEOUT:
+                self.error = (
+                    f"{node}: Rancher has not released it from '{owner}' after "
+                    f"{self.MACHINE_GONE_TIMEOUT // 60} min; nothing was reset"
+                )
+                return False, False, lines + [f"  ✗ {self.error}"]
+            if self._sleep(self.MACHINE_GONE_POLL):
+                return False, False, lines
+            now = self._agent_owner(ip)
+            if now == "" or now is None:
+                # Rancher's cleanup may have uninstalled the agent (and its connection
+                # file, so the owner reads unknown): then it is released, nothing to reset.
+                if self._agent_is_gone(ip):
+                    return True, False, lines
+                if now == "":
+                    return True, True, lines
+                # Unknown while the agent still runs: keep waiting, never reset on it.
+
+    def _agent_is_gone(self, ip: str) -> bool:
+        """True only when systemd says the agent is inactive (3) or has no such unit (4).
+
+        An SSH failure (255) or any other code tells nothing, so the wait goes on.
+        """
+        r = self._node_ssh_script(ip, "systemctl is-active --quiet rancher-system-agent", timeout=15)
+        return r.returncode in (3, 4)
+
     def _register_node_sync(self, cluster: str, node: str, command: str) -> tuple[bool, list[str]]:
         """Register one node; runs in a worker thread, so it returns its log lines."""
         ip = self.vm_ips[node]
@@ -441,14 +479,21 @@ class DownstreamMixin:
                 ]
             if owner == cluster:
                 return True, lines + [f"  {node}: already registered."]
-            gone = f"'{owner}'" if owner else "a cluster that no longer exists"
-            lines.append(f"  {node}: agent belongs to {gone}, resetting it before it joins '{cluster}'.")
-            r = self._node_ssh_script(ip, _RESET_NODE_SCRIPT, timeout=300)
-            if r.returncode != 0:
-                tail = (r.stderr or r.stdout).strip().splitlines()[-5:]
-                lines += [f"    {line}" for line in tail]
-                self.error = f"{node}: reset before joining '{cluster}' failed"
-                return False, lines + [f"  ✗ {self.error}"]
+            reset = True
+            if owner:
+                ok, reset, wait_lines = self._wait_machine_gone(ip, node, owner, cluster)
+                lines += wait_lines
+                if not ok:
+                    return False, lines
+            if reset:
+                gone = f"'{owner}'" if owner else "a cluster that no longer exists"
+                lines.append(f"  {node}: agent belongs to {gone}, resetting it before it joins '{cluster}'.")
+                r = self._node_ssh_script(ip, _RESET_NODE_SCRIPT, timeout=300)
+                if r.returncode != 0:
+                    tail = (r.stderr or r.stdout).strip().splitlines()[-5:]
+                    lines += [f"    {line}" for line in tail]
+                    self.error = f"{node}: reset before joining '{cluster}' failed"
+                    return False, lines + [f"  ✗ {self.error}"]
 
         roles = "--etcd --controlplane --worker"
         script = (

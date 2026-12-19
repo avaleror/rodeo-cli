@@ -136,7 +136,7 @@ The clusters, and which VM joins which, are in `definition.yaml` (`downstream_cl
 
 Removing a cluster or a node from the definition removes it from Rancher on the next deploy: the downstream phase deletes the cluster, or the node's machine in a cluster that stays, so adding it back later joins a clean cluster. It only deletes clusters rodeo made (annotated `rodeo downstream cluster`) in `fleet-default`, never `local` or a cluster you created by hand.
 
-Moving a node to another cluster in the definition works the same way: on the next deploy the node's old agent (and its K3s or RKE2) is removed and the node joins the cluster the definition gives it. A node whose cluster Rancher cannot report is left as it is.
+Moving a node to another cluster in the definition works the same way: on the next deploy the node first leaves its old cluster through Rancher, which can take a few minutes, then its old agent (and its K3s or RKE2) is removed and the node joins the cluster the definition gives it. If Rancher has not released it after 15 minutes, the deploy stops with an error naming the old cluster and the node is left untouched. A node whose cluster Rancher cannot report is left as it is.
 
 A plain `rodeo deploy` applies a change in `downstream_clusters`: the downstream phase runs again when a cluster is added, removed or renamed or a node moves, and `rodeo plan` shows it as pending until then. Other phases keep their cache.
 

@@ -136,7 +136,7 @@ rodeo deploy -P resources.rke2-node.memory_mib=6144   # 套用到每個 RKE2 節
 
 從定義中移除叢集或節點，下次部署時也會從 Rancher 移除：downstream 階段會刪除該叢集，或在保留的叢集中刪除該節點的 machine，之後再加回來時會加入一個乾淨的叢集。它只刪除 rodeo 建立的叢集（標註為 `rodeo downstream cluster`），且只在 `fleet-default` 中，絕不刪除 `local` 或你手動建立的叢集。
 
-在定義中把節點移到另一個叢集也是一樣：下次部署時，會移除該節點舊的 agent（以及它的 K3s 或 RKE2），節點再加入定義指定的叢集。若 Rancher 無法回報節點屬於哪個叢集，該節點會保持原樣。
+在定義中把節點移到另一個叢集也是一樣：下次部署時，節點會先透過 Rancher 離開舊的叢集，這可能需要幾分鐘，接著會移除該節點舊的 agent（以及它的 K3s 或 RKE2），節點再加入定義指定的叢集。若 15 分鐘後 Rancher 仍未釋放該節點，部署會停止並顯示指出舊叢集的錯誤，節點保持原樣。若 Rancher 無法回報節點屬於哪個叢集，該節點會保持原樣。
 
 一般的 `rodeo deploy` 就會套用 `downstream_clusters` 的變更：新增、移除或重新命名叢集，或移動節點時，downstream 階段會再次執行，在那之前 `rodeo plan` 會將它顯示為 pending。其他階段保留各自的快取。
 

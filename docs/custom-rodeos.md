@@ -211,6 +211,11 @@ found there, in sorted order: one directory per node, applied to that node only.
 here and re-running `rodeo up --profile mylab` picks up the change immediately,
 unlike edits to the topology or resources (see below).
 
+Removing a file, or an object from a file, removes that object from the node on the
+next deploy. rodeo only deletes what it applied itself from that folder, never objects
+created another way. Namespaces and CRDs are the exception: rodeo leaves them in place
+and logs their names, so you can delete them by hand if you no longer need them.
+
 ---
 
 ## Common edits

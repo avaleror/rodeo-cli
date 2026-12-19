@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.51.0](https://github.com/avaleror/rodeo-cli/compare/v0.50.1...v0.51.0) (2026-12-19)
+
+
+### Features
+
+* **plan:** show manifests added, changed or removed in plan --diff ([#461](https://github.com/avaleror/rodeo-cli/issues/461)) ([#466](https://github.com/avaleror/rodeo-cli/issues/466)) ([7f8a167](https://github.com/avaleror/rodeo-cli/commit/7f8a1677a34f475f41ce23de3610326b6d8168d4))
+
+
+### Bug Fixes
+
+* **apply:** delete the objects of manifests removed from the lab ([#460](https://github.com/avaleror/rodeo-cli/issues/460)) ([#464](https://github.com/avaleror/rodeo-cli/issues/464)) ([0aacd71](https://github.com/avaleror/rodeo-cli/commit/0aacd71e41051e43a2f5400a1f53fdf0665e5886))
+* **deploy:** re-run the downstream phase when downstream_clusters changes ([#467](https://github.com/avaleror/rodeo-cli/issues/467)) ([#468](https://github.com/avaleror/rodeo-cli/issues/468)) ([c02dc98](https://github.com/avaleror/rodeo-cli/commit/c02dc984ebc8b11fa833cc5429681825e4909a0b))
+* **downstream:** re-register a node whose agent belongs to another cluster ([#452](https://github.com/avaleror/rodeo-cli/issues/452)) ([#465](https://github.com/avaleror/rodeo-cli/issues/465)) ([465c8e5](https://github.com/avaleror/rodeo-cli/commit/465c8e505bd0cec2ae8d5e3d2515270f12f7fc3c))
+* **downstream:** reset a node Rancher released before it joins its new cluster ([#471](https://github.com/avaleror/rodeo-cli/issues/471)) ([#472](https://github.com/avaleror/rodeo-cli/issues/472)) ([34e847c](https://github.com/avaleror/rodeo-cli/commit/34e847ce090345e533a2d08c8ee2186d52fec4e9))
+* **downstream:** wait for Rancher to release a moving node before resetting it ([#469](https://github.com/avaleror/rodeo-cli/issues/469)) ([#470](https://github.com/avaleror/rodeo-cli/issues/470)) ([a0037e6](https://github.com/avaleror/rodeo-cli/commit/a0037e63099fbd4b9de0fa58148da6627211fa56))
+* **up:** guess a lab's profile from the recorded profile or a leading name match ([#455](https://github.com/avaleror/rodeo-cli/issues/455)) ([#458](https://github.com/avaleror/rodeo-cli/issues/458)) ([1944fc3](https://github.com/avaleror/rodeo-cli/commit/1944fc3221e836f04791af3db937340717109ff9))
+* **up:** keep --name for the plan when --dir is given ([#456](https://github.com/avaleror/rodeo-cli/issues/456)) ([#463](https://github.com/avaleror/rodeo-cli/issues/463)) ([53b2803](https://github.com/avaleror/rodeo-cli/commit/53b28038e5575c7df7f193d71966b77f2a57b625))
+
+
+### Documentation
+
+* **cli:** point --config-dir help to node folders, not manifests/ ([#457](https://github.com/avaleror/rodeo-cli/issues/457)) ([#459](https://github.com/avaleror/rodeo-cli/issues/459)) ([24a2aaa](https://github.com/avaleror/rodeo-cli/commit/24a2aaa4a3d96bd341b589f753b1786efbb37c40))
+
 ## [0.50.1](https://github.com/avaleror/rodeo-cli/compare/v0.50.0...v0.50.1) (2026-12-19)
 
 

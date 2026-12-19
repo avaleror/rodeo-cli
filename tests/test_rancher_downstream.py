@@ -1,6 +1,7 @@
 """rancher / rancher-test profiles: Rancher-provisioned K3s and RKE2 clusters."""
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -348,10 +349,38 @@ def test_downstream_phase_rejects_unknown_node_and_distro(tmp_path):
     assert "distro" in phase.error
 
 
+def test_an_invalid_definition_prunes_nothing(tmp_path):
+    """A typo in the definition fails the phase before anything is deleted from Rancher."""
+    cfg = _lab_cfg("rancher-test", tmp_path)
+    cfg["downstream_clusters"] = [{"name": "k3s-single", "distro": "k3s", "nodes": ["k3s-nod"]},
+                                  {"distro": "rke2", "nodes": ["x"]}]
+    rodeo_note = {"field.cattle.io/description": "rodeo downstream cluster"}
+    clusters = {"items": [{"metadata": {"name": n, "namespace": "fleet-default", "annotations": rodeo_note}}
+                          for n in ("k3s-single", "rke2-single")]}
+    machines = {"items": [{"metadata": {"name": "m1", "namespace": "fleet-default"},
+                           "spec": {"clusterName": "k3s-single"}, "status": {"nodeRef": {"name": "k3s"}}}]}
+    remote = _Remote()
+
+    def _rancher(script, timeout=120):
+        remote.rancher_scripts.append(script)
+        out = ""
+        if "delete" not in script and "-o json\n" in script:
+            out = json.dumps(clusters if "clusters.provisioning" in script else machines)
+        return subprocess.CompletedProcess([], 0, stdout=out, stderr="")
+
+    phase = _phase(cfg, remote)
+    phase._ssh_script = _rancher
+    assert _drain(phase.stream_downstream_clusters()) is False
+    assert not any("delete" in s for s in remote.rancher_scripts)
+
+
 def test_downstream_phase_is_a_no_op_without_clusters():
     cfg = get_profile("suse-edge").default_cfg()
     cfg["network"] = {}
-    assert _drain(RancherPhase(cfg).stream_downstream_clusters()) is True
+    remote = _Remote()
+    assert _drain(_phase(cfg, remote).stream_downstream_clusters()) is True
+    # Rancher did not answer with a list: nothing is deleted, the phase still passes.
+    assert not any("delete" in s for s in remote.rancher_scripts)
 
 
 def test_success_screen_lists_the_clusters():

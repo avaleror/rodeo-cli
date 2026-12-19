@@ -711,6 +711,7 @@ class DeployRunner:
             key = "/root/.ssh/id_ed25519" if os.geteuid() == 0 else str(Path.home() / ".ssh" / "id_ed25519")
 
         vm_cfg = self.cfg.get("vms", {})
+        failed = 0
 
         for host_dir in sorted(d for d in manifests_root.iterdir() if d.is_dir()):
             hostname = host_dir.name
@@ -735,12 +736,13 @@ class DeployRunner:
             # plain `kubectl apply` fails with "permission denied". Run kubectl
             # under sudo with whichever kubeconfig exists (RKE2 on Harvester, K3s
             # on the Rancher node) and the rke2/k3s bin dirs on PATH — works on
-            # any node regardless of the login user.
+            # any node regardless of the login user. K3s links kubectl into
+            # /usr/local/bin, which sudo's secure_path leaves out on Leap 16.
             remote_cmd = (
                 "sudo bash -c '"
                 "for f in /etc/rancher/rke2/rke2.yaml /etc/rancher/k3s/k3s.yaml; do "
                 "[ -f \"$f\" ] && export KUBECONFIG=\"$f\" && break; done; "
-                "export PATH=\"$PATH:/var/lib/rancher/rke2/bin:/var/lib/rancher/k3s/bin\"; "
+                "export PATH=\"$PATH:/usr/local/bin:/var/lib/rancher/rke2/bin:/var/lib/rancher/k3s/bin\"; "
                 "kubectl apply -f -"
                 "'"
             )
@@ -757,17 +759,19 @@ class DeployRunner:
                         capture_output=True, text=True, timeout=120,
                     )
                 except subprocess.TimeoutExpired:
-                    yield LogLine(f"  ⚠ {hostname}: {f.name} timed out after 120 s")
+                    yield LogLine(f"  ✗ {hostname}: {f.name} timed out after 120 s")
+                    failed += 1
                     continue
                 for line in (r.stdout + r.stderr).splitlines():
                     if line.strip():
                         yield LogLine(f"    {line}")
                 if r.returncode != 0:
-                    yield LogLine(f"  ⚠ {hostname}: {f.name} returned rc={r.returncode}")
+                    yield LogLine(f"  ✗ {hostname}: {f.name} returned rc={r.returncode}")
+                    failed += 1
                 else:
                     yield LogLine(f"  ✓ {hostname}: {f.name} applied")
 
-        self._last_rc = 0
+        self._last_rc = 1 if failed else 0
 
     def stream_custom_scripts(self) -> Iterator[DeployEvent]:
         """Run ``<config_dir>/custom/scripts/*`` in sorted (numbered) order.

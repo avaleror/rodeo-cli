@@ -105,14 +105,9 @@ class _Cleaned(_Moved):
         return super().node(ip, script, timeout)
 
 
-def _registered_without_reset(scripts):
-    assert not any("uninstall" in s for s in scripts)
-    assert any("system-agent-install" in s and "uninstall" not in s for s in scripts)
-
-
-def test_a_node_rancher_already_cleaned_registers_without_a_reset(tmp_path):
-    # The secret is gone and the agent with it: nothing is left to reset.
-    _registered_without_reset(_run(tmp_path, _Cleaned(after=None)))
+def test_a_node_rancher_already_cleaned_is_still_reset_before_it_registers(tmp_path):
+    # The secret is gone and the agent with it, but K3s/RKE2 and the old datastore may remain (#471).
+    _reset_then_register(_run(tmp_path, _Cleaned(after=None)))
 
 
 def test_a_cleaned_node_whose_connection_file_is_gone_does_not_wait_out_the_timeout(tmp_path):
@@ -122,7 +117,7 @@ def test_a_cleaned_node_whose_connection_file_is_gone_does_not_wait_out_the_time
     phase._ssh_script, phase._node_ssh_script = remote.rancher, remote.node
     phase.MACHINE_GONE_TIMEOUT = 1  # released at once: must not run out the clock
     assert _drain(phase.stream_downstream_clusters()) is True, phase.error
-    _registered_without_reset(_k3s_scripts(remote))
+    _reset_then_register(_k3s_scripts(remote))
 
 
 class _Flaky(_Moved):
@@ -171,3 +166,28 @@ def test_an_ssh_failure_during_the_wait_does_not_end_it(tmp_path):
     assert fail < first
     assert ("owner", "k3s-old") in ev[fail:first]
     assert ev[first - 1] == ("owner", None)
+
+
+class _Inactive(_Remote):
+    """#471: Rancher's cleanup removed node k3s's agent (and its connection file) before
+    rodeo first looked. leftover=True: K3s and its datastore are still on the node."""
+
+    def __init__(self, leftover):
+        super().__init__()
+        self.leftover = leftover
+
+    def node(self, ip, script, timeout=120):
+        if ip == K3S_IP and "rancher2_connection_info" in script:
+            self.node_scripts.append((ip, script))
+            return subprocess.CompletedProcess([], 1, stdout="", stderr="")
+        if ip == K3S_IP and "/var/lib/rancher/k3s/server" in script and "uninstall.sh; do" in script:
+            self.node_scripts.append((ip, script))
+            out = "leftover\n" if self.leftover else ""
+            return subprocess.CompletedProcess([], 0, stdout=out, stderr="")
+        return super().node(ip, script, timeout)
+
+
+def test_a_clean_node_without_an_agent_registers_without_a_reset(tmp_path):
+    scripts = _run(tmp_path, _Inactive(leftover=False))
+    assert not any("|| true; fi" in s for s in scripts), "a clean node was reset"
+    assert any("system-agent-install" in s and "--node-name k3s" in s for s in scripts)

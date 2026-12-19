@@ -90,7 +90,7 @@ def _default_labs_root() -> Path:
                    "(Rancher + 3 clusters), 'test' (2-node Harvester), 'harvester-ha' "
                    "(3-node Harvester, no Rancher), or 'harvester' (3-node + Rancher). Or a custom "
                    "profile name. Default: recommended for your RAM.")
-@click.option("--name", default=None, help="Lab name (used for the lab directory).")
+@click.option("--name", default=None, help="Lab name (the plan's name; also the lab directory without --dir).")
 @click.option("--dir", "lab_dir", default=None, metavar="DIR",
               help="Where to create/use the lab (default: ~/rodeo-labs/<name>).")
 @click.option("--yes", "-y", "assume_yes", is_flag=True, help="Accept defaults, no prompts.")
@@ -357,7 +357,8 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
                 lab = _default_labs_root() / lab_name
             console.print(f"\n[bold]Setting up the '{chosen}' lab[/bold] at [cyan]{lab}[/cyan] "
                           f"([dim]{profile_label(chosen)}[/dim])")
-            seed_lab(chosen, lab, force=False, deployment_target=deployment_target)
+            seed_lab(chosen, lab, force=False, deployment_target=deployment_target,
+                     name=lab_name)
     else:
         console.print(f"\nUsing existing lab at [cyan]{lab}[/cyan].")
         if profile and is_cloud and not aws_control_plane:

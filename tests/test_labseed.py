@@ -166,6 +166,13 @@ def test_seed_lab_normalizes_plan(tmp_path):
         assert not val.startswith("??env:")
 
 
+def test_seed_lab_takes_a_plan_name_and_keeps_an_existing_one(tmp_path):
+    lab = seed_lab("test", tmp_path / "labs" / "lab", name="protect-cloud")
+    assert yaml.safe_load((lab / "rodeo-plan.yaml").read_text())["name"] == "protect-cloud"
+    seed_lab("test", lab, name="other")  # an existing plan is the operator's
+    assert yaml.safe_load((lab / "rodeo-plan.yaml").read_text())["name"] == "protect-cloud"
+
+
 def test_seed_lab_sets_instruqt_target(tmp_path):
     lab = seed_lab("test", tmp_path / "labs" / "iq", deployment_target="instruqt")
     data = yaml.safe_load((lab / "rodeo-plan.yaml").read_text())

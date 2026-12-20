@@ -111,6 +111,27 @@ def _vms_not_local(cfg: dict | None) -> bool:
     return bool(host.target(cfg)["host"] or host.cloud(cfg))
 
 
+def _labinabox_local_vms(cfg: dict | None) -> list[str] | None:
+    """VMs lab-in-a-box's own destroy_lab.py removes for a lab on this host: the
+    nodes in the lab.json the deploy wrote (FQDN domains, which carry no rodeo
+    mark). None when cfg is not a local lab-in-a-box lab; empty when nothing is
+    deployed (no lab.json or no destroy_lab.py, so _destroy_labinabox_lab skips)."""
+    if not cfg or cfg.get("type") != "lab-in-a-box" or _vms_not_local(cfg):
+        return None
+    import json
+
+    from ..engine.labinabox_phase import LAB_JSON_RELPATH
+    from ..labinabox_host import LIAB_BIN
+
+    lab_json = Path(cfg.get("config_dir") or cfg.get("plan_dir") or ".") / LAB_JSON_RELPATH
+    if not (lab_json.is_file() and (LIAB_BIN / "destroy_lab.py").is_file()):
+        return []
+    try:
+        return sorted((json.loads(lab_json.read_text()).get("nodes") or {}))
+    except (OSError, ValueError):
+        return []
+
+
 def _select_vms(cfg: dict | None, all_: bool, include_unmarked: bool,
                 uri: str) -> tuple[list[tuple[str, str, str]], list[str]]:
     """Pick the VMs clean removes, by rodeo's mark (``rodeo:plan=<lab>`` in the domain
@@ -307,8 +328,16 @@ def clean_cmd(
     # Which VMs are rodeo's: only those carrying its mark. Unreadable means stop here,
     # unless the lab's VMs are not in local libvirt at all (remote/cloud lab-in-a-box).
     targets: list[tuple[str, str, str]] = []
+    liab_vms = None if all else _labinabox_local_vms(cfg)
     if not all and _vms_not_local(cfg):
         console.print("Lab VMs are not on this host: lab-in-a-box removes them.")
+    elif liab_vms is not None:
+        # lab-in-a-box's destroy_lab.py removes exactly the lab.json nodes; they carry
+        # no rodeo mark, so listing them as unmarked skips would be wrong.
+        console.print("VMs to remove (by lab-in-a-box's destroy, from lab.json):" if liab_vms
+                      else "No VMs to remove (no deployed lab-in-a-box lab).")
+        for vm in liab_vms:
+            console.print(f"  {escape(vm)}  [dim](lab {escape((cfg or {}).get('name', 'default'))})[/dim]")
     else:
         try:
             targets, skipped = _select_vms(cfg, all, include_unmarked, uri0)

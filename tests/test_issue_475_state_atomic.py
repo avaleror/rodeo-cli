@@ -27,11 +27,13 @@ def _boom(*args, **kwargs):
 def test_a_failed_write_leaves_the_old_state_intact(monkeypatch):
     state.mark_phase_done("vms", "lab-a")
     before = _path("lab-a").read_text()
+    real_dump, real_safe_dump = yaml.dump, yaml.safe_dump
     monkeypatch.setattr(yaml, "dump", _boom)
     monkeypatch.setattr(yaml, "safe_dump", _boom)
     with pytest.raises(OSError):
         state.mark_phase_done("cluster", "lab-a")
-    monkeypatch.undo()
+    monkeypatch.setattr(yaml, "dump", real_dump)
+    monkeypatch.setattr(yaml, "safe_dump", real_safe_dump)
     assert _path("lab-a").read_text() == before
     assert state.is_phase_done("vms", "lab-a")
     leftovers = [p.name for p in _path("lab-a").parent.iterdir() if p.name != "lab-a.yaml"]

@@ -350,20 +350,32 @@ def names_safe_to_clean(
     return safe, foreign
 
 
+def _no_domain(exc: Exception) -> bool:
+    """True only for libvirt's "domain not found" error; anything else is a real failure."""
+    code = getattr(exc, "get_error_code", None)
+    return callable(code) and code() == _VIR_ERR_NO_DOMAIN
+
+
 def domain_owners(lv: "LibvirtDriver", names: list[str] | None = None) -> dict[str, str | None]:
     """Owner plan of each domain on an open driver (None when it carries no mark).
 
     ``names=None`` reads every domain on the host; otherwise only those names, and a
-    name with no domain is left out. Errors reaching libvirt are not swallowed: a
-    caller about to remove VMs must stop when it cannot tell whose they are.
+    name with no domain is left out. Reads through ``lv.conn`` so libvirt errors are
+    not swallowed: only "no such domain" means not defined, anything else raises,
+    because a caller about to remove VMs must stop when it cannot tell whose they are.
     """
-    if names is None:
-        names = lv.list_all_domain_names()
+    conn = lv.conn
+    doms = {dom.name(): dom for dom in conn.listAllDomains()}
+    wanted = sorted(doms) if names is None else [n for n in names if n in doms]
     owners: dict[str, str | None] = {}
-    for name in names:
-        xml = lv.domain_xml(name)
-        if xml:
-            owners[name] = plan_from_domain_xml(xml)
+    for name in wanted:
+        try:
+            xml = conn.lookupByName(name).XMLDesc()
+        except Exception as exc:
+            if _no_domain(exc):  # gone since the listing: not defined
+                continue
+            raise
+        owners[name] = plan_from_domain_xml(xml)
     return owners
 
 

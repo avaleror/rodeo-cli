@@ -293,6 +293,11 @@ def test_remove_checks_of_one_plan_or_all(tmp_path, monkeypatch):
     assert content.remove_all_checks() == []
 
 
+class _EmptyConn:
+    def listAllDomains(self, *a):
+        return []
+
+
 class _EmptyHost:
     """LibvirtDriver stand-in for a host with no domains."""
 
@@ -310,6 +315,10 @@ class _EmptyHost:
 
     def domain_xml(self, name):
         return ""
+
+    @property
+    def conn(self):
+        return _EmptyConn()
 
     def __getattr__(self, attr):
         return lambda *a, **k: None

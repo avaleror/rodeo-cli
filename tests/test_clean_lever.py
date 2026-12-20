@@ -21,6 +21,28 @@ def with_stack_id(plan: str, sid: str) -> None:
     save_state(state, plan)
 
 
+class _Dom:
+    def __init__(self, name, xml):
+        self._n, self._x = name, xml
+
+    def name(self):
+        return self._n
+
+    def XMLDesc(self, *a):
+        return self._x
+
+
+class _Conn:
+    def __init__(self, domains):
+        self.domains = domains
+
+    def listAllDomains(self, *a):
+        return [_Dom(n, x) for n, x in self.domains.items()]
+
+    def lookupByName(self, name):
+        return _Dom(name, self.domains[name])
+
+
 class FakeLv:
     calls: list = []
     owners: dict = {}  # domain -> plan stamped in its description (rodeo's mark)
@@ -37,6 +59,11 @@ class FakeLv:
     def domain_xml(self, name):
         owner = FakeLv.owners.get(name)
         return f"<domain><description>rodeo:plan={owner}</description></domain>" if owner else None
+
+    @property
+    def conn(self):
+        # clean reads ownership straight from the libvirt connection.
+        return _Conn({n: self.domain_xml(n) for n in FakeLv.owners})
 
     def is_running(self, name):
         return False

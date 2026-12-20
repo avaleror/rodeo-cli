@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 
+from .fleet.yamlfile import save_yaml
 from .paths import rodeo_state_dir
 
 
@@ -28,9 +29,8 @@ def load_state(plan_name: str = "default") -> dict:
 def save_state(state: dict, plan_name: str = "default") -> None:
     path = _state_path(plan_name)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as f:
-        yaml.dump(state, f, default_flow_style=False)
-    path.chmod(0o600)
+    # Whole or not at all, and 0600 before it takes the final name (#475).
+    save_yaml(path, state, mode=0o600)
 
 
 def mark_phase_done(phase: str, plan_name: str = "default", key: str | None = None) -> None:

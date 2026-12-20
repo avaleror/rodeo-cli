@@ -52,3 +52,17 @@ def test_state_file_is_private():
     state.mark_phase_done("kvm_host", "plan-a")
     mode = stat.S_IMODE(state._state_path("plan-a").stat().st_mode)
     assert mode == 0o600
+
+
+def test_save_yaml_keeps_the_old_mode_unless_given_one(tmp_path):
+    import stat
+
+    from rodeo.fleet.yamlfile import save_yaml
+
+    p = tmp_path / "inv.yaml"
+    p.write_text("a: 1\n")
+    p.chmod(0o644)
+    save_yaml(p, {"a": 2})
+    assert stat.S_IMODE(p.stat().st_mode) == 0o644
+    save_yaml(p, {"a": 3}, mode=0o600)
+    assert stat.S_IMODE(p.stat().st_mode) == 0o600

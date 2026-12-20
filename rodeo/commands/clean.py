@@ -11,9 +11,7 @@ import click
 from rich.console import Console
 from rich.markup import escape
 
-from ..engine.libvirt import LibvirtDriver, discover_rodeo_vm_names, domain_name, names_safe_to_clean
-
-
+from ..engine.libvirt import LibvirtDriver, domain_name, domain_owners, looks_like_rodeo
 from ..config import UntrustedLab, load_config, provisioner
 from ..privilege import ensure_root, is_root
 from ..profiles import get_profile
@@ -101,6 +99,53 @@ def _restore_default_network(uri: str) -> None:
         console.print("  [dim]start[/dim]    libvirt default network (stopped for lever, autostart back on)")
     except Exception as exc:
         console.print(f"[yellow]⚠  could not restore libvirt default network ({exc})[/yellow]")
+
+
+def _select_vms(cfg: dict | None, all_: bool, include_unmarked: bool,
+                uri: str) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """Pick the VMs clean removes, by rodeo's mark (``rodeo:plan=<lab>`` in the domain
+    description), never by name alone.
+
+    Returns ``(remove, skipped)``: remove is ``(vm, domain, lab)`` rows, skipped is
+    one line per VM left alone. Raises when libvirt cannot be read.
+    """
+    remove: list[tuple[str, str, str]] = []
+    skipped: list[str] = []
+    unmarked_hint = "no rodeo mark (a lab from before marks, or not rodeo's); --include-unmarked removes it"
+    with LibvirtDriver(uri) as lv:
+        if all_:
+            for dom, owner in sorted(domain_owners(lv).items()):
+                if owner:
+                    remove.append((dom, dom, owner))
+                elif include_unmarked and looks_like_rodeo(dom):
+                    remove.append((dom, dom, "unmarked, picked by name (--include-unmarked)"))
+                elif include_unmarked:
+                    skipped.append(f"{dom}: no rodeo mark and no rodeo-like name")
+                else:
+                    skipped.append(f"{dom}: {unmarked_hint}")
+            return remove, skipped
+
+        plan = (cfg or {}).get("name", "default")
+        planned = list((cfg or {}).get("vms", {}))
+        if planned:
+            doms = {vm: domain_name(cfg, vm) for vm in planned}
+            owners = domain_owners(lv, list(doms.values()))
+        else:
+            owners = {d: o for d, o in domain_owners(lv).items() if o == plan}
+            doms = {d: d for d in owners}
+    for vm, dom in doms.items():
+        if dom not in owners:
+            continue  # not defined on this host: nothing to remove
+        owner = owners[dom]
+        if owner == plan:
+            remove.append((vm, dom, plan))
+        elif owner:
+            skipped.append(f"{vm}: owned by plan {owner}, not {plan}")
+        elif include_unmarked:
+            remove.append((vm, dom, f"{plan}, unmarked (--include-unmarked)"))
+        else:
+            skipped.append(f"{vm}: {unmarked_hint}")
+    return remove, skipped
 
 
 # suse-telco leaves these besides its VMs: the bmc role's sushy-tools unit (a podman
@@ -198,18 +243,21 @@ def _destroy_labinabox_lab(cfg: dict) -> None:
 @click.command("clean")
 @config_options
 @click.option("--yes", is_flag=True, help="Skip confirmation prompt.")
-@click.option("--all", is_flag=True, help="Host reset mode: destroy ALL rodeo-related VMs (by name pattern), unconditionally clean the default libvirt network, delete all rodeo disk/ISO artifacts, clear ALL plan states, and (optionally with --secrets) remove global secrets. Leaves installed packages and the rodeo binary/link intact. Ideal for repurposing the host or starting completely fresh testing.")
+@click.option("--all", is_flag=True, help="Host reset mode: destroy every VM that carries rodeo's mark (any lab; unmarked VMs are skipped, see --include-unmarked), unconditionally clean the default libvirt network, delete all rodeo disk/ISO artifacts, clear ALL plan states, and (optionally with --secrets) remove global secrets. Leaves installed packages and the rodeo binary/link intact. Ideal for repurposing the host or starting completely fresh testing.")
 @click.option("--force-network", is_flag=True, help="Force destroy the libvirt 'default' network even if other non-rodeo VMs exist.")
 @click.option("--secrets", is_flag=True, help="Also remove ~/.rodeo/secrets.yaml (global passwords for the plan). Use with --all or --yes for host reset.")
 @click.option("--hard", is_flag=True, help="Hard destroy (skip graceful stop first). Default is to run stop logic for VMs if running, for clean stopped state before destroy/undefine.")
 @click.option("--refresh", is_flag=True, default=False, help="After cleaning, update rodeo-cli to the latest upstream code (same robust path as 'rodeo self-update'). Off by default so clean never changes the CLI version out from under you — important for pinned/Instruqt hosts.")
+@click.option("--include-unmarked", is_flag=True, help="Also remove VMs without rodeo's mark: the lab's planned names, or with --all any rodeo-like name. For labs made before rodeo marked its VMs.")
 def clean_cmd(
-    config_path: str, config_dir: str | None, params: tuple[str, ...], paramfile: str | None, yes: bool, all: bool, force_network: bool, secrets: bool, hard: bool, refresh: bool
+    config_path: str, config_dir: str | None, params: tuple[str, ...], paramfile: str | None, yes: bool, all: bool, force_network: bool, secrets: bool, hard: bool, refresh: bool,
+    include_unmarked: bool,
 ) -> None:
     """Destroy rodeo VMs, disks, ISOs, the libvirt network (per-plan or --all host reset), reset phase state, and optionally secrets.
 
     By default operates on the plan from config/plan file (specific VMs + plan state).
-    Use --all for full host cleanup without needing a specific plan/config (matches rodeo-like VM names).
+    Use --all for full host cleanup without needing a specific plan/config (every VM carrying rodeo's mark).
+    VMs without the mark are skipped unless --include-unmarked.
 
     Graceful stop integration: unless --hard, will first run stop logic (VMs via shutdown if running) for clean state before destroy. See stop_cmd.py and user docs.
     """
@@ -240,40 +288,39 @@ def clean_cmd(
 
     image_dir = Path( (cfg or {}).get("storage", {}).get("image_dir", "/var/lib/libvirt/images") )
     uri0 = (cfg or {"libvirt": {"uri": "qemu:///system"}})["libvirt"]["uri"]
-    if all:
-        # Discover rodeo VMs actually on the host (harvester*, rancher*, edge*,
-        # eib, rodeo*) across any plan — never assume a fixed node set.
-        vm_names = discover_rodeo_vm_names(uri0)
-    else:
-        vm_names = list( (cfg or {}).get("vms", {}).keys() ) or discover_rodeo_vm_names(uri0)
-        plan_name = (cfg or {}).get("name", "default")
-        try:
-            with LibvirtDriver(uri0) as lv:
-                xml_by_name = {name: lv.domain_xml(name) for name in vm_names}
-            vm_names, foreign = names_safe_to_clean(vm_names, xml_by_name, plan_name)
-        except Exception:
-            foreign = []
-        for name, owner in foreign:
-            console.print(
-                f"[yellow]⚠  skip {name}: owned by plan {owner}, not {plan_name}[/yellow]"
-            )
-
     # A protected lab (rodeo protect) stops clean before anything is stopped or removed.
     if held := _protected_objects(None if all else (cfg or {}).get("name", "default"), uri0):
         console.print(f"[red]✗  protected, nothing removed: {escape(', '.join(held))}. "
                       "Run `rodeo unprotect` first.[/red]")
         raise SystemExit(1)
 
+    # Which VMs are rodeo's: only those carrying its mark. Unreadable means stop here.
+    try:
+        targets, skipped = _select_vms(cfg, all, include_unmarked, uri0)
+    except Exception as exc:  # noqa: BLE001 - any failure reading libvirt stops clean
+        console.print(f"[red]✗  cannot read which VMs are rodeo's from libvirt ({escape(str(exc))}); "
+                      "nothing removed.[/red]")
+        raise SystemExit(1)
+    for line in skipped:
+        console.print(f"[yellow]⚠  skip {escape(line)}[/yellow]")
+    if targets:
+        console.print("VMs to remove:")
+        for vm, _dom, owner in targets:
+            console.print(f"  {escape(vm)}  [dim](lab {escape(owner)})[/dim]")
+    else:
+        console.print("No VMs to remove.")
+    domains = [dom for _vm, dom, _owner in targets]
+
     # Confirmation: tailor message for --all vs normal per-plan clean.
     if not yes:
         if all:
-            msg = "This will DESTROY ALL rodeo VMs (harvester*, rancher*, etc.), the default libvirt network, all disk/ISO artifacts, ALL plan state files"
+            msg = "This will DESTROY the VMs listed above (every VM with rodeo's mark), the default libvirt network, all disk/ISO artifacts, ALL plan state files"
             if secrets:
                 msg += ", and the global secrets.yaml"
             msg += ". This fully resets the host for fresh testing or repurposing (packages and rodeo binary are left alone)."
             console.print(f"\n[bold red]{msg}[/bold red]")
         else:
-            console.print("\n[bold red]This will destroy all VMs, disks, and ISOs for the current plan.[/bold red]")
+            console.print("\n[bold red]This will destroy the VMs listed above, and the disks and ISOs for the current plan.[/bold red]")
         click.confirm("Continue?", abort=True)
 
     console.print()
@@ -287,8 +334,7 @@ def clean_cmd(
         try:
             uri = (cfg or {"libvirt": {"uri": "qemu:///system"}})["libvirt"]["uri"]
             with LibvirtDriver(uri) as lv:
-                for vm in vm_names:
-                    dom = domain_name(cfg, vm)
+                for vm, dom, _owner in targets:
                     if lv.is_running(dom):
                         console.print(f"  [dim]graceful stop (before destroy)[/dim] {vm}")
                         lv.shutdown(dom)
@@ -314,11 +360,11 @@ def clean_cmd(
     uri = (cfg or {"libvirt": {"uri": "qemu:///system"}})["libvirt"]["uri"]
     try:
         with LibvirtDriver(uri) as lv:
-            for vm in vm_names:
+            for vm, dom, _owner in targets:
                 console.print(f"  [dim]destroy[/dim]  {vm}")
-                lv.destroy(domain_name(cfg, vm))
-                lv.undefine(domain_name(cfg, vm))
-            others = sorted(set(lv.list_all_domain_names()) - {domain_name(cfg, v) for v in vm_names})
+                lv.destroy(dom)
+                lv.undefine(dom)
+            others = sorted(set(lv.list_all_domain_names()) - set(domains))
             if others and not do_force_net:
                 console.print(
                     f"  [yellow]keep[/yellow]     libvirt default network "
@@ -333,10 +379,10 @@ def clean_cmd(
     except RuntimeError as exc:
         console.print(f"[yellow]⚠  {exc} — falling back to virsh[/yellow]")
 
-        for vm in vm_names:
+        for vm, dom, _owner in targets:
             console.print(f"  [dim]destroy[/dim]  {vm} (virsh)")
-            _virsh("destroy", domain_name(cfg, vm), uri=uri)
-            _virsh("undefine", "--nvram", domain_name(cfg, vm), uri=uri)
+            _virsh("destroy", dom, uri=uri)
+            _virsh("undefine", "--nvram", dom, uri=uri)
 
         try:
             res = subprocess.run(
@@ -344,7 +390,7 @@ def clean_cmd(
                 capture_output=True, text=True, check=False
             )
             all_names = [n.strip() for n in res.stdout.splitlines() if n.strip()]
-            others = sorted(set(all_names) - set(vm_names))
+            others = sorted(set(all_names) - set(domains))
             if others and not do_force_net:
                 console.print(
                     f"  [yellow]keep[/yellow]     libvirt default network "

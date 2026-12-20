@@ -350,6 +350,28 @@ def names_safe_to_clean(
     return safe, foreign
 
 
+def domain_owners(lv: "LibvirtDriver", names: list[str] | None = None) -> dict[str, str | None]:
+    """Owner plan of each domain on an open driver (None when it carries no mark).
+
+    ``names=None`` reads every domain on the host; otherwise only those names, and a
+    name with no domain is left out. Errors reaching libvirt are not swallowed: a
+    caller about to remove VMs must stop when it cannot tell whose they are.
+    """
+    if names is None:
+        names = lv.list_all_domain_names()
+    owners: dict[str, str | None] = {}
+    for name in names:
+        xml = lv.domain_xml(name)
+        if xml:
+            owners[name] = plan_from_domain_xml(xml)
+    return owners
+
+
+def looks_like_rodeo(name: str) -> bool:
+    """Name hint only (harvester*, rancher*, ...). Never enough on its own to remove a VM."""
+    return any(p in name for p in RODEO_VM_HINTS)
+
+
 def discover_rodeo_vm_names(uri: str = "qemu:///system") -> list[str]:
     """Names of rodeo-managed domains on the host, empty if none/unreachable.
 

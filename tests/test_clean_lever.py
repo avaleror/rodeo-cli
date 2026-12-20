@@ -23,6 +23,7 @@ def with_stack_id(plan: str, sid: str) -> None:
 
 class FakeLv:
     calls: list = []
+    owners: dict = {}  # domain -> plan stamped in its description (rodeo's mark)
 
     def __init__(self, uri):
         pass
@@ -34,7 +35,8 @@ class FakeLv:
         return False
 
     def domain_xml(self, name):
-        return None
+        owner = FakeLv.owners.get(name)
+        return f"<domain><description>rodeo:plan={owner}</description></domain>" if owner else None
 
     def is_running(self, name):
         return False
@@ -79,6 +81,7 @@ def lever_calls(monkeypatch):
     monkeypatch.setattr(clean_mod, "is_root", lambda: True)
     monkeypatch.setattr(clean_mod, "LibvirtDriver", FakeLv)
     FakeLv.calls = []
+    FakeLv.owners = {}
     return calls, calls_error
 
 
@@ -144,6 +147,7 @@ def test_lever_failure_never_stops_clean(tmp_path, lever_calls, prov, loud):
     err.append(LeverError("lever needs libvirt-python"))
     d = lab(tmp_path, "lvbm", provisioner=prov)
     with_stack_id("lvbm", SID)
+    FakeLv.owners = {"rancher": "lvbm"}
     result = CliRunner().invoke(clean_mod.clean_cmd, ["--yes", "--hard", "--config-dir", str(d)])
     assert result.exit_code == 0, result.output
     assert "lever destroy failed (LeverError: lever needs libvirt-python)" in result.output
@@ -154,7 +158,6 @@ def test_clean_all_destroys_every_lever_stack(tmp_path, lever_calls, monkeypatch
     calls, _ = lever_calls
     with_stack_id("lab1", SID)
     with_stack_id("lab2", SID2)
-    monkeypatch.setattr(clean_mod, "discover_rodeo_vm_names", lambda uri: [])
     result = CliRunner().invoke(clean_mod.clean_cmd, ["--yes", "--hard", "--all"])
     assert result.exit_code == 0, result.output
     assert sorted(calls) == sorted([SID, SID2])

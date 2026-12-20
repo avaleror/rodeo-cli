@@ -46,7 +46,7 @@ def test_clean_tears_down_an_untrusted_lab_without_resolving_secrets(tmp_path, m
             return False
 
         def domain_xml(self, name):
-            return None
+            return "<domain><description>rodeo:plan=clone</description></domain>"
 
         def is_running(self, name):
             return False

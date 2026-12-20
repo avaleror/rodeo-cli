@@ -880,9 +880,14 @@ def checked_lab_secrets(lab_dir: str | Path) -> Path | None:
         or os.path.dirname(os.path.realpath(path)) != os.path.realpath(lab_dir)
     )
     for shared in (_resolve_secrets_path(), rodeo_system_secrets_path()):
-        if not bad and shared.exists():
-            gst = shared.stat()
-            bad = (gst.st_dev, gst.st_ino) == (st.st_dev, st.st_ino)
+        try:
+            if not bad and shared.exists():
+                gst = shared.stat()
+                bad = (gst.st_dev, gst.st_ino) == (st.st_dev, st.st_ino)
+        except PermissionError:
+            # A path this process may not look at (a root-only /etc/rodeo) is not
+            # one it could link to; st_nlink != 1 above already refuses hard links.
+            continue
     if bad:
         raise ConfigError(f"{path} is a hard link, not a regular file, or the global secrets file: refusing it")
     return path

@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import glob
+import os
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import click
@@ -132,16 +134,47 @@ def _labinabox_local_vms(cfg: dict | None) -> list[str] | None:
         return []
 
 
+def _backing_chain(path: str) -> set[str]:
+    """Backing files under a qcow2 image, read from its header (a VM needs them too)."""
+    chain: set[str] = set()
+    while path not in chain:
+        try:
+            with open(path, "rb") as fh:
+                head = fh.read(20)
+                offset, size = int.from_bytes(head[8:16], "big"), int.from_bytes(head[16:20], "big")
+                if head[:4] != b"QFI\xfb" or not offset:
+                    break
+                fh.seek(offset)
+                backing = fh.read(size).decode()
+        except (OSError, UnicodeDecodeError):
+            break
+        path = os.path.join(os.path.dirname(path), backing)  # relative names are relative to the image
+        chain.add(path)
+    return chain
+
+
+def _files_in_use(xml: str) -> set[str]:
+    """Disks, ISOs and the NVRAM file a domain uses, plus each disk's backing files."""
+    root = ET.fromstring(xml)
+    files = {s.get("file") for s in root.iterfind("devices/disk/source") if s.get("file")}
+    files |= {n.text.strip() for n in root.iterfind("os/nvram") if n.text}
+    for f in list(files):
+        files |= _backing_chain(f)
+    return {os.path.realpath(f) for f in files}
+
+
 def _select_vms(cfg: dict | None, all_: bool, include_unmarked: bool,
-                uri: str) -> tuple[list[tuple[str, str, str]], list[str]]:
+                uri: str) -> tuple[list[tuple[str, str, str]], list[str], set[str]]:
     """Pick the VMs clean removes, by rodeo's mark (``rodeo:plan=<lab>`` in the domain
     description), never by name alone.
 
-    Returns ``(remove, skipped)``: remove is ``(vm, domain, lab)`` rows, skipped is
-    one line per VM left alone. Raises when libvirt cannot be read.
+    Returns ``(remove, skipped, in_use)``: remove is ``(vm, domain, lab)`` rows,
+    skipped is one line per VM left alone, in_use the files those VMs use (clean must
+    keep them). Raises when libvirt cannot be read.
     """
     remove: list[tuple[str, str, str]] = []
     skipped: list[str] = []
+    kept: list[str] = []
     unmarked_hint = "no rodeo mark (a lab from before marks, or not rodeo's); --include-unmarked removes it"
     with LibvirtDriver(uri) as lv:
         if all_:
@@ -152,9 +185,11 @@ def _select_vms(cfg: dict | None, all_: bool, include_unmarked: bool,
                     remove.append((dom, dom, "unmarked, picked by name (--include-unmarked)"))
                 elif include_unmarked:
                     skipped.append(f"{dom}: no rodeo mark and no rodeo-like name")
+                    kept.append(dom)
                 else:
                     skipped.append(f"{dom}: {unmarked_hint}")
-            return remove, skipped
+                    kept.append(dom)
+            return remove, skipped, _kept_files(lv, kept)
 
         plan = (cfg or {}).get("name", "default")
         planned = list((cfg or {}).get("vms", {}))
@@ -164,19 +199,29 @@ def _select_vms(cfg: dict | None, all_: bool, include_unmarked: bool,
         else:
             owners = {d: o for d, o in domain_owners(lv).items() if o == plan}
             doms = {d: d for d in owners}
-    for vm, dom in doms.items():
-        if dom not in owners:
-            continue  # not defined on this host: nothing to remove
-        owner = owners[dom]
-        if owner == plan:
-            remove.append((vm, dom, plan))
-        elif owner:
-            skipped.append(f"{vm}: owned by plan {owner}, not {plan}")
-        elif include_unmarked:
-            remove.append((vm, dom, f"{plan}, unmarked (--include-unmarked)"))
-        else:
-            skipped.append(f"{vm}: {unmarked_hint}")
-    return remove, skipped
+        for vm, dom in doms.items():
+            if dom not in owners:
+                continue  # not defined on this host: nothing to remove
+            owner = owners[dom]
+            if owner == plan:
+                remove.append((vm, dom, plan))
+            elif owner:
+                skipped.append(f"{vm}: owned by plan {owner}, not {plan}")
+                kept.append(dom)
+            elif include_unmarked:
+                remove.append((vm, dom, f"{plan}, unmarked (--include-unmarked)"))
+            else:
+                skipped.append(f"{vm}: {unmarked_hint}")
+                kept.append(dom)
+        return remove, skipped, _kept_files(lv, kept)
+
+
+def _kept_files(lv: LibvirtDriver, doms: list[str]) -> set[str]:
+    """Files the VMs clean leaves alone use. Libvirt errors raise, like the mark check."""
+    files: set[str] = set()
+    for dom in doms:
+        files |= _files_in_use(lv.conn.lookupByName(dom).XMLDesc())
+    return files
 
 
 # suse-telco leaves these besides its VMs: the bmc role's sushy-tools unit (a podman
@@ -328,6 +373,7 @@ def clean_cmd(
     # Which VMs are rodeo's: only those carrying its mark. Unreadable means stop here,
     # unless the lab's VMs are not in local libvirt at all (remote/cloud lab-in-a-box).
     targets: list[tuple[str, str, str]] = []
+    in_use: set[str] = set()
     liab_vms = None if all else _labinabox_local_vms(cfg)
     if not all and _vms_not_local(cfg):
         console.print("Lab VMs are not on this host: lab-in-a-box removes them.")
@@ -340,7 +386,7 @@ def clean_cmd(
             console.print(f"  {escape(vm)}  [dim](lab {escape((cfg or {}).get('name', 'default'))})[/dim]")
     else:
         try:
-            targets, skipped = _select_vms(cfg, all, include_unmarked, uri0)
+            targets, skipped, in_use = _select_vms(cfg, all, include_unmarked, uri0)
         except Exception as exc:  # noqa: BLE001 - any failure reading libvirt stops clean
             console.print(f"[red]✗  cannot read which VMs are rodeo's from libvirt ({escape(str(exc))}); "
                           "nothing removed.[/red]")
@@ -405,7 +451,10 @@ def clean_cmd(
                 console.print(f"  [dim]destroy[/dim]  {vm}")
                 lv.destroy(dom)
                 lv.undefine(dom)
-            others = sorted(set(lv.list_all_domain_names()) - set(domains))
+            try:
+                others = sorted({d.name() for d in lv.conn.listAllDomains()} - set(domains))
+            except Exception:  # noqa: BLE001 - cannot tell what else runs here: keep the network
+                others = ["(unknown: libvirt could not list domains)"]
             if others and not do_force_net:
                 console.print(
                     f"  [yellow]keep[/yellow]     libvirt default network "
@@ -478,6 +527,9 @@ def clean_cmd(
         _destroy_telco_extras(image_dir)
     for pat in patterns:
         for f in glob.glob(str(image_dir / pat)):
+            if os.path.realpath(f) in in_use:
+                console.print(f"  [yellow]keep[/yellow]     {f} (a skipped VM uses it)")
+                continue
             console.print(f"  [dim]delete[/dim]   {f}")
             Path(f).unlink(missing_ok=True)
 

@@ -180,3 +180,81 @@ def test_unreadable_ownership_stops_clean(tmp_path, host):
     result = run(["--yes", "--hard", "--config-dir", str(d)])
     assert result.exit_code != 0, result.output
     assert host.destroyed == []
+
+
+def using(name: str, *files: Path, nvram: Path | None = None) -> str:
+    """Unmarked domain XML that uses these files, the way libvirt describes them."""
+    disks = "".join(f"<disk><source file='{f}'/></disk>" for f in files)
+    nv = f"<nvram>{nvram}</nvram>" if nvram else ""
+    return f"<domain><name>{name}</name><os>{nv}</os><devices>{disks}</devices></domain>"
+
+
+def qcow2_with_backing(path: Path, backing: str) -> None:
+    name = backing.encode()
+    head = b"QFI\xfb" + (3).to_bytes(4, "big") + (72).to_bytes(8, "big") + len(name).to_bytes(4, "big")
+    path.write_bytes(head.ljust(72, b"\0") + name)
+
+
+def test_skipped_vm_keeps_its_disk(tmp_path, host):
+    images = tmp_path / "images"
+    images.mkdir()
+    disk, base = images / "rancher-vda.qcow2", images / "Leap-16.0-Cloud.qcow2"
+    qcow2_with_backing(disk, base.name)
+    base.write_bytes(b"base")
+    seed = images / "rancher-cloud-init.iso"
+    seed.write_bytes(b"iso")
+    host.domains.update({"rancher": using("rancher", disk, seed)})
+    host.install()
+    d = lab(tmp_path, "lab1", ["rancher"])
+    result = run(["--yes", "--hard", "--config-dir", str(d)])
+    assert result.exit_code == 0, result.output
+    assert host.destroyed == []
+    assert disk.exists() and seed.exists() and base.exists(), result.output
+    assert "a skipped VM uses it" in result.output
+
+
+def test_clean_all_keeps_the_files_of_an_unmarked_vm(tmp_path, host):
+    images = tmp_path / "images"
+    images.mkdir()
+    disk, iso = images / "harvester1-vda.qcow2", images / "harvester-config-node1.iso"
+    nvram, gone = images / "harvester1-ovmf-vars.fd", images / "harvester2-vda.qcow2"
+    for f in (disk, iso, nvram, gone):
+        f.write_bytes(b"x")
+    host.domains.update({"harvester1": using("harvester1", disk, iso, nvram=nvram),
+                         "harvester2": marked("lab1")})
+    host.install()
+    d = lab(tmp_path, "lab1", ["harvester2"])
+    result = run(["--all", "--yes", "--hard", "--config-dir", str(d)])
+    assert result.exit_code == 0, result.output
+    assert sorted(set(host.destroyed) & set(host.domains)) == ["harvester2"]
+    assert disk.exists() and iso.exists() and nvram.exists(), result.output
+    assert not gone.exists()
+
+
+def test_network_is_kept_when_libvirt_cannot_list_domains_after_removal(tmp_path, host, monkeypatch):
+    host.domains.update({"rancher": marked("lab1")})
+    host.install()
+    drv = clean_mod.LibvirtDriver
+    calls = {"n": 0}
+
+    class Flaky(drv):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            real = self.conn.listAllDomains
+
+            def listing(*a):
+                calls["n"] += 1
+                if calls["n"] > 1:
+                    raise RuntimeError("libvirt went away")
+                return real(*a)
+            self.conn.listAllDomains = listing
+
+        def net_destroy(self, name):
+            host.virsh.append(["net-destroy", name])
+
+    monkeypatch.setattr(clean_mod, "LibvirtDriver", Flaky)
+    d = lab(tmp_path, "lab1", ["rancher"])
+    result = run(["--yes", "--hard", "--config-dir", str(d)])
+    assert result.exit_code == 0, result.output
+    assert ["net-destroy", "default"] not in host.virsh
+    assert "keep" in result.output and "could not" in result.output

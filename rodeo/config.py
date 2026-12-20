@@ -880,9 +880,14 @@ def checked_lab_secrets(lab_dir: str | Path) -> Path | None:
         or os.path.dirname(os.path.realpath(path)) != os.path.realpath(lab_dir)
     )
     for shared in (_resolve_secrets_path(), rodeo_system_secrets_path()):
-        if not bad and shared.exists():
-            gst = shared.stat()
-            bad = (gst.st_dev, gst.st_ino) == (st.st_dev, st.st_ino)
+        try:
+            if not bad and shared.exists():
+                gst = shared.stat()
+                bad = (gst.st_dev, gst.st_ino) == (st.st_dev, st.st_ino)
+        except PermissionError:
+            # A path this process may not look at (a root-only /etc/rodeo) is not
+            # one it could link to; st_nlink != 1 above already refuses hard links.
+            continue
     if bad:
         raise ConfigError(f"{path} is a hard link, not a regular file, or the global secrets file: refusing it")
     return path
@@ -896,15 +901,17 @@ def _read_system_secrets() -> dict:
     host reads it.
     """
     path = rodeo_system_secrets_path()
-    if path.is_symlink():
-        raise ConfigError(f"{path} is a symlink: refusing it")
-    if not path.exists():
-        return {}
-    st = path.stat()
-    if (not stat.S_ISREG(st.st_mode) or st.st_uid != SYSTEM_SECRETS_UID
-            or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH)):
-        raise ConfigError(f"{path} must be a regular file that only root owns and writes: refusing it")
+    # A path this process may not look at (e.g. a root-only /etc/rodeo) counts as
+    # absent; every refusal below still applies whenever the path can be inspected.
     try:
+        if path.is_symlink():
+            raise ConfigError(f"{path} is a symlink: refusing it")
+        if not path.exists():
+            return {}
+        st = path.stat()
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != SYSTEM_SECRETS_UID
+                or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH)):
+            raise ConfigError(f"{path} must be a regular file that only root owns and writes: refusing it")
         text = path.read_text()
     except PermissionError:
         return {}

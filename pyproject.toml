@@ -48,3 +48,7 @@ rodeo = ["data/**/*", "portal/static/*", "builder/htdocs/**/*", "builder/setting
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+
+[tool.pytest.ini_options]
+# Collect only tests/, so a local, git-ignored tasks/ folder never adds failures.
+testpaths = ["tests"]

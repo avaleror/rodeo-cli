@@ -1,4 +1,4 @@
-"""rodeo destroy — opt-in terminate of cloud KVM host (AWS)."""
+"""rodeo destroy — opt-in terminate of the cloud KVM host."""
 from __future__ import annotations
 
 import click
@@ -17,7 +17,7 @@ console = Console()
     "--cloud",
     "cloud",
     is_flag=True,
-    help="Terminate this login's cloud KVM host for this plan (AWS).",
+    help="Terminate this login's cloud KVM host for this plan (aws or gcp target).",
 )
 @click.option("--yes", "-y", "assume_yes", is_flag=True, help="Skip confirmation.")
 @click.option(

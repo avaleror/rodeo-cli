@@ -9,6 +9,7 @@ from pathlib import Path
 import click
 from rich.console import Console
 
+from ..labseed import PROFILE_EXAMPLE
 from ..secretgen import random_password as _random_password
 from ..secretgen import read_secrets_file, write_secrets_file
 
@@ -48,10 +49,9 @@ def _pick_password(ask: bool) -> tuple[str, str]:
 @click.option("--ask", "ask_password", is_flag=True,
               help="Prompt for the lab password instead of generating one.")
 @click.option("--profile", "profile", default=None, metavar="NAME",
-              help="Seed using a bundled profile: 'rancher-test' (Rancher + 2 single-node clusters), "
-                   "'rancher' (Rancher + 3 clusters), 'test' (2-node Harvester, "
-                   "no Rancher), 'harvester-ha' (3-node Harvester, no Rancher), or 'harvester' (3-node + Rancher). "
-                   "Copies definition + plan + artifacts.")
+              help="Seed using a bundled profile: "
+                   + ", ".join(f"'{n}'" for n in PROFILE_EXAMPLE)
+                   + ". Copies definition + plan + artifacts.")
 @click.option("--example", "example", default=None, metavar="NAME", hidden=True,
               help="Legacy. Use --profile instead.")
 @click.argument("target_dir", default=".", type=click.Path())
@@ -64,7 +64,7 @@ def init_cmd(force: bool, ask_password: bool, target_dir: str, profile: str | No
       2. $RODEO_PASSWORD  environment variable (CI / Instruqt setup scripts)
       3. generated        random 16 characters
 
-    With --profile (test or harvester) you get a ready-to-use lab dir (including EIB-style artifacts) in one step.
+    With --profile you get a ready-to-use lab dir (including EIB-style artifacts) in one step.
     """
     dest = Path(target_dir).resolve()
     dest.mkdir(parents=True, exist_ok=True)
@@ -74,7 +74,7 @@ def init_cmd(force: bool, ask_password: bool, target_dir: str, profile: str | No
     secrets_dest = rodeo_secrets_path()
 
     if profile:
-        from ..labseed import PROFILE_EXAMPLE, canonical_profile
+        from ..labseed import canonical_profile
         profile = canonical_profile(profile)
         example = PROFILE_EXAMPLE.get(profile)
         if example is None:

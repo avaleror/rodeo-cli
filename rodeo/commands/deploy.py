@@ -1,4 +1,4 @@
-"""rodeo deploy — orchestrate the full Harvester + Rancher pipeline."""
+"""rodeo deploy — orchestrate the full lab deploy pipeline."""
 from __future__ import annotations
 
 import sys
@@ -73,7 +73,7 @@ def deploy_cmd(
     preflight_only: bool,
     ansible_verbose: int,
 ) -> None:
-    """Deploy the full SUSE Virtualization Rodeo cluster."""
+    """Deploy the lab in this plan: run every phase of its profile."""
     if not is_root():
         ensure_root(sys.argv[1:])
     if config_dir is None:

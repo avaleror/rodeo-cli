@@ -1771,3 +1771,35 @@ def test_nodes_json_addresses_must_be_ips(tmp_path):
     out = get_profile("lab-in-a-box")._apply_cloud_addresses(cfg)
     assert out["vms"]["a"]["ip"] == "10.0.0.5"
     assert out["vms"]["b"]["ip"] == "192.168.0.2"
+
+
+@pytest.mark.parametrize("where", ["remote", "cloud"])
+def test_clean_of_a_remote_or_cloud_lab_needs_no_local_libvirt(tmp_path, monkeypatch, where):
+    """#474: VMs that are not in local libvirt are not judged there, so a host without
+    libvirt still runs lab-in-a-box's destroy instead of stopping."""
+    from click.testing import CliRunner
+
+    from rodeo.commands import clean as clean_mod
+
+    cfg = {"name": "smlm-2", "type": "lab-in-a-box", "vms": {"smlm": {"domain": "smlm.rodeo.lab"}},
+           "libvirt": {"uri": "qemu:///system"}, "storage": {"image_dir": str(tmp_path / "images")}}
+    if where == "remote":
+        cfg["lab_in_a_box"] = {"target": {"host": "10.0.0.5"}}
+    else:
+        monkeypatch.setattr(host, "cloud", lambda c: {"account": "a", "settings": {}})
+    destroyed = []
+
+    def no_libvirt(uri):
+        raise RuntimeError("libvirt-python is not installed")
+
+    monkeypatch.setattr(clean_mod, "is_root", lambda: True)
+    monkeypatch.setattr(clean_mod, "load_config", lambda *a, **kw: cfg)
+    monkeypatch.setattr(clean_mod, "LibvirtDriver", no_libvirt)
+    monkeypatch.setattr(clean_mod, "_protected_objects", lambda *a, **k: [])
+    monkeypatch.setattr(clean_mod, "_destroy_lever_stacks", lambda *a, **k: False)
+    monkeypatch.setattr(clean_mod, "_destroy_labinabox_lab", lambda c: destroyed.append(c["name"]))
+    monkeypatch.setattr(clean_mod.subprocess, "run", lambda *a, **kw: _Completed())
+    monkeypatch.setattr(clean_mod, "reset_from", lambda *a: None)
+    r = CliRunner().invoke(clean_mod.clean_cmd, ["--yes", "--hard"])
+    assert r.exit_code == 0, r.output
+    assert destroyed == ["smlm-2"]

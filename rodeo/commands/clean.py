@@ -101,6 +101,16 @@ def _restore_default_network(uri: str) -> None:
         console.print(f"[yellow]⚠  could not restore libvirt default network ({exc})[/yellow]")
 
 
+def _vms_not_local(cfg: dict | None) -> bool:
+    """A lab-in-a-box lab on a remote host or in the cloud keeps no VMs in local
+    libvirt: its own destroy removes them, so there is nothing local to judge."""
+    if not cfg or cfg.get("type") != "lab-in-a-box":
+        return False
+    from .. import labinabox_host as host
+
+    return bool(host.target(cfg)["host"] or host.cloud(cfg))
+
+
 def _select_vms(cfg: dict | None, all_: bool, include_unmarked: bool,
                 uri: str) -> tuple[list[tuple[str, str, str]], list[str]]:
     """Pick the VMs clean removes, by rodeo's mark (``rodeo:plan=<lab>`` in the domain
@@ -294,21 +304,23 @@ def clean_cmd(
                       "Run `rodeo unprotect` first.[/red]")
         raise SystemExit(1)
 
-    # Which VMs are rodeo's: only those carrying its mark. Unreadable means stop here.
-    try:
-        targets, skipped = _select_vms(cfg, all, include_unmarked, uri0)
-    except Exception as exc:  # noqa: BLE001 - any failure reading libvirt stops clean
-        console.print(f"[red]✗  cannot read which VMs are rodeo's from libvirt ({escape(str(exc))}); "
-                      "nothing removed.[/red]")
-        raise SystemExit(1)
-    for line in skipped:
-        console.print(f"[yellow]⚠  skip {escape(line)}[/yellow]")
-    if targets:
-        console.print("VMs to remove:")
+    # Which VMs are rodeo's: only those carrying its mark. Unreadable means stop here,
+    # unless the lab's VMs are not in local libvirt at all (remote/cloud lab-in-a-box).
+    targets: list[tuple[str, str, str]] = []
+    if not all and _vms_not_local(cfg):
+        console.print("Lab VMs are not on this host: lab-in-a-box removes them.")
+    else:
+        try:
+            targets, skipped = _select_vms(cfg, all, include_unmarked, uri0)
+        except Exception as exc:  # noqa: BLE001 - any failure reading libvirt stops clean
+            console.print(f"[red]✗  cannot read which VMs are rodeo's from libvirt ({escape(str(exc))}); "
+                          "nothing removed.[/red]")
+            raise SystemExit(1)
+        for line in skipped:
+            console.print(f"[yellow]⚠  skip {escape(line)}[/yellow]")
+        console.print("VMs to remove:" if targets else "No VMs to remove.")
         for vm, _dom, owner in targets:
             console.print(f"  {escape(vm)}  [dim](lab {escape(owner)})[/dim]")
-    else:
-        console.print("No VMs to remove.")
     domains = [dom for _vm, dom, _owner in targets]
 
     # Confirmation: tailor message for --all vs normal per-plan clean.

@@ -24,10 +24,12 @@ A **profile** describes a lab: how many VMs, what they run, how much RAM, what p
 The CLI reads those files and drives a **phase pipeline** through Ansible roles on the target host. Not every phase runs in every profile: the engine `type` decides which ones apply:
 
 ```
-kvm_host → vms → [boot | pxe_server → cluster] → [rancher] → [elemental] → apply → finalise
+kvm_host → vms → [boot | pxe_server → cluster] → [rancher] → [downstream | elemental] → apply → finalise
 ```
 
-`kvm_host` prepares the hypervisor (packages, libvirt, firewall, storage). `vms` creates disk images and VM definitions. Cloud-init labs (Rancher, SUSE Edge) then run `boot` to start the network and VMs directly; Harvester labs instead run `pxe_server` (nginx + TFTP + per-node iPXE scripts) and `cluster` (starts VMs, waits for Harvester to install via network boot). `rancher` installs Rancher Prime on K3s and configures the admin API. `elemental` (SUSE Edge only) installs the Elemental Operator so edge nodes can register over TPM. `apply` applies any extra manifests. `finalise` enables VM autostart.
+`kvm_host` prepares the hypervisor (packages, libvirt, firewall, storage). `vms` creates disk images and VM definitions. Cloud-init labs (Rancher, SUSE Edge) then run `boot` to start the network and VMs directly; Harvester labs instead run `pxe_server` (nginx + TFTP + per-node iPXE scripts) and `cluster` (starts VMs, waits for Harvester to install via network boot). `rancher` installs Rancher Prime on K3s and configures the admin API. `elemental` (SUSE Edge only) installs the Elemental Operator so edge nodes can register over TPM. On the `rancher` and `rancher-test` engines, `downstream` builds the clusters Rancher provisions; on a re-run it moves nodes between clusters and prunes clusters and machines that left the definition. `apply` applies any extra manifests and deletes the objects of manifests removed from the lab. `finalise` enables VM autostart.
+
+The `vms` phase has two provisioners. With `provisioner: lever`, which most bundled plans set (all but `harvester`, whose plan defaults to `deployment_target: instruqt`, `kvm-hosts` and `smlm-workshop`), lever defines the lab's networks, disks and VMs, stamps each object with an ownership mark, and on a re-run follows its own plan to add, change or remove VMs. Ansible still prepares the host and builds the images. `provisioner: ansible` keeps the older Ansible `vms` role and is the only choice on `deployment_target: instruqt`. lever is available for the `suse-virt`, `rancher`, `rancher-test`, `suse-edge` and `suse-telco` engines.
 
 Credentials live in `~/.rodeo/secrets.yaml` (chmod 600, never committed). The plan references them with `??key` placeholders; `rodeo up` generates that file for you.
 
@@ -141,7 +143,7 @@ A workshop fleet (`rodeo fleet`) can provision many AWS or GCP hosts. The studen
 | `list` | Show plans and the libvirt domains stamped for each one |
 | `install-deps` | Install host packages (KVM, libvirt, ansible, kubectl). `--story` adds rmstory + multilang from their GitHub release distro packages (refused without a matching `.sha512`); `--aws` adds the AWS CLI v2 (signature-checked) for labs whose VMs run in AWS |
 | `init` | Create `rodeo-plan.yaml` and `~/.rodeo/secrets.yaml` |
-| `plan` | Preview what deploy would change (no changes made) |
+| `plan` | Preview what deploy would change (no changes made). `rodeo plan --diff` shows only the changes, one row per VM, network and node manifest: `+` create, `~` change, `-` delete, `!` conflict |
 | `instances` | Several copies of a lab-in-a-box lab on one host: `instances new <profile> --count N`, `instances list` |
 | `export` | Render the lab spec for another deployer: currently lab-in-a-box `lab.json` (`type: lab-in-a-box` labs deploy through it directly) |
 | `story` | Render the workshop hand-out (`story render`): languages and story variants via rmstory, topology facts filled in |
@@ -152,6 +154,8 @@ A workshop fleet (`rodeo fleet`) can provision many AWS or GCP hosts. The studen
 | `start` | Start host services and VMs in definition order |
 | `start-if-needed` | Idempotent boot guard: start only what is stopped |
 | `clean` | Destroy lab VMs, disks, state. `--all --yes --secrets` for a full host reset |
+| `protect` / `unprotect` | Guard a lever lab against an accidental destroy: `rodeo clean` and a deploy that would delete one of its VMs or networks refuse. `--cloud` tags the lab's cloud host so `destroy --cloud` and `fleet deprovision` refuse it; the dead-man switch still applies |
+| `registration` | SUSE registration with suseconnect: `status`, `register` (this host, `--vm NAME` or `--ssh USER@HOST`), `deregister` |
 | `destroy` | Terminate the cloud host of a lab (`--cloud`) and its security group |
 | `fleet` | Multi-host workshops: `provision`, `deploy`, `status`, `doctor`, `retry`, `diagnose`, `access`, `open-access`, `portal` (student claim portal), `deprovision` (alias `destroy`, the name the CLI hints print) |
 | `cloud` | Your rodeo deployments on a shared AWS or GCP account: `cloud ls`, `cloud destroy`, `cloud prune` (leftovers of labs the dead-man switch terminated) |

@@ -7,16 +7,16 @@ does all of it from your commit history.
 ## How it works
 
 1. **You merge PRs to `main`.** Each PR is squash-merged, so its **title** becomes
-   the commit on `main`. Titles must be [Conventional Commits](https://www.conventionalcommits.org/)
-   — the `PR title` workflow enforces this.
+   the commit on `main`. Titles must be [Conventional Commits](https://www.conventionalcommits.org/);
+   the `PR title` workflow enforces this.
 2. **release-please watches `main`.** It reads those commits and keeps a single
    open **release PR** (titled `chore(main): release X.Y.Z`) that:
    - bumps the version in `pyproject.toml` and the doc badges
-     (`CONTEXT.md`, `docs/architecture.md` — the lines marked
+     (`CONTEXT.md`, `docs/architecture.md`, the lines marked
      `<!-- x-release-please-version -->`),
    - updates `CHANGELOG.md`.
 3. **You merge the release PR when you want to ship.** Merging it creates the
-   git tag `vX.Y.Z` and the GitHub Release with generated notes — automatically.
+   git tag `vX.Y.Z` and the GitHub Release with generated notes, automatically.
 
 That's the whole process. No `bump-version.sh`, no manual tagging.
 
@@ -45,8 +45,20 @@ release-please. Nothing about the version is maintained by hand.
 ## Cutting a release manually (rare)
 
 If you ever need to force a specific version, edit `.release-please-manifest.json`
-and add a commit like `chore: release 0.11.0` — but the normal path is just to
+and add a commit like `chore: release 0.11.0`, but the normal path is just to
 merge the release PR.
+
+## Release checklist: keep the top-level docs current
+
+A release that adds or changes a user-visible feature also updates these files
+in the same release cycle (release-please only bumps the version line in
+`CONTEXT.md`):
+
+- `README.md`: how it works, the profile and engine tables, the command table.
+- `CONTEXT.md`: engine types, architecture tree, phases, commands, version history.
+- `ROADMAP.md`: move shipped items out of "Next up" and bump its "Checked against" line.
+
+Every statement there must come from the code or `CHANGELOG.md`.
 
 ## Notes
 
@@ -56,4 +68,4 @@ merge the release PR.
 - Installing a specific release: `install.sh --ref vX.Y.Z` (checks out the tag).
 - Possible future upgrade: [setuptools-scm](https://setuptools-scm.readthedocs.io/)
   to derive dev-build versions (`0.10.6.dev3+g<sha>`) straight from git. Not
-  needed today — release-please keeps `pyproject` authoritative.
+  needed today, release-please keeps `pyproject` authoritative.

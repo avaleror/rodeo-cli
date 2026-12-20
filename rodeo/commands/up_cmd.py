@@ -37,7 +37,9 @@ from ..config import (
     load_config,
     validate_config,
 )
+from ..host_context import _TARGETS
 from ..labseed import (
+    PROFILE_EXAMPLE,
     custom_profile_dir,
     canonical_profile,
     fill_missing_from_profile,
@@ -84,12 +86,16 @@ def _default_labs_root() -> Path:
     return invoking_home() / "rodeo-labs"
 
 
+# Help text is built from the registries so new labs and targets show up.
+_BUNDLED_PROFILES = ", ".join(f"'{n}'" for n in PROFILE_EXAMPLE)
+# Built-in targets only: plugins load lazily, not at import time.
+_BUILTIN_TARGETS = ", ".join(f"'{t}'" for t in sorted(_TARGETS))
+
+
 @click.command("up")
 @click.option("--profile", "profile", default=None,
-              help="Lab to deploy: 'rancher-test' (Rancher + 2 single-node clusters), 'rancher' "
-                   "(Rancher + 3 clusters), 'test' (2-node Harvester), 'harvester-ha' "
-                   "(3-node Harvester, no Rancher), or 'harvester' (3-node + Rancher). Or a custom "
-                   "profile name. Default: recommended for your RAM.")
+              help=f"Lab to deploy: {_BUNDLED_PROFILES}. Or a custom profile name. "
+                   "Default: recommended for your RAM.")
 @click.option("--name", default=None, help="Lab name (the plan's name; also the lab directory without --dir).")
 @click.option("--dir", "lab_dir", default=None, metavar="DIR",
               help="Where to create/use the lab (default: ~/rodeo-labs/<name>).")
@@ -102,9 +108,9 @@ def _default_labs_root() -> Path:
     "deployment_target",
     default=None,
     metavar="TARGET",
-    help="Where this lab runs: 'baremetal' (this host), 'instruqt', 'aws' or 'remote' "
-         "(aws = provision EC2 then remote deploy; remote = deploy to the KVM host in the "
-         "plan's remote_host: block over SSH; plugins may add targets; default: auto-detect).",
+    help=f"Where this lab runs: {_BUILTIN_TARGETS}; plugins may add targets "
+         "(aws/gcp = provision a cloud host then remote deploy; remote = the plan's "
+         "remote_host: block over SSH). Default: auto-detect.",
 )
 @click.option("--resume", is_flag=True, hidden=True,
               help="Internal: continue after sudo re-exec.")
@@ -753,7 +759,7 @@ def _infer_lab_profile(lab: Path) -> str | None:
     kvm-hosts plan named "protect-cloud-test" was taken for the "test" profile).
     """
     name = lab.name.strip()
-    from ..labseed import PROFILE_ALIASES, PROFILE_EXAMPLE
+    from ..labseed import PROFILE_ALIASES
 
     # Labs seeded before a rename keep the old name in their dir/plan name.
     known = [*PROFILE_EXAMPLE, *PROFILE_ALIASES]

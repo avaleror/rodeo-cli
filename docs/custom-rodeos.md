@@ -265,8 +265,8 @@ rodeo plan
 `+` create, `~` change, `-` delete (a leftover of this lab no longer in the plan), `!` conflict
 (the name is taken by something this lab did not create: deploy stops there and touches
 nothing). A running VM is never restarted to apply a change. On a lab with
-`provisioner: lever` (every bundled plan) the rows come from the same plan `rodeo deploy`
-applies. `--diff --output json` prints the rows with an `op` field and a `summary`.
+`provisioner: lever` (most bundled plans; not `harvester`, `smlm-workshop` or `kvm-hosts`)
+the rows come from the same plan `rodeo deploy` applies. `--diff --output json` prints the rows with an `op` field and a `summary`.
 
 ---
 
@@ -276,7 +276,7 @@ applies. `--diff --output json` prints the rows with an `op` field and a `summar
 the lab as protected. `rodeo clean` then stops before it touches anything, and a deploy
 that would delete one of those VMs (you removed it from the plan) refuses too. Only the
 mark changes: nothing is redefined or restarted. `rodeo unprotect` undoes it. It needs a
-lab deployed with `provisioner: lever` (every bundled plan).
+lab deployed with `provisioner: lever` (most bundled plans; not `harvester`, `smlm-workshop` or `kvm-hosts`).
 
 For the cloud host itself, see `rodeo protect --cloud` in [Get started](get-started.md).
 

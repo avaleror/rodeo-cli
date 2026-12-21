@@ -16,23 +16,35 @@ import yaml
 
 _EXAMPLES = Path(__file__).parent / "data" / "examples"
 
-# Beginner-facing profile name -> bundled example directory.
+# Each bundled lab folder carries a lab.yaml: its profile name, its place in
+# the list (order), a label, the RAM it needs (labs `up`/`doctor` may
+# recommend) and its AWS and GCP sizes per tier. Read once here; a missing or
+# malformed file fails at import so no lab drops out quietly.
 # AWS is *where* (--target aws / deployment_target: aws), not a second topology.
-PROFILE_EXAMPLE = {
-    "rancher-test": "rancher-test",         # Rancher Prime + single-node K3s and RKE2 clusters (smallest)
-    "rancher": "rancher-lab-config",        # Rancher Prime + K3s, RKE2 and 3-node RKE2 clusters
-    "test": "harvester-lab-config",         # 2-node Harvester, no Rancher (modest hosts)
-    "harvester-ha": "harvester-ha-config",  # 3-node Harvester, no Rancher (3-member etcd HA, lean sizing)
-    "harvester-2n": "harvester-2n",         # 2-node Harvester + Rancher Prime (slim profile, ~56 GiB RAM)
-    "harvester": "harvester",               # full 3-node Harvester + Rancher Prime
-    "virt-workshop": "virt-workshop",       # harvester topology + custom/scripts/ (image cache, NFS, pre-created VM) for suse-virt-workshop
-    "virt-rodeo": "virt-rodeo",             # virt-workshop infra for the suse-virt-rodeo track + player; NFS export on a nosuid,nodev,noexec loop fs, no checks/
-    "virt-workshop-2n": "virt-workshop-2n", # budget tier: 2-node Harvester (like harvester-2n) + same custom/scripts/, sized for m8id.4xlarge
-    "suse-edge": "suse-edge",               # Rancher + Elemental + EIB + 4 edge nodes (SUSE Edge 3.7)
-    "suse-telco": "suse-telco",             # Telco Cloud 3.7: mgmt, BMC, image, enroll; students apply manifests
-    "smlm-workshop": "smlm-workshop",       # lab-in-a-box: SUSE Multi-Linux Manager + 8 clients (instruqt-SMLM track)
-    "kvm-hosts": "kvm-hosts",               # plain KVM hosts, no VMs (fleet: a small KVM cluster, dead-man switch optional)
-}
+LAB_META_FILE = "lab.yaml"
+
+
+def _load_bundled_labs() -> list[dict]:
+    labs: list[dict] = []
+    for folder in sorted(p for p in _EXAMPLES.iterdir() if p.is_dir()):
+        path = folder / LAB_META_FILE
+        meta = yaml.safe_load(path.read_text())
+        if not isinstance(meta, dict) or not all(meta.get(k) for k in ("profile", "label", "order")):
+            raise RuntimeError(f"{path}: needs profile, order and label")
+        if "ram_gib" in meta and not isinstance(meta["ram_gib"], int):
+            raise RuntimeError(f"{path}: ram_gib must be a whole number of GiB")
+        labs.append({**meta, "folder": folder.name})
+    labs.sort(key=lambda m: m["order"])
+    names = [m["profile"] for m in labs]
+    if len(set(names)) != len(names):
+        raise RuntimeError(f"two bundled labs share a profile name: {names}")
+    return labs
+
+
+BUNDLED_LABS = _load_bundled_labs()
+
+# Beginner-facing profile name -> bundled example directory.
+PROFILE_EXAMPLE = {m["profile"]: m["folder"] for m in BUNDLED_LABS}
 
 # Old profile names that still work, mapped to their current name. The
 # "-aws" suffix suggested the profile only ran on AWS; where a lab runs is
@@ -147,7 +159,7 @@ def scaffold_profile(name: str, from_base: str = "harvester", force: bool = Fals
     if dest.exists():
         shutil.rmtree(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(example_dir(from_base), dest)
+    shutil.copytree(example_dir(from_base), dest, ignore=shutil.ignore_patterns(LAB_META_FILE))
 
     normalize_plan(dest / "rodeo-plan.yaml", name=name)
     _retitle_definition(dest / "definition.yaml", name)
@@ -210,6 +222,8 @@ def seed_lab(
 
     copied: list[Path] = []
     for item in src.iterdir():
+        if item.name == LAB_META_FILE:  # rodeo's own metadata, not part of the lab
+            continue
         target = dest / item.name
         # Checked before exists(): a dangling link (rodeo-plan.yaml -> ~/.bash_aliases)
         # reports False there and would be created through.
@@ -295,7 +309,7 @@ def fill_missing_from_profile(profile: str, dest: Path) -> list[str]:
     dest = dest.expanduser().resolve()
     added: list[str] = []
     for item in sorted(src.iterdir()):
-        if item.name in ("rodeo-plan.yaml", "definition.yaml") or item.name.startswith("."):
+        if item.name in ("rodeo-plan.yaml", "definition.yaml", LAB_META_FILE) or item.name.startswith("."):
             continue
         target = dest / item.name
         if target.is_symlink() or target.exists():

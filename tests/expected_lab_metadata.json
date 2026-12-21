@@ -1,0 +1,460 @@
+{
+ "PROFILE_EXAMPLE": {
+  "rancher-test": "rancher-test",
+  "rancher": "rancher-lab-config",
+  "test": "harvester-lab-config",
+  "harvester-ha": "harvester-ha-config",
+  "harvester-2n": "harvester-2n",
+  "harvester": "harvester",
+  "virt-workshop": "virt-workshop",
+  "virt-rodeo": "virt-rodeo",
+  "virt-workshop-2n": "virt-workshop-2n",
+  "suse-edge": "suse-edge",
+  "suse-telco": "suse-telco",
+  "smlm-workshop": "smlm-workshop",
+  "kvm-hosts": "kvm-hosts"
+ },
+ "PROFILE_SIZING": [
+  {
+   "name": "rancher-test",
+   "ram_gib": 18,
+   "label": "Rancher Prime + single-node K3s and RKE2 clusters"
+  },
+  {
+   "name": "rancher",
+   "ram_gib": 30,
+   "label": "Rancher Prime + K3s, RKE2 and 3-node RKE2 clusters"
+  },
+  {
+   "name": "test",
+   "ram_gib": 36,
+   "label": "2-node Harvester (no Rancher)"
+  },
+  {
+   "name": "harvester-ha",
+   "ram_gib": 52,
+   "label": "3-node Harvester, no Rancher (etcd HA)"
+  },
+  {
+   "name": "harvester",
+   "ram_gib": 72,
+   "label": "3-node Harvester + Rancher Prime"
+  }
+ ],
+ "AWS_PROFILE_TIERS": {
+  "rancher": {
+   "budget": {
+    "instance_type": "m7i.4xlarge",
+    "label": "budget",
+    "notes": "16 vCPU / 64 GiB, EBS only"
+   },
+   "recommended": {
+    "instance_type": "m8id.4xlarge",
+    "label": "recommended",
+    "notes": "16 vCPU / 64 GiB / a single 950 GB NVMe device, six VMs with headroom"
+   },
+   "performance": {
+    "instance_type": "m7i.metal-24xl",
+    "label": "performance",
+    "notes": "bare metal, max nested performance"
+   }
+  },
+  "rancher-test": {
+   "budget": {
+    "instance_type": "m7i.2xlarge",
+    "label": "budget",
+    "notes": "8 vCPU / 32 GiB, Rancher plus two small clusters"
+   },
+   "recommended": {
+    "instance_type": "m8id.4xlarge",
+    "label": "recommended",
+    "notes": "16 vCPU / 64 GiB / local NVMe, fastest deploy"
+   },
+   "performance": {
+    "instance_type": "m8id.8xlarge",
+    "label": "performance",
+    "notes": "32 vCPU / 128 GiB / local NVMe, max headroom"
+   }
+  },
+  "kvm-hosts": {
+   "budget": {
+    "instance_type": "m7i.2xlarge",
+    "label": "budget",
+    "notes": "8 vCPU / 32 GiB, 3 to 4 small test VMs"
+   },
+   "recommended": {
+    "instance_type": "m7i.2xlarge",
+    "label": "recommended",
+    "notes": "8 vCPU / 32 GiB, 3 to 4 small test VMs"
+   },
+   "performance": {
+    "instance_type": "m7i.4xlarge",
+    "label": "performance",
+    "notes": "16 vCPU / 64 GiB, room for bigger VMs"
+   }
+  },
+  "test": {
+   "budget": {
+    "instance_type": "m7i.4xlarge",
+    "label": "budget",
+    "notes": "16 vCPU / 64 GiB — 2-node Harvester"
+   },
+   "recommended": {
+    "instance_type": "i7i.4xlarge",
+    "label": "recommended",
+    "notes": "local NVMe — better nested I/O"
+   },
+   "performance": {
+    "instance_type": "i7i.8xlarge",
+    "label": "performance",
+    "notes": "more NVMe / CPU for install wall-clock"
+   }
+  },
+  "harvester-2n": {
+   "budget": {
+    "instance_type": "m7i.8xlarge",
+    "label": "budget",
+    "notes": "32 vCPU / 128 GiB — 2n + Rancher"
+   },
+   "recommended": {
+    "instance_type": "m8id.8xlarge",
+    "label": "recommended",
+    "notes": "32 vCPU / 128 GiB / a single ~1.9 TiB NVMe device — unlike i7i.8xlarge (same vCPU/RAM but splits its NVMe across two ~3.4 TiB devices, only one of which rodeo mounts), m8id.8xlarge's local storage is one device that matches this profile's real ~1060 GB need (500 GB/Harvester node + 60 GB Rancher) without wasting capacity"
+   },
+   "performance": {
+    "instance_type": "m7i.metal-24xl",
+    "label": "performance",
+    "notes": "bare metal — max nested performance"
+   }
+  },
+  "harvester-ha": {
+   "budget": {
+    "instance_type": "m7i.12xlarge",
+    "label": "budget",
+    "notes": "48 vCPU / 192 GiB — 3-node HA, no Rancher"
+   },
+   "recommended": {
+    "instance_type": "i7i.8xlarge",
+    "label": "recommended",
+    "notes": "local NVMe — preferred for Harvester I/O"
+   },
+   "performance": {
+    "instance_type": "m7i.metal-24xl",
+    "label": "performance",
+    "notes": "bare metal — max nested performance"
+   }
+  },
+  "harvester": {
+   "budget": {
+    "instance_type": "m7i.16xlarge",
+    "label": "budget",
+    "notes": "64 vCPU / 256 GiB — 3-node + Rancher (EBS)"
+   },
+   "recommended": {
+    "instance_type": "m8id.8xlarge",
+    "label": "recommended",
+    "notes": "32 vCPU / 128 GiB / a single ~1.9 TiB NVMe device — matches this profile's real ~1560 GB need (500 GB/Harvester node x 3 + 60 GB Rancher), not split across multiple devices"
+   },
+   "performance": {
+    "instance_type": "m7i.metal-24xl",
+    "label": "performance",
+    "notes": "bare metal — max nested performance"
+   }
+  },
+  "virt-workshop": {
+   "recommended": {
+    "instance_type": "m8id.8xlarge",
+    "label": "recommended",
+    "notes": "32 vCPU / 128 GiB / a single ~1.9 TiB NVMe device — same as harvester; custom/scripts/ adds an image cache + NFS export + one pre-created VM on top, no extra host sizing needed"
+   },
+   "performance": {
+    "instance_type": "m7i.metal-24xl",
+    "label": "performance",
+    "notes": "bare metal — max nested performance"
+   }
+  },
+  "virt-rodeo": {
+   "recommended": {
+    "instance_type": "m8id.8xlarge",
+    "label": "recommended",
+    "notes": "32 vCPU / 128 GiB / a single ~1.9 TiB NVMe device — same as virt-workshop"
+   },
+   "performance": {
+    "instance_type": "m7i.metal-24xl",
+    "label": "performance",
+    "notes": "bare metal — max nested performance"
+   }
+  },
+  "smlm-workshop": {
+   "recommended": {
+    "instance_type": "m8id.4xlarge",
+    "label": "recommended",
+    "notes": "16 vCPU / 64 GiB / a single 950 GB NVMe device — SMLM server (16 GiB) + 8 small clients with room for the ~200 GB server image"
+   },
+   "performance": {
+    "instance_type": "m7i.metal-24xl",
+    "label": "performance",
+    "notes": "bare metal — max nested performance"
+   }
+  },
+  "virt-workshop-2n": {
+   "budget": {
+    "instance_type": "m8id.4xlarge",
+    "label": "budget",
+    "notes": "16 vCPU / 64 GiB / a single 950 GB NVMe device — this profile's actual intent: 2x400 + 60 (Rancher) = 860 GB fits with margin via resources.harvester.disk_floor_override_gb (see rodeo-plan.yaml)"
+   },
+   "recommended": {
+    "instance_type": "m8id.8xlarge",
+    "label": "recommended",
+    "notes": "32 vCPU / 128 GiB / 1.9 TiB NVMe — same instance as virt-workshop's recommended tier, more headroom than 2 nodes need if you want it anyway"
+   },
+   "performance": {
+    "instance_type": "m7i.metal-24xl",
+    "label": "performance",
+    "notes": "bare metal — max nested performance"
+   }
+  },
+  "suse-edge": {
+   "budget": {
+    "instance_type": "m7i.4xlarge",
+    "label": "budget",
+    "notes": "16 vCPU / 64 GiB, EBS only — same size as recommended, just no local NVMe (genuine budget pick for this smaller guest footprint)"
+   },
+   "recommended": {
+    "instance_type": "m8id.4xlarge",
+    "label": "recommended",
+    "notes": "16 vCPU / 64 GiB / a single 950 GB NVMe device — local NVMe helps EIB's image-building I/O; ~310 GB guest disk need fits with ~640 GB to spare"
+   },
+   "performance": {
+    "instance_type": "m7i.metal-24xl",
+    "label": "performance",
+    "notes": "bare metal — max nested performance"
+   }
+  },
+  "suse-telco": {
+   "budget": {
+    "instance_type": "m7i.4xlarge",
+    "label": "budget",
+    "notes": "16 vCPU / 64 GiB, EBS only — same vCPU/RAM as recommended, no local NVMe. Starting pick, not measured."
+   },
+   "recommended": {
+    "instance_type": "m8id.4xlarge",
+    "label": "recommended",
+    "notes": "16 vCPU / 64 GiB / a single 950 GB NVMe device — labs 01-06 starting size, not measured"
+   },
+   "performance": {
+    "instance_type": "m7i.metal-24xl",
+    "label": "performance",
+    "notes": "bare metal — lab 07 nested KubeVirt starting size, not measured"
+   }
+  }
+ },
+ "GCP_PROFILE_TIERS": {
+  "rancher": {
+   "budget": {
+    "instance_type": "n4-standard-16",
+    "label": "budget",
+    "notes": "16 vCPU / 64 GB, Hyperdisk only"
+   },
+   "recommended": {
+    "instance_type": "c4-standard-16-lssd",
+    "label": "recommended",
+    "notes": "16 vCPU / 60 GB / 2 x 375 GiB local SSD (750 GiB pool)"
+   },
+   "performance": {
+    "instance_type": "c4-standard-24-lssd",
+    "label": "performance",
+    "notes": "24 vCPU / 90 GB / 4 x 375 GiB local SSD (1.5 TiB pool)"
+   }
+  },
+  "rancher-test": {
+   "budget": {
+    "instance_type": "n4-standard-8",
+    "label": "budget",
+    "notes": "8 vCPU / 32 GB, Hyperdisk only"
+   },
+   "recommended": {
+    "instance_type": "c4-standard-16-lssd",
+    "label": "recommended",
+    "notes": "16 vCPU / 60 GB / 2 x 375 GiB local SSD (750 GiB pool), fastest deploy"
+   },
+   "performance": {
+    "instance_type": "c4-standard-32-lssd",
+    "label": "performance",
+    "notes": "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool)"
+   }
+  },
+  "kvm-hosts": {
+   "budget": {
+    "instance_type": "n4-standard-8",
+    "label": "budget",
+    "notes": "8 vCPU / 32 GB, 3 to 4 small test VMs"
+   },
+   "recommended": {
+    "instance_type": "c4-standard-8-lssd",
+    "label": "recommended",
+    "notes": "8 vCPU / 30 GB / 1 x 375 GiB local SSD"
+   },
+   "performance": {
+    "instance_type": "n4-standard-16",
+    "label": "performance",
+    "notes": "16 vCPU / 64 GB, room for bigger VMs"
+   }
+  },
+  "test": {
+   "budget": {
+    "instance_type": "n4-standard-16",
+    "label": "budget",
+    "notes": "16 vCPU / 64 GB, 2-node Harvester on Hyperdisk"
+   },
+   "recommended": {
+    "instance_type": "c4-standard-24-lssd",
+    "label": "recommended",
+    "notes": "24 vCPU / 90 GB / 4 x 375 GiB local SSD (1.5 TiB pool)"
+   },
+   "performance": {
+    "instance_type": "c4-standard-32-lssd",
+    "label": "performance",
+    "notes": "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool)"
+   }
+  },
+  "harvester-2n": {
+   "budget": {
+    "instance_type": "n4-standard-32",
+    "label": "budget",
+    "notes": "32 vCPU / 128 GB, Hyperdisk only"
+   },
+   "recommended": {
+    "instance_type": "c4-standard-32-lssd",
+    "label": "recommended",
+    "notes": "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool), fits ~1060 GB"
+   },
+   "performance": {
+    "instance_type": "c4-highmem-32-lssd",
+    "label": "performance",
+    "notes": "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom"
+   }
+  },
+  "harvester-ha": {
+   "budget": {
+    "instance_type": "n4-standard-48",
+    "label": "budget",
+    "notes": "48 vCPU / 192 GB, 3-node HA on Hyperdisk"
+   },
+   "recommended": {
+    "instance_type": "c4-standard-32-lssd",
+    "label": "recommended",
+    "notes": "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool)"
+   },
+   "performance": {
+    "instance_type": "c4-highmem-32-lssd",
+    "label": "performance",
+    "notes": "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom"
+   }
+  },
+  "harvester": {
+   "budget": {
+    "instance_type": "n4-standard-64",
+    "label": "budget",
+    "notes": "64 vCPU / 256 GB, 3-node + Rancher on Hyperdisk"
+   },
+   "recommended": {
+    "instance_type": "c4-standard-32-lssd",
+    "label": "recommended",
+    "notes": "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool), fits ~1560 GB"
+   },
+   "performance": {
+    "instance_type": "c4-highmem-32-lssd",
+    "label": "performance",
+    "notes": "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom"
+   }
+  },
+  "virt-workshop": {
+   "recommended": {
+    "instance_type": "c4-standard-32-lssd",
+    "label": "recommended",
+    "notes": "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool)"
+   },
+   "performance": {
+    "instance_type": "c4-highmem-32-lssd",
+    "label": "performance",
+    "notes": "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom"
+   }
+  },
+  "virt-rodeo": {
+   "recommended": {
+    "instance_type": "c4-standard-32-lssd",
+    "label": "recommended",
+    "notes": "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool)"
+   },
+   "performance": {
+    "instance_type": "c4-highmem-32-lssd",
+    "label": "performance",
+    "notes": "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom"
+   }
+  },
+  "smlm-workshop": {
+   "recommended": {
+    "instance_type": "c4-standard-16-lssd",
+    "label": "recommended",
+    "notes": "16 vCPU / 60 GB / 2 x 375 GiB local SSD (750 GiB pool), fits ~450 GB"
+   },
+   "performance": {
+    "instance_type": "c4-standard-24-lssd",
+    "label": "performance",
+    "notes": "24 vCPU / 90 GB / 4 x 375 GiB local SSD (1.5 TiB pool)"
+   }
+  },
+  "virt-workshop-2n": {
+   "budget": {
+    "instance_type": "c4-standard-24-lssd",
+    "label": "budget",
+    "notes": "24 vCPU / 90 GB / 4 x 375 GiB local SSD (1.5 TiB pool), fits 2x400 + 60 GB"
+   },
+   "recommended": {
+    "instance_type": "c4-standard-32-lssd",
+    "label": "recommended",
+    "notes": "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool)"
+   },
+   "performance": {
+    "instance_type": "c4-highmem-32-lssd",
+    "label": "performance",
+    "notes": "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom"
+   }
+  },
+  "suse-edge": {
+   "budget": {
+    "instance_type": "n4-standard-16",
+    "label": "budget",
+    "notes": "16 vCPU / 64 GB, Hyperdisk only"
+   },
+   "recommended": {
+    "instance_type": "c4-standard-16-lssd",
+    "label": "recommended",
+    "notes": "16 vCPU / 60 GB / 2 x 375 GiB local SSD (750 GiB pool), fits ~310 GB"
+   },
+   "performance": {
+    "instance_type": "c4-standard-24-lssd",
+    "label": "performance",
+    "notes": "24 vCPU / 90 GB / 4 x 375 GiB local SSD (1.5 TiB pool)"
+   }
+  },
+  "suse-telco": {
+   "budget": {
+    "instance_type": "n4-standard-16",
+    "label": "budget",
+    "notes": "16 vCPU / 64 GB, Hyperdisk only. Not measured."
+   },
+   "recommended": {
+    "instance_type": "c4-standard-16-lssd",
+    "label": "recommended",
+    "notes": "16 vCPU / 60 GB / 2 x 375 GiB local SSD (750 GiB pool). Not measured."
+   },
+   "performance": {
+    "instance_type": "c4-highmem-32-lssd",
+    "label": "performance",
+    "notes": "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom. Not measured."
+   }
+  }
+ }
+}

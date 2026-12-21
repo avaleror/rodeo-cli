@@ -1,0 +1,24 @@
+# Bundled lab metadata, read once by rodeo/labseed.py.
+# rodeo up and rodeo new leave it out of the lab they seed.
+profile: virt-workshop
+order: 7
+label: "3-node Harvester + Rancher Prime with an image cache, NFS export and a pre-created VM"
+# Same host sizing as harvester: custom/scripts/ (image cache, NFS, one
+# pre-created VM) do not change the EC2 footprint. No budget tier: the
+# EBS-only m7i.16xlarge cost more than recommended ($3.43 vs $2.22/hr,
+# eu-north-1, 2026-09-14) with slower Longhorn I/O. The cheaper path is
+# the 2-node virt-workshop-2n profile.
+aws:
+  recommended:
+    instance_type: m8id.8xlarge
+    notes: "32 vCPU / 128 GiB / a single ~1.9 TiB NVMe device \u2014 same as harvester; custom/scripts/ adds an image cache + NFS export + one pre-created VM on top, no extra host sizing needed"
+  performance:
+    instance_type: m7i.metal-24xl
+    notes: "bare metal \u2014 max nested performance"
+gcp:
+  recommended:
+    instance_type: c4-standard-32-lssd
+    notes: "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool)"
+  performance:
+    instance_type: c4-highmem-32-lssd
+    notes: "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom"

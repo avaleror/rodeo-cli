@@ -1,0 +1,27 @@
+# Bundled lab metadata, read once by rodeo/labseed.py.
+# rodeo up and rodeo new leave it out of the lab they seed.
+profile: kvm-hosts
+order: 13
+label: "Plain KVM hosts, no VMs"
+# Plain KVM host, a handful of small test VMs (1 vCPU / 1 GiB each).
+# m7i.2xlarge is the smallest m7i the too-small check accepts.
+aws:
+  budget:
+    instance_type: m7i.2xlarge
+    notes: "8 vCPU / 32 GiB, 3 to 4 small test VMs"
+  recommended:
+    instance_type: m7i.2xlarge
+    notes: "8 vCPU / 32 GiB, 3 to 4 small test VMs"
+  performance:
+    instance_type: m7i.4xlarge
+    notes: "16 vCPU / 64 GiB, room for bigger VMs"
+gcp:
+  budget:
+    instance_type: n4-standard-8
+    notes: "8 vCPU / 32 GB, 3 to 4 small test VMs"
+  recommended:
+    instance_type: c4-standard-8-lssd
+    notes: "8 vCPU / 30 GB / 1 x 375 GiB local SSD"
+  performance:
+    instance_type: n4-standard-16
+    notes: "16 vCPU / 64 GB, room for bigger VMs"

@@ -20,6 +20,7 @@ from pathlib import Path
 from rich.console import Console
 
 from .config import provisioner
+from .labseed import BUNDLED_LABS
 
 console = Console()
 
@@ -32,15 +33,14 @@ OPTIONAL_TOOLS = ("virsh", "ssh")
 # ~20 min into vms, so we check up front.
 CORE_PY_MODULES = ("libvirt", "lxml")
 
-# Beginner-facing profiles, smallest first, with the RAM each realistically needs.
+# Beginner-facing profiles, smallest first, with the RAM each realistically needs
+# (ram_gib in each bundled lab's lab.yaml).
 # `up`/`doctor` recommend the largest profile whose need fits available RAM.
-PROFILE_SIZING = [
-    {"name": "rancher-test", "ram_gib": 18, "label": "Rancher Prime + single-node K3s and RKE2 clusters"},
-    {"name": "rancher", "ram_gib": 30, "label": "Rancher Prime + K3s, RKE2 and 3-node RKE2 clusters"},
-    {"name": "test", "ram_gib": 36, "label": "2-node Harvester (no Rancher)"},
-    {"name": "harvester-ha", "ram_gib": 52, "label": "3-node Harvester, no Rancher (etcd HA)"},
-    {"name": "harvester", "ram_gib": 72, "label": "3-node Harvester + Rancher Prime"},
-]
+PROFILE_SIZING = sorted(
+    ({"name": m["profile"], "ram_gib": m["ram_gib"], "label": m["label"]}
+     for m in BUNDLED_LABS if "ram_gib" in m),
+    key=lambda t: t["ram_gib"],
+)
 
 
 def _read_meminfo() -> tuple[int, int]:

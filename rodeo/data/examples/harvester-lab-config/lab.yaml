@@ -1,0 +1,26 @@
+# Bundled lab metadata, read once by rodeo/labseed.py.
+# rodeo up and rodeo new leave it out of the lab they seed.
+profile: test
+order: 3
+label: "2-node Harvester (no Rancher)"
+ram_gib: 36
+aws:
+  budget:
+    instance_type: m7i.4xlarge
+    notes: "16 vCPU / 64 GiB \u2014 2-node Harvester"
+  recommended:
+    instance_type: i7i.4xlarge
+    notes: "local NVMe \u2014 better nested I/O"
+  performance:
+    instance_type: i7i.8xlarge
+    notes: "more NVMe / CPU for install wall-clock"
+gcp:
+  budget:
+    instance_type: n4-standard-16
+    notes: "16 vCPU / 64 GB, 2-node Harvester on Hyperdisk"
+  recommended:
+    instance_type: c4-standard-24-lssd
+    notes: "24 vCPU / 90 GB / 4 x 375 GiB local SSD (1.5 TiB pool)"
+  performance:
+    instance_type: c4-standard-32-lssd
+    notes: "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool)"

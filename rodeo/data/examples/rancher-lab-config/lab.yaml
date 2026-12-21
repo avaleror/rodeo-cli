@@ -1,0 +1,27 @@
+# Bundled lab metadata, read once by rodeo/labseed.py.
+# rodeo up and rodeo new leave it out of the lab they seed.
+profile: rancher
+order: 2
+label: "Rancher Prime + K3s, RKE2 and 3-node RKE2 clusters"
+ram_gib: 30
+# Rancher + K3s + RKE2 + 3-node RKE2: guests ~26 GiB / 14 vCPU / ~200 GB.
+aws:
+  budget:
+    instance_type: m7i.4xlarge
+    notes: "16 vCPU / 64 GiB, EBS only"
+  recommended:
+    instance_type: m8id.4xlarge
+    notes: "16 vCPU / 64 GiB / a single 950 GB NVMe device, six VMs with headroom"
+  performance:
+    instance_type: m7i.metal-24xl
+    notes: "bare metal, max nested performance"
+gcp:
+  budget:
+    instance_type: n4-standard-16
+    notes: "16 vCPU / 64 GB, Hyperdisk only"
+  recommended:
+    instance_type: c4-standard-16-lssd
+    notes: "16 vCPU / 60 GB / 2 x 375 GiB local SSD (750 GiB pool)"
+  performance:
+    instance_type: c4-standard-24-lssd
+    notes: "24 vCPU / 90 GB / 4 x 375 GiB local SSD (1.5 TiB pool)"

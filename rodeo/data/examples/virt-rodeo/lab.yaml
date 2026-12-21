@@ -1,0 +1,21 @@
+# Bundled lab metadata, read once by rodeo/labseed.py.
+# rodeo up and rodeo new leave it out of the lab they seed.
+profile: virt-rodeo
+order: 8
+label: "virt-workshop infrastructure for the virt rodeo track and player"
+# virt-workshop's footprint (same topology and scripts; the
+# NFS loop file is sparse), so the same tiers.
+aws:
+  recommended:
+    instance_type: m8id.8xlarge
+    notes: "32 vCPU / 128 GiB / a single ~1.9 TiB NVMe device \u2014 same as virt-workshop"
+  performance:
+    instance_type: m7i.metal-24xl
+    notes: "bare metal \u2014 max nested performance"
+gcp:
+  recommended:
+    instance_type: c4-standard-32-lssd
+    notes: "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool)"
+  performance:
+    instance_type: c4-highmem-32-lssd
+    notes: "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom"

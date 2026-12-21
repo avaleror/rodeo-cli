@@ -7,7 +7,9 @@ fallback for dev/test runs without the packaged definition.
 """
 from __future__ import annotations
 
-from .base import BASE_VERSIONS, RodeoProfile
+from pathlib import Path
+
+from .base import BASE_VERSIONS, RodeoProfile, artifact_row
 
 
 class SuseVirtProfile(RodeoProfile):
@@ -56,6 +58,18 @@ class SuseVirtProfile(RodeoProfile):
         images = Path(cfg["storage"]["image_dir"])
         return lab_stack(cfg, stack_id, images / "rancher-vda.qcow2",
                          lambda vm: images / "rancher-cloud-init.iso")
+
+    def plan_artifacts(self, cfg: dict) -> list[dict]:
+        """The Harvester ISO and each VM's root disk, plus the files the pxe_server phase serves."""
+        images = Path(cfg["storage"]["image_dir"])
+        version = cfg.get("versions", {}).get("harvester", "?")
+        pxe = Path("/srv/harvester-pxe/harvester")
+        rows = [artifact_row(f"harvester-v{version}-amd64.iso", images, action="download")]
+        rows += super().plan_artifacts(cfg)
+        rows.append(artifact_row("ipxe.efi", Path("/var/lib/libvirt/dnsmasq"), "provision", "pxe"))
+        rows += [artifact_row(f"harvester-v{version}-{part}", pxe, "provision", "pxe")
+                 for part in ("vmlinuz-amd64", "initrd-amd64", "rootfs-amd64.squashfs")]
+        return rows
 
     def _default_user(self, node: dict) -> str:
         return "rancher" if node.get("flavor") == "harvester" else "root"

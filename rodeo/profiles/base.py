@@ -118,6 +118,13 @@ class RodeoProfile(ABC):
         """The lever stack (contract v0.2) for this lab. Profiles with lever_vms override it."""
         raise ConfigError(f"Profile {self.name} has no lever stack.")
 
+    def plan_artifacts(self, cfg: dict) -> list[dict]:
+        """The files a deploy makes or fetches, as `rodeo plan` lists them. Each row:
+        ``artifact``, ``section`` (storage|pxe), ``action``, ``path``. Default: each
+        VM's root disk in storage.image_dir. Override to add base images or PXE files."""
+        images = Path(cfg["storage"]["image_dir"])
+        return [artifact_row(f"{name}-vda.qcow2", images) for name in cfg.get("vms", {})]
+
     def phase_key(self, phase: str, cfg: dict) -> str | None:
         """What a cached phase's completion depends on: when it differs from the key
         recorded at completion, the phase runs again. None: completion alone counts."""
@@ -274,6 +281,11 @@ class RodeoProfile(ABC):
             return
 
         yield from getattr(runner, method)()
+
+
+def artifact_row(artifact: str, folder: Path, action: str = "create", section: str = "storage") -> dict:
+    """One plan_artifacts() row for *artifact* in *folder*."""
+    return {"artifact": artifact, "section": section, "action": action, "path": folder / artifact}
 
 
 def default_success_next_steps(cfg: dict) -> list[str]:

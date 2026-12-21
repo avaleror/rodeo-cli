@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
-from .base import BASE_VERSIONS, RodeoProfile, default_success_next_steps
+from ..config import provisioner
+from .base import BASE_VERSIONS, RodeoProfile, artifact_row, default_success_next_steps
 
 # Latest Rancher Prime and the newest Kubernetes it supports for K3s/RKE2
 # (Rancher 2.15.2 release notes and KDM release-v2.15: v1.36.4 is the top).
@@ -70,6 +72,16 @@ class RancherProfile(RodeoProfile):
         images = Path(cfg["storage"]["image_dir"])
         return lab_stack(cfg, stack_id, images / "downstream-base.qcow2",
                          lambda vm: images / f"{vm}-cloud-init.iso")
+
+    def plan_artifacts(self, cfg: dict) -> list[dict]:
+        """downstream-base.qcow2 backs the downstream nodes (and, on lever, every VM).
+        On lever the VM disks are lever's own, so only the base image is listed."""
+        images = Path(cfg["storage"]["image_dir"])
+        base = [artifact_row("downstream-base.qcow2", images)]
+        if provisioner(cfg) == "lever":
+            return base
+        downstream = any(name != "rancher" for name in cfg.get("vms", {}))
+        return (base if downstream else []) + super().plan_artifacts(cfg)
 
     def phase_key(self, phase: str, cfg: dict) -> str | None:
         """downstream runs again when downstream_clusters changes: a cluster added,

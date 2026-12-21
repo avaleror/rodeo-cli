@@ -46,7 +46,30 @@ def test_clean_tears_down_an_untrusted_lab_without_resolving_secrets(tmp_path, m
             return False
 
         def domain_xml(self, name):
-            return None
+            return "<domain><description>rodeo:plan=clone</description></domain>"
+
+        @property
+        def conn(self):
+            xml = self.domain_xml("")
+
+            class Dom:
+                def __init__(self, n):
+                    self.n = n
+
+                def name(self):
+                    return self.n
+
+                def XMLDesc(self, *a):
+                    return xml
+
+            class Conn:
+                def listAllDomains(self, *a):
+                    return [Dom(n) for n in ("harvester1", "harvester2", "harvester3", "rancher")]
+
+                def lookupByName(self, n):
+                    return Dom(n)
+
+            return Conn()
 
         def is_running(self, name):
             return False

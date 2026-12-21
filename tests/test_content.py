@@ -293,6 +293,37 @@ def test_remove_checks_of_one_plan_or_all(tmp_path, monkeypatch):
     assert content.remove_all_checks() == []
 
 
+class _EmptyConn:
+    def listAllDomains(self, *a):
+        return []
+
+
+class _EmptyHost:
+    """LibvirtDriver stand-in for a host with no domains."""
+
+    def __init__(self, uri):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def list_all_domain_names(self):
+        return []
+
+    def domain_xml(self, name):
+        return ""
+
+    @property
+    def conn(self):
+        return _EmptyConn()
+
+    def __getattr__(self, attr):
+        return lambda *a, **k: None
+
+
 @pytest.mark.parametrize("args,left", [([], ["other", "other/checks", "other/checks/c.sh"]), (["--all"], [])])
 def test_clean_removes_the_content_checks(tmp_path, monkeypatch, args, left):
     root = tmp_path / "opt"
@@ -305,8 +336,7 @@ def test_clean_removes_the_content_checks(tmp_path, monkeypatch, args, left):
     monkeypatch.setattr(clean_mod, "console", Console(width=400))
     monkeypatch.setattr(clean_mod, "is_root", lambda: True)
     monkeypatch.setattr(clean_mod, "load_config", lambda *a, **kw: cfg)
-    monkeypatch.setattr(clean_mod, "discover_rodeo_vm_names", lambda uri: [])
-    monkeypatch.setattr(clean_mod, "LibvirtDriver", lambda uri: (_ for _ in ()).throw(RuntimeError("no libvirt")))
+    monkeypatch.setattr(clean_mod, "LibvirtDriver", _EmptyHost)
     monkeypatch.setattr(clean_mod.subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess(a, 0, "", ""))
     monkeypatch.setattr(clean_mod, "reset_from", lambda *a: None)
     monkeypatch.setattr("rodeo.paths.rodeo_state_dir", lambda: tmp_path / "state")

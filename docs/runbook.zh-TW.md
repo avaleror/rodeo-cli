@@ -335,6 +335,8 @@ rodeo stop --all --yes 2>/dev/null || true   # 先正常關機
 rodeo clean --all --yes --secrets --force-network
 ```
 
+`rodeo clean`（不論有沒有 `--all`）只會移除帶有 rodeo 標記的 VM，也就是 libvirt domain 描述中的 `rodeo:plan=<lab>`，並在詢問前逐一列出每台 VM 與所屬的 lab。沒有標記的 VM 不論名稱為何都會被略過，並顯示一行說明。在 rodeo 開始標記 VM 之前部署的 lab，需要執行一次 `--include-unmarked`：一般 clean 時會連同該 plan 未標記的 VM 一起移除，搭配 `--all` 時則會加入名稱看起來像 rodeo 的未標記 VM。如果無法讀取 libvirt，clean 會以錯誤停止，什麼都不會移除。
+
 然後重新部署：
 
 ```bash

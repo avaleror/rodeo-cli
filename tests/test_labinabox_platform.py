@@ -1771,3 +1771,99 @@ def test_nodes_json_addresses_must_be_ips(tmp_path):
     out = get_profile("lab-in-a-box")._apply_cloud_addresses(cfg)
     assert out["vms"]["a"]["ip"] == "10.0.0.5"
     assert out["vms"]["b"]["ip"] == "192.168.0.2"
+
+
+@pytest.mark.parametrize("where", ["remote", "cloud"])
+def test_clean_of_a_remote_or_cloud_lab_needs_no_local_libvirt(tmp_path, monkeypatch, where):
+    """#474: VMs that are not in local libvirt are not judged there, so a host without
+    libvirt still runs lab-in-a-box's destroy instead of stopping."""
+    from click.testing import CliRunner
+
+    from rodeo.commands import clean as clean_mod
+
+    cfg = {"name": "smlm-2", "type": "lab-in-a-box", "vms": {"smlm": {"domain": "smlm.rodeo.lab"}},
+           "libvirt": {"uri": "qemu:///system"}, "storage": {"image_dir": str(tmp_path / "images")}}
+    if where == "remote":
+        cfg["lab_in_a_box"] = {"target": {"host": "10.0.0.5"}}
+    else:
+        monkeypatch.setattr(host, "cloud", lambda c: {"account": "a", "settings": {}})
+    destroyed = []
+
+    def no_libvirt(uri):
+        raise RuntimeError("libvirt-python is not installed")
+
+    monkeypatch.setattr(clean_mod, "is_root", lambda: True)
+    monkeypatch.setattr(clean_mod, "load_config", lambda *a, **kw: cfg)
+    monkeypatch.setattr(clean_mod, "LibvirtDriver", no_libvirt)
+    monkeypatch.setattr(clean_mod, "_protected_objects", lambda *a, **k: [])
+    monkeypatch.setattr(clean_mod, "_destroy_lever_stacks", lambda *a, **k: False)
+    monkeypatch.setattr(clean_mod, "_destroy_labinabox_lab", lambda c: destroyed.append(c["name"]))
+    monkeypatch.setattr(clean_mod.subprocess, "run", lambda *a, **kw: _Completed())
+    monkeypatch.setattr(clean_mod, "reset_from", lambda *a: None)
+    r = CliRunner().invoke(clean_mod.clean_cmd, ["--yes", "--hard"])
+    assert r.exit_code == 0, r.output
+    assert destroyed == ["smlm-2"]
+
+
+def test_local_lab_clean_lists_its_lab_json_vms_to_remove(tmp_path, monkeypatch):
+    """#474: a local lab-in-a-box lab's FQDN domains carry no rodeo mark, yet its
+    destroy_lab.py removes them: clean lists them to remove, never as unmarked skips."""
+    from click.testing import CliRunner
+
+    from rodeo.commands import clean as clean_mod
+
+    cfg = _smlm_cfg(tmp_path, FULL_SECRETS)
+    cfg.setdefault("libvirt", {"uri": "qemu:///system"})
+    cfg.setdefault("storage", {"image_dir": str(tmp_path / "images")})
+    lab, _ = build_lab_json(cfg)
+    assert lab["nodes"]
+    lab_json = Path(cfg["config_dir"]) / phase.LAB_JSON_RELPATH
+    lab_json.parent.mkdir()
+    lab_json.write_text(json.dumps(lab))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "destroy_lab.py").write_text("")
+    monkeypatch.setattr(host, "LIAB_BIN", bin_dir)
+
+    class Dom:
+        def __init__(self, n):
+            self.n = n
+
+        def name(self):
+            return self.n
+
+        def XMLDesc(self, *a):
+            return f"<domain><name>{self.n}</name></domain>"  # no rodeo mark
+
+    class Conn:
+        def listAllDomains(self, *a):
+            return [Dom(n) for n in lab["nodes"]]
+
+        def lookupByName(self, n):
+            return Dom(n)
+
+    class Lv:
+        conn = Conn()
+
+        def __init__(self, uri="qemu:///system"):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def __getattr__(self, attr):
+            return lambda *a, **k: None
+
+    monkeypatch.setattr(clean_mod, "is_root", lambda: True)
+    monkeypatch.setattr(clean_mod, "load_config", lambda *a, **kw: cfg)
+    monkeypatch.setattr(clean_mod, "LibvirtDriver", Lv)
+    monkeypatch.setattr(clean_mod, "_protected_objects", lambda *a, **k: [])
+    r = CliRunner().invoke(clean_mod.clean_cmd, ["--hard"], input="n\n")
+    head = " ".join(r.output.split("Continue?")[0].split())
+    assert "VMs to remove" in head, r.output
+    for fqdn in lab["nodes"]:
+        assert fqdn in head
+    assert "skip" not in head and "--include-unmarked" not in head

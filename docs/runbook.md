@@ -336,6 +336,8 @@ rodeo stop --all --yes 2>/dev/null || true   # graceful stop first
 rodeo clean --all --yes --secrets --force-network
 ```
 
+`rodeo clean` (with or without `--all`) removes only VMs that carry rodeo's mark, `rodeo:plan=<lab>` in the libvirt domain description, and lists each one with its lab before it asks. A VM without the mark is skipped with a line saying so, whatever its name. Labs deployed before rodeo marked its VMs need `--include-unmarked` once: on a lab clean it takes the plan's unmarked VMs too, and with `--all` it adds unmarked VMs with a rodeo-like name. If libvirt cannot be read, clean stops with an error and removes nothing.
+
 Then deploy fresh:
 
 ```bash

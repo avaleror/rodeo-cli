@@ -31,7 +31,7 @@ def test_docs_do_not_claim_every_bundled_plan_uses_lever():
 
 def test_docs_name_the_bundled_plans_without_lever():
     for doc in DOCS:
-        lever_lines = [l for l in (ROOT / doc).read_text().splitlines() if "lever" in l]
+        lever_lines = [line for line in (ROOT / doc).read_text().splitlines() if "lever" in line]
         text = "\n".join(lever_lines)
         for name in _non_lever_plans():
             assert f"`{name}`" in text, f"{doc}: {name} not named next to lever"

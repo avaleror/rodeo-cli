@@ -283,6 +283,10 @@ class RodeoProfile(ABC):
         yield from getattr(runner, method)()
 
 
+#: The cloud image the vms role fetches into storage.image_dir for rancher and downstream disks.
+LEAP16_CLOUD = "Leap-16.0-Cloud.qcow2"
+
+
 def artifact_row(artifact: str, folder: Path, action: str = "create", section: str = "storage") -> dict:
     """One plan_artifacts() row for *artifact* in *folder*."""
     return {"artifact": artifact, "section": section, "action": action, "path": folder / artifact}

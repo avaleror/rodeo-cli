@@ -362,3 +362,41 @@ def test_plan_json_invalid_config_exits_2_with_json(tmp_path):
     result = CliRunner().invoke(plan_cmd, ["--config", str(plan), "--output", "json"])
     assert result.exit_code == 2, result.output
     assert _plan_json(result)["config_error"]
+
+
+# --- #478: each profile lists its own disks and base images -----------------
+
+def _plan_artifacts(tmp_path, body: str) -> dict[str, str]:
+    import json
+
+    plan = tmp_path / "rodeo-plan.yaml"
+    plan.write_text(body)
+    config.trust_lab(tmp_path)
+    result = CliRunner().invoke(plan_cmd, ["--config", str(plan), "--output", "json"])
+    return {r["artifact"]: r["action"] for r in json.loads(result.output)["storage"]["downloads"]}
+
+
+def test_rancher_plan_lists_the_leap_cloud_image_as_a_download(tmp_path):
+    rows = _plan_artifacts(tmp_path, "type: rancher-test\nname: rt\nrancher_tls:\n  email: ops@rodeo.test\n")
+    assert rows["Leap-16.0-Cloud.qcow2"] == "download"
+    assert rows["downstream-base.qcow2"] == "create"
+
+
+@pytest.mark.parametrize("prov", ["ansible", "lever"])
+def test_edge_plan_lists_rancher_and_eib_disks_and_their_images_only(tmp_path, prov):
+    rows = _plan_artifacts(tmp_path, f"type: suse-edge\nname: e\nprovisioner: {prov}\n")
+    assert rows == {"Leap-16.0-Cloud.qcow2": "download", "rancher-vda.qcow2": "create",
+                    "Leap-Micro-6.2.qcow2": "download", "eib-vda.qcow2": "create"}
+
+
+def test_telco_plan_lists_the_sl_micro_base_image(tmp_path):
+    rows = _plan_artifacts(tmp_path, "type: suse-telco\nname: t\n")
+    assert rows["SL-Micro.x86_64-6.2-Base-GM.raw.xz"] == "download"
+    assert rows["SL-Micro.x86_64-6.2-Base-GM.raw"] == "create"
+    assert rows["mgmt-vda.qcow2"] == "create"
+
+
+def test_telco_lever_plan_lists_no_vm_disks(tmp_path):
+    rows = _plan_artifacts(tmp_path, "type: suse-telco\nname: t\nprovisioner: lever\n")
+    assert not any(a.endswith("-vda.qcow2") for a in rows)
+    assert "SL-Micro.x86_64-6.2-Base-GM.raw.xz" in rows

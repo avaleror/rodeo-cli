@@ -1,7 +1,9 @@
 """SUSE Edge 3.7 rodeo profile — Rancher Prime + Elemental + EIB + edge nodes on KVM."""
 from __future__ import annotations
 
-from .base import BASE_VERSIONS, RodeoProfile
+from pathlib import Path
+
+from .base import LEAP16_CLOUD, BASE_VERSIONS, RodeoProfile, artifact_row
 
 
 class SuseEdgeProfile(RodeoProfile):
@@ -78,6 +80,18 @@ class SuseEdgeProfile(RodeoProfile):
             return {}
 
         return lab_stack(cfg, stack_id, image, seed, vm_extra)
+
+    def plan_artifacts(self, cfg: dict) -> list[dict]:
+        """The rancher and eib disks and the images they are built from. The edge
+        nodes' disks are not a deploy's: rodeo pull-edge-image makes them later."""
+        images = Path(cfg["storage"]["image_dir"])
+        vms = cfg.get("vms", {})
+        rows = []
+        for vm, base in (("rancher", LEAP16_CLOUD), ("eib", "Leap-Micro-6.2.qcow2")):
+            if vm in vms:
+                rows += [artifact_row(base, images, action="download"),
+                         artifact_row(f"{vm}-vda.qcow2", images)]
+        return rows
 
     def extra_cfg(self) -> dict:
         return {

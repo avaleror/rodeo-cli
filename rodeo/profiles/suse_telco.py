@@ -19,8 +19,11 @@ from __future__ import annotations
 
 import copy
 
+from pathlib import Path
+
 from ..config import ConfigError
-from .base import BASE_VERSIONS, RodeoProfile
+from ..config import provisioner as _provisioner
+from .base import BASE_VERSIONS, RodeoProfile, artifact_row
 
 
 class SuseTelcoProfile(RodeoProfile):
@@ -139,6 +142,17 @@ class SuseTelcoProfile(RodeoProfile):
             lambda vm: raw if vm == "mgmt" else None,
             lambda vm: images / f"{vm}-combustion.iso" if vm == "mgmt" else None,
             vm_extra)
+
+    def plan_artifacts(self, cfg: dict) -> list[dict]:
+        """The SL Micro base image (fetched or staged), its uncompressed raw that mgmt
+        boots from, and on Ansible each VM's disk (on lever the disks are lever's)."""
+        base = Path(resolve_edition(cfg)["base_image"]["path"])
+        rows = [artifact_row(base.name, base.parent, action="download")]
+        if base.suffix == ".xz":
+            rows.append(artifact_row(base.stem, base.parent))
+        if _provisioner(cfg) != "lever":
+            rows += super().plan_artifacts(cfg)
+        return rows
 
     def ansible_vars(self, cfg: dict) -> dict:
         """Vars for the bmc role: listen address, credentials, allowed guests."""

@@ -1,7 +1,7 @@
 """One lab per bare-metal host (issue #476).
 
 The host keeps one root-owned record of the lab it runs: lab, owner, co-owners, first
-deploy time, and the pid of a running deploy. The first deploy writes it; only a
+deploy time, and the pid of a running deploy or clean. The first deploy writes it; only a
 successful clean of that lab removes it. No flag or environment variable skips it.
 
 Cloud hosts keep no record: each one is made for one lab, and its owner is in its tags.
@@ -107,7 +107,7 @@ def read_record() -> dict[str, Any] | None:
 
 
 def running_pid(record: dict[str, Any]) -> int | None:
-    """The recorded deploy's pid while it is alive and still a rodeo process."""
+    """The recorded deploy's (or clean's) pid while it is alive and still a rodeo process."""
     pid = record.get("pid")
     if not isinstance(pid, int) or pid <= 0:
         return None
@@ -121,7 +121,11 @@ def running_pid(record: dict[str, Any]) -> int | None:
 def describe(record: dict[str, Any]) -> str:
     text = f"lab '{record['lab']}' (owner {record['owner']}, deployed {record.get('deployed_at')})"
     pid = running_pid(record)
-    return f"{text}, deploy running (pid {pid})" if pid else text
+    return f"{text}, {_job(record)} running (pid {pid})" if pid else text
+
+
+def _job(record: dict[str, Any]) -> str:
+    return "clean" if record.get("job") == "clean" else "deploy"
 
 
 @contextlib.contextmanager
@@ -156,9 +160,11 @@ def _refuse_stranger(record: dict[str, Any], owner: str) -> None:
 def _refuse_running(record: dict[str, Any]) -> None:
     pid = running_pid(record)
     if pid:
+        job = _job(record)
+        follow = f" Follow it with: sudo tail -f {record.get('log')}" if job == "deploy" else ""
         raise HostBusy(
-            f"a deploy of lab '{record['lab']}' (owner {record['owner']}) is running on this "
-            f"host (pid {pid}). Follow it with: sudo tail -f {record.get('log')}"
+            f"a {job} of lab '{record['lab']}' (owner {record['owner']}) is running on this "
+            f"host (pid {pid}).{follow}"
         )
 
 
@@ -191,17 +197,21 @@ def acquire(lab: str, owner: str, co_owners: Iterable[str] = ()) -> Iterator[Non
             }
             if owner == record["owner"]:  # a co-owner's plan never changes who co-owns the lab
                 record["co_owners"] = list(co_owners)
-            _save({**record, "pid": pid, "log": str(rodeo_logs_dir() / f"{lab}.log")})
+            _save({**record, "pid": pid, "job": "deploy", "log": str(rodeo_logs_dir() / f"{lab}.log")})
     except OSError as exc:
         raise ConfigError(f"cannot write the host record {record_path()}: {exc}") from exc
     try:
         yield
     finally:
-        # Best effort: once this process ends, its pid no longer counts as running.
-        with contextlib.suppress(OSError, ConfigError), _exclusive():
-            record = read_record()
-            if record and record.get("pid") == pid:
-                _save({**record, "pid": None})
+        _clear_pid(pid)
+
+
+def _clear_pid(pid: int) -> None:
+    # Best effort: once this process ends, its pid no longer counts as running.
+    with contextlib.suppress(OSError, ConfigError), _exclusive():
+        record = read_record()
+        if record and record.get("pid") == pid:
+            _save({**record, "pid": None})
 
 
 def release(lab: str | None, owner: str) -> bool:
@@ -213,7 +223,8 @@ def release(lab: str | None, owner: str) -> bool:
         if record is None or lab not in (None, record["lab"]):
             return False
         _refuse_stranger(record, owner)
-        _refuse_running(record)
+        if record.get("pid") != os.getpid():  # clean holds the host itself while it works
+            _refuse_running(record)
         record_path().unlink()
         return True
 
@@ -268,3 +279,25 @@ def check_teardown() -> None:
     if record is not None:
         _refuse_stranger(record, owner_identity())
         _refuse_running(record)
+
+
+@contextlib.contextmanager
+def hold_for_teardown() -> Iterator[None]:
+    """Hold the host while clean removes things, so no deploy starts under it. Checks again
+    first: a deploy may have taken the host while clean waited for an answer."""
+    if read_record() is None:
+        yield
+        return
+    pid = os.getpid()
+    try:
+        with _exclusive():
+            check_teardown()
+            record = read_record()
+            if record is not None:
+                _save({**record, "pid": pid, "job": "clean"})
+    except OSError as exc:
+        raise ConfigError(f"cannot write the host record {record_path()}: {exc}") from exc
+    try:
+        yield
+    finally:
+        _clear_pid(pid)

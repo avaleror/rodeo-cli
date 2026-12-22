@@ -246,3 +246,94 @@ def test_two_deploys_at_once_only_one_wins():
     assert len(won) == 1 and len(results) == 4
     with contextlib.suppress(StopIteration):
         won[0].__exit__(None, None, None)
+
+
+def test_a_deploy_that_starts_during_the_clean_prompt_stops_clean(host, monkeypatch):
+    _take()
+    deploys = []
+
+    def answer(*_a, **_k):
+        deploys.append(host_lock.acquire("lab1", OWNER))
+        deploys[0].__enter__()
+
+    monkeypatch.setattr(clean_mod.click, "confirm", answer)
+    monkeypatch.setattr(clean_mod, "_destroy_lever_stacks", lambda *a, **k: pytest.fail("clean went on"))
+    res = _run("clean", "--hard", "--config-dir", _lab(host))
+    assert res.exit_code == 75 and "deploy" in res.output
+    assert host_lock.running_pid(host_lock.read_record())  # the deploy still holds the host
+    deploys[0].__exit__(None, None, None)
+
+
+def test_a_deploy_that_starts_mid_clean_is_refused(host, monkeypatch):
+    _take()
+    refused = []
+
+    def mid_clean(*_a, **_k):
+        with pytest.raises(host_lock.HostBusy) as err:
+            with host_lock.acquire("lab1", OWNER):
+                pass
+        refused.append(str(err.value))
+        return False
+
+    monkeypatch.setattr(clean_mod, "_destroy_lever_stacks", mid_clean)
+    res = _run("clean", "--yes", "--hard", "--config-dir", _lab(host))
+    assert res.exit_code == 0, res.output
+    assert "a clean of lab 'lab1'" in refused[0]
+    assert host_lock.read_record() is None
+
+
+def test_a_clean_that_fails_lets_go_of_the_host_but_keeps_the_lab(host, monkeypatch):
+    _take()
+
+    def boom(*_a, **_k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(clean_mod, "_destroy_lever_stacks", boom)
+    assert _run("clean", "--yes", "--hard", "--config-dir", _lab(host)).exit_code == 1
+    record = host_lock.read_record()
+    assert record["lab"] == "lab1" and record["pid"] is None
+
+
+@pytest.mark.parametrize("rc", [1, 0])
+def test_a_failed_lab_in_a_box_destroy_keeps_the_host_and_lab_json(host, monkeypatch, rc):
+    _take()
+    lab = _lab(host)
+    lab_json = lab / ".labinabox" / "lab.json"
+    lab_json.parent.mkdir()
+    lab_json.write_text(json.dumps({"nodes": {"a.rodeo.lab": {}}, "common": {}}))
+    (host / "bin").mkdir()
+    (host / "bin" / "destroy_lab.py").write_text("")
+    monkeypatch.setattr("rodeo.labinabox_host.LIAB_BIN", host / "bin")
+    monkeypatch.setattr("rodeo.labinabox_host.effective_mode", lambda cfg: "managed")
+    monkeypatch.setattr("rodeo.labinabox_host.teardown_commands", lambda *a: [])
+    monkeypatch.setattr("rodeo.inventory.build_inventory", lambda cfg: {})
+    monkeypatch.setattr("rodeo.engine.labinabox_phase.ETC_HOSTS", host / "no-hosts")
+    monkeypatch.setattr(clean_mod, "load_config", lambda *a, **k: {
+        "name": "lab1", "type": "lab-in-a-box", "config_dir": str(lab),
+        "storage": {"image_dir": str(host / "images")}, "libvirt": {"uri": "qemu:///system"}})
+
+    def run(cmd, **_k):
+        done = _Done()
+        done.returncode = rc if "destroy_lab.py" in str(cmd[0]) else 0
+        return done
+
+    monkeypatch.setattr(clean_mod.subprocess, "run", run)
+    res = _run("clean", "--yes", "--hard", "--config-dir", lab)
+    assert res.exit_code == rc, res.output
+    assert (host_lock.read_record() is not None) == bool(rc) == lab_json.exists()
+    assert ("Clean complete" in res.output) == (rc == 0)
+
+
+def test_the_env_owner_survives_the_tmux_re_exec(monkeypatch):
+    argv = []
+
+    def wrap(_session, args=None):
+        argv.extend(args or [])
+        raise SystemExit(0)
+
+    monkeypatch.setattr(up_mod, "in_tmux", lambda: False)
+    monkeypatch.setattr(up_mod, "tmux_available", lambda: True)
+    monkeypatch.setattr(up_mod, "_detect_target", lambda: "baremetal")
+    monkeypatch.setattr(up_mod, "ensure_tmux_session", wrap)
+    _run("up")
+    assert argv[-1] == f"--owner={OWNER}"

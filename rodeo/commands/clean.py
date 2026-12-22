@@ -240,9 +240,10 @@ def _destroy_telco_extras(image_dir: Path) -> None:
             shutil.rmtree(d, ignore_errors=True)
 
 
-def _destroy_labinabox_lab(cfg: dict) -> None:
+def _destroy_labinabox_lab(cfg: dict) -> bool:
     """lab-in-a-box names its VMs by FQDN and owns their disks and DNS records:
-    let its own destroy_lab.py remove them, from the lab.json the deploy wrote."""
+    let its own destroy_lab.py remove them, from the lab.json the deploy wrote.
+    False when its VMs may still be there; lab.json then stays, so clean can run again."""
     from .. import labinabox_host as host
     from ..engine.labinabox_phase import LAB_JSON_RELPATH
     from ..labinabox_host import LIAB_BIN
@@ -259,19 +260,23 @@ def _destroy_labinabox_lab(cfg: dict) -> None:
                            check=False)
         if r.returncode != 0:
             console.print(f"  [yellow]⚠[/yellow]  remote destroy exited {r.returncode} (no lab of this plan there?)")
-        return
+        return r.returncode == 0
 
     lab_json = Path(cfg.get("config_dir") or cfg.get("plan_dir") or ".") / LAB_JSON_RELPATH
     destroy = LIAB_BIN / "destroy_lab.py"
-    if not (lab_json.is_file() and destroy.is_file()):
+    if not lab_json.is_file():
         console.print("  [dim]skip[/dim]     lab-in-a-box destroy (no deployed lab.json)")
-        return
+        return True
+    if not destroy.is_file():
+        console.print(f"  [yellow]⚠[/yellow]  lab-in-a-box destroy skipped: {destroy} is missing")
+        return False
     console.print(f"  [dim]destroy[/dim]  lab-in-a-box lab ({lab_json})")
     r = subprocess.run([str(destroy), str(lab_json)], check=False)
     if r.returncode != 0:
         console.print(f"  [yellow]⚠[/yellow]  destroy_lab.py exited {r.returncode}")
+        return False
     if host.effective_mode(cfg) == "existing":
-        return  # someone else's lab-in-a-box host: its network/firewall/hosts aren't ours
+        return True  # someone else's lab-in-a-box host: its network/firewall/hosts aren't ours
 
     spec = host.cloud(cfg)
     if spec:
@@ -284,7 +289,7 @@ def _destroy_labinabox_lab(cfg: dict) -> None:
             creds.unlink()
         (lab_json.parent.parent / NODES_RELPATH).unlink(missing_ok=True)
         lab_json.unlink()
-        return
+        return True
 
     # This lab's own host setup: port forwards, /etc/hosts block, and (instance > 0)
     # its own libvirt network. Other labs/instances on the host are left alone.
@@ -306,6 +311,7 @@ def _destroy_labinabox_lab(cfg: dict) -> None:
     if hosts.exists():
         hosts.write_text(host.replace_hosts_block(hosts.read_text(), cfg.get("name", "rodeo"), None))
     lab_json.unlink()
+    return True
 
 
 def _free_host(cfg: dict | None, all_: bool, include_unmarked: bool, uri: str) -> None:
@@ -314,6 +320,8 @@ def _free_host(cfg: dict | None, all_: bool, include_unmarked: bool, uri: str) -
     lab = None if all_ else str((cfg or {}).get("name") or "default")
     if record is None or lab not in (None, record["lab"]):
         return
+    if not all_ and _vms_not_local(cfg):
+        return  # this clean removed a lab somewhere else, not the one on this host
     if all_ or (cfg or {}).get("type") != "lab-in-a-box":  # its VMs carry no rodeo mark
         try:
             left = [vm for vm, _dom, _owner in _select_vms(cfg, all_, include_unmarked, uri)[0]]
@@ -424,10 +432,13 @@ def clean_cmd(
             console.print("\n[bold red]This will destroy the VMs listed above, and the disks and ISOs for the current plan.[/bold red]")
         click.confirm("Continue?", abort=True)
 
+    # Until this command ends: a deploy started from here on is refused.
+    click.get_current_context().with_resource(host_lock.hold_for_teardown())
     console.print()
 
+    liab_gone = True
     if cfg and cfg.get("type") == "lab-in-a-box":
-        _destroy_labinabox_lab(cfg)
+        liab_gone = _destroy_labinabox_lab(cfg)
 
     # If not --hard, do graceful stop first (VMs via ACPI shutdown) so clean happens on stopped infra.
     # This ensures 'rodeo clean' (even without explicit 'rodeo stop') leaves clean state; --hard for immediate force.
@@ -584,6 +595,10 @@ def clean_cmd(
             console.print(f"  [dim]delete[/dim]   {secrets_path}")
             secrets_path.unlink(missing_ok=True)
 
+    if not liab_gone and not _vms_not_local(cfg):  # a lab elsewhere never held this host
+        console.print("\n[red]✗  Clean incomplete: lab-in-a-box did not remove its VMs. "
+                      "Fix the problem above and run rodeo clean again.[/red]")
+        raise SystemExit(1)
     _free_host(cfg, all, include_unmarked, uri0)
 
     console.print("\n[bold green]✓  Clean complete.[/bold green]")

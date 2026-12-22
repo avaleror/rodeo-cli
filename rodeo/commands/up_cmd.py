@@ -193,7 +193,8 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
     if not (no_tmux or no_deploy or resume or in_tmux() or on_instruqt):
         session = f"rodeo-{profile or 'up'}"
         if tmux_available():
-            ensure_tmux_session(session)  # does not return unless already in tmux
+            # A running tmux server gives the session its own environment, not ours.
+            ensure_tmux_session(session, sys.argv + host_lock.owner_args())  # does not return unless already in tmux
         else:
             console.print(
                 "[yellow]⚠  tmux not found — deploy will not survive a disconnect.[/yellow]\n"

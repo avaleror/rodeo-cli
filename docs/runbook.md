@@ -353,7 +353,7 @@ A bare-metal host runs one lab at a time. The first deploy records the lab, its 
 `rodeo deploy`, `rodeo up` and `rodeo clean` exit 75 and name the lab and its owner when:
 
 - the host already runs a different lab
-- a deploy is still running (the message gives its pid and log)
+- a deploy or a clean is still running (the message gives its pid, and the log of a deploy)
 - you are not the owner or a co-owner
 
 No flag skips this.
@@ -380,7 +380,7 @@ lab:
 rodeo clean
 ```
 
-`rodeo clean --all` also frees it, for the same people. A failed deploy keeps the host, because its VMs may still be there. If clean leaves any of the lab's VMs behind, it says so and the host stays taken: run it again.
+`rodeo clean --all` also frees it, for the same people. A failed deploy keeps the host, because its VMs may still be there. If clean leaves any of the lab's VMs behind, it says so and the host stays taken: fix the cause and run it again.
 
 ---
 

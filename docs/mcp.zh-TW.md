@@ -172,8 +172,9 @@ Claude Code 有工具組。當 doctor 發現 Gemini CLI 或 Codex CLI 的
 物件：`schema`（1）、`name`、`type`、`host_reachable`、`creates`、`changes`
 （`kind` 為 memory、vcpu 或 dhcp，並帶有 `from` 與 `to`）、`unchanged`、
 `foreign_vms`、`network`、`storage`（`image_dir`、`downloads`）、`phases`
-（`state` 為 done、drift、guarded、pending 或 failed）、`phases_pending`、
-`summary` 與 `config_error`。無法載入的 plan 只會印出
+（`state` 為 done、drift、guarded、always、pending 或 failed）、`phases_pending`
+（pending 與 failed 的階段）、`summary` 與 `config_error`。`state` 為
+`always` 的階段每次部署都會執行，因此絕不會列為 pending。無法載入的 plan 只會印出
 `{"schema": 1, "error": "..."}`。
 
 這個物件不含任何帳密值：`plan` 不會解析任何 `??` 占位符、

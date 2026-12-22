@@ -113,7 +113,7 @@ def plan_cmd(
     _print_foreign_vms(cfg)
     missing_note = missing_vm_note(cfg, profile, report)
     stuck = missing_note is not None  # vms is done, so deploy skips it
-    create, change, ok = _print_vms(report, missing_note, stuck)
+    create, change, ok = _print_vms(report, missing_note)
     _print_network(_network(cfg, report))
     downloads = _print_storage(cfg, profile)
     # A VM create/change the diff above just reported means the "vms" phase's
@@ -140,6 +140,9 @@ def plan_cmd(
                           "and re-run the phases after them.\n")
         else:
             console.print("  Run [bold]rodeo deploy[/bold] to apply.\n")
+    elif actual is None:
+        console.print("  [bold]Nothing to do in the phases[/bold], but libvirt is not reachable, "
+                      "so the VMs were not compared.\n")
     else:
         console.print("  [bold green]Nothing to do — deployment matches the plan.[/bold green]\n")
     if config_error is not None:
@@ -429,15 +432,13 @@ def _inspect_host(cfg: dict) -> dict | None:
     return inspect_host(cfg)
 
 
-def _print_vms(
-    report: DriftReport, missing_note: str | None = None, stuck: bool = False,
-) -> tuple[int, int, int]:
-    """``stuck``: the vms phase is done, so the VMs not on the host are gone, not new."""
+def _print_vms(report: DriftReport, missing_note: str | None = None) -> tuple[int, int, int]:
+    """With ``missing_note`` the vms phase is done, so the VMs not on the host are gone, not new."""
     console.print("\n[bold]  Virtual machines[/bold]")
     for c in report.vm_changes:
         line = f"    {c.name:<12} {c.desired:<22} {c.ip:<16}"
         if c.kind == "create":
-            label = "[yellow]+ missing[/yellow]" if stuck else "[green]+ create[/green]"
+            label = "[yellow]+ missing[/yellow]" if missing_note else "[green]+ create[/green]"
             console.print(f"{line} {label}")
             if missing_note:
                 console.print(f"        [dim]{missing_note}[/dim]")
@@ -532,7 +533,8 @@ def _print_storage(cfg: dict, profile) -> int:
 
 def _phase_rows(cfg: dict, profile, vms_drift: bool = False) -> list[dict]:
     """One ``{name, state}`` per profile phase; state is done, drift, guarded,
-    pending or failed (pending with a recorded error)."""
+    always (the profile never caches it, so every deploy runs it), pending or failed
+    (pending with a recorded error)."""
     plan_name = cfg.get("name", "default")
     state = load_state(plan_name).get("phases", {})
     guard = cfg.get("deployment_target") == "instruqt"
@@ -548,9 +550,15 @@ def _phase_rows(cfg: dict, profile, vms_drift: bool = False) -> list[dict]:
             st = "done"
         elif guard and phase in profile.guarded_phases:
             st = "guarded"
+        elif phase in profile.no_cache_phases:
+            # Wins over a recorded error: a later success never clears it here.
+            st = "always"
         else:
             st = "failed" if info.get("last_error") else "pending"
-        rows.append({"name": phase, "state": st})
+        row = {"name": phase, "state": st}
+        if st == "always" and info.get("last_error"):
+            row["last_error"] = info["last_error"]  # may be old: a success never clears it
+        rows.append(row)
     return rows
 
 
@@ -570,6 +578,10 @@ def _print_phases(cfg: dict, profile, vms_drift: bool = False) -> int:
             console.print(
                 f"    [yellow]⊘[/yellow]  {phase:<10} [dim]guarded (instruqt) — needs --finalise[/dim]"
             )
+        elif st == "always":
+            err = row.get("last_error")
+            note = f" (last recorded error: {escape(str(err))})" if err else ""
+            console.print(f"    [dim]↻[/dim]  {phase:<10} [dim]runs every time{note}[/dim]")
         else:
             marker = "[red]✗[/red]" if st == "failed" else "[dim]○[/dim]"
             console.print(f"    {marker}  {phase:<10} [dim]pending[/dim]")

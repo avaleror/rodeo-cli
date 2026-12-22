@@ -1,6 +1,7 @@
 """rodeo plan — read-only diff output."""
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -572,3 +573,38 @@ def test_plan_old_error_on_an_every_time_phase_does_not_stay_pending(tmp_path):
     states, pending = _phase_states(tmp_path)
     assert states["apply"] == "always" and "apply" not in pending
     assert states["cluster"] == "failed" and "cluster" in pending
+
+
+def _rancher_test_lab_all_cached_done(tmp_path, monkeypatch):
+    from rodeo.profiles import get_profile
+    plan = tmp_path / "rodeo-plan.yaml"
+    plan.write_text("type: rancher-test\nname: rt\nprovisioner: ansible\n"
+                    "rancher_tls:\n  email: ops@rodeo.test\n")
+    config.trust_lab(tmp_path)
+    cfg = config.load_config(str(plan))
+    profile = get_profile("rancher-test")
+    for phase in profile.phases:
+        if phase not in profile.no_cache_phases:
+            state.mark_phase_done(phase, "rt", profile.phase_key(phase, cfg))
+    monkeypatch.setattr(plan_cmd_mod, "_print_vms", lambda report, *_: (0, 0, 3))
+    monkeypatch.setattr(plan_cmd_mod, "_print_network", lambda *a, **k: None)
+    monkeypatch.setattr(plan_cmd_mod, "_storage_rows", lambda cfg, profile: ("/images", []))
+    return plan
+
+
+def test_plan_shows_the_last_error_of_an_every_time_phase(tmp_path, monkeypatch):
+    plan = _rancher_test_lab_all_cached_done(tmp_path, monkeypatch)
+    state.mark_phase_failed("custom_scripts", "custom_scripts exited 1", "rt")
+    out = _flat(CliRunner().invoke(plan_cmd, ["--config", str(plan)]).output)
+    assert "runs every time (last recorded error: custom_scripts exited 1)" in out
+    data = json.loads(CliRunner().invoke(plan_cmd, ["--config", str(plan), "--output", "json"]).output)
+    row = next(p for p in data["phases"] if p["name"] == "custom_scripts")
+    assert row["state"] == "always" and row["last_error"] == "custom_scripts exited 1"
+
+
+def test_plan_does_not_claim_a_match_when_libvirt_is_unreachable(tmp_path, monkeypatch):
+    plan = _rancher_test_lab_all_cached_done(tmp_path, monkeypatch)
+    monkeypatch.setattr(plan_cmd_mod, "_inspect_host", lambda cfg: None)
+    out = _flat(CliRunner().invoke(plan_cmd, ["--config", str(plan)]).output)
+    assert "deployment matches the plan" not in out
+    assert "the VMs were not compared" in out

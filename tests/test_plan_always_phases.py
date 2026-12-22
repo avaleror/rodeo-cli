@@ -44,7 +44,7 @@ def test_json_marks_every_time_phases_always_and_not_pending(tmp_path):
 
 def test_text_says_runs_every_time_and_the_lab_matches(tmp_path, monkeypatch):
     plan, always = _lab_with_cached_phases_done(tmp_path)
-    monkeypatch.setattr(plan_cmd_mod, "_print_vms", lambda report: (0, 0, 3))
+    monkeypatch.setattr(plan_cmd_mod, "_print_vms", lambda report, *_: (0, 0, 3))
     monkeypatch.setattr(plan_cmd_mod, "_print_network", lambda *a, **k: None)
     monkeypatch.setattr(plan_cmd_mod, "_storage_rows", lambda cfg, profile: ("/images", []))
     result = CliRunner().invoke(plan_cmd, ["--config", str(plan)])

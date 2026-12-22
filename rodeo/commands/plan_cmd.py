@@ -113,7 +113,7 @@ def plan_cmd(
     _print_foreign_vms(cfg)
     missing_note = missing_vm_note(cfg, profile, report)
     stuck = missing_note is not None  # vms is done, so deploy skips it
-    create, change, ok = _print_vms(report, missing_note) if stuck else _print_vms(report)
+    create, change, ok = _print_vms(report, missing_note)
     _print_network(_network(cfg, report))
     downloads = _print_storage(cfg, profile)
     # A VM create/change the diff above just reported means the "vms" phase's
@@ -140,6 +140,9 @@ def plan_cmd(
                           "and re-run the phases after them.\n")
         else:
             console.print("  Run [bold]rodeo deploy[/bold] to apply.\n")
+    elif actual is None:
+        console.print("  [bold]Nothing to do in the phases[/bold], but libvirt is not reachable, "
+                      "so the VMs were not compared.\n")
     else:
         console.print("  [bold green]Nothing to do — deployment matches the plan.[/bold green]\n")
     if config_error is not None:
@@ -552,7 +555,10 @@ def _phase_rows(cfg: dict, profile, vms_drift: bool = False) -> list[dict]:
             st = "always"
         else:
             st = "failed" if info.get("last_error") else "pending"
-        rows.append({"name": phase, "state": st})
+        row = {"name": phase, "state": st}
+        if st == "always" and info.get("last_error"):
+            row["last_error"] = info["last_error"]  # may be old: a success never clears it
+        rows.append(row)
     return rows
 
 
@@ -573,7 +579,9 @@ def _print_phases(cfg: dict, profile, vms_drift: bool = False) -> int:
                 f"    [yellow]⊘[/yellow]  {phase:<10} [dim]guarded (instruqt) — needs --finalise[/dim]"
             )
         elif st == "always":
-            console.print(f"    [dim]↻[/dim]  {phase:<10} [dim]runs every time[/dim]")
+            err = row.get("last_error")
+            note = f" (last recorded error: {escape(str(err))})" if err else ""
+            console.print(f"    [dim]↻[/dim]  {phase:<10} [dim]runs every time{note}[/dim]")
         else:
             marker = "[red]✗[/red]" if st == "failed" else "[dim]○[/dim]"
             console.print(f"    {marker}  {phase:<10} [dim]pending[/dim]")

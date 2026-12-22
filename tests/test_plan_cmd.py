@@ -400,3 +400,54 @@ def test_telco_lever_plan_lists_no_vm_disks(tmp_path):
     rows = _plan_artifacts(tmp_path, "type: suse-telco\nname: t\nprovisioner: lever\n")
     assert not any(a.endswith("-vda.qcow2") for a in rows)
     assert "SL-Micro.x86_64-6.2-Base-GM.raw.xz" in rows
+
+
+def _rancher_lab(tmp_path, prov: str, flavors: dict[str, str]) -> dict[str, str]:
+    """Plan rows of a rancher-test lab whose definition has these VMs (name: template)."""
+    import copy
+    from pathlib import Path
+
+    import yaml
+
+    source = Path(config.__file__).parent / "data/examples/rancher-test/definition.yaml"
+    data = yaml.safe_load(source.read_text())
+    d = data["definition"]
+    template = d["nodes"][0]
+    d["nodes"] = [
+        {**copy.deepcopy(template), "name": name, "hostname": name, "template": flavor, "index": i,
+         "ip": f"192.168.122.{60 + i}", "uuid": f"77994fd6-7ebb-4ad3-baf4-55575b0ce2{60 + i}",
+         "mgmt_mac": f"02:00:00:0D:62:{60 + i}",
+         "interfaces": [{"role": "mgmt", "mac": f"02:00:00:0D:62:{60 + i}"}]}
+        for i, (name, flavor) in enumerate(flavors.items())
+    ]
+    d["start_order"] = list(flavors)
+    d["downstream_clusters"] = [
+        {"name": n, "distro": f.removesuffix("-node"), "nodes": [n]}
+        for n, f in flavors.items() if f != "rancher"
+    ]
+    d["components"] = []
+    (tmp_path / "definition.yaml").write_text(yaml.safe_dump(data))
+    images = tmp_path / "images"
+    return _plan_artifacts(tmp_path, f"type: rancher-test\nname: rt\nprovisioner: {prov}\n"
+                                     f"storage:\n  image_dir: {images}\n"
+                                     "rancher_tls:\n  email: ops@rodeo.test\n")
+
+
+@pytest.mark.parametrize("flavors", [
+    {"rancher": "rancher"},
+    {"rancher": "rancher", "second": "rancher"},  # by flavor, not by VM name
+])
+def test_rancher_lever_plan_without_downstream_nodes_uses_the_rancher_image(tmp_path, flavors):
+    assert _rancher_lab(tmp_path, "lever", flavors) == {
+        "Leap-16.0-Cloud.qcow2": "download", "rancher-vda.qcow2": "create"}
+
+
+@pytest.mark.parametrize("flavor", ["k3s-node", "rke2-node"])
+def test_rancher_lever_plan_with_downstream_nodes_uses_the_downstream_base(tmp_path, flavor):
+    assert _rancher_lab(tmp_path, "lever", {"rancher": "rancher", "node1": flavor}) == {
+        "Leap-16.0-Cloud.qcow2": "download", "downstream-base.qcow2": "create"}
+
+
+def test_rancher_ansible_plan_without_downstream_nodes_has_no_downstream_base(tmp_path):
+    rows = _rancher_lab(tmp_path, "ansible", {"rancher": "rancher"})
+    assert "rancher-vda.qcow2" in rows and "downstream-base.qcow2" not in rows

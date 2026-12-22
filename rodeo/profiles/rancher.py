@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 
 from ..config import provisioner
+from ..inventory import vm_flavor_map
 from .base import LEAP16_CLOUD, BASE_VERSIONS, RodeoProfile, artifact_row, default_success_next_steps
 
 # Latest Rancher Prime and the newest Kubernetes it supports for K3s/RKE2
@@ -74,16 +75,21 @@ class RancherProfile(RodeoProfile):
                          lambda vm: images / f"{vm}-cloud-init.iso")
 
     def plan_artifacts(self, cfg: dict) -> list[dict]:
-        """The Leap 16 Cloud image both rancher-vda.qcow2 and downstream-base.qcow2 are
-        built from, downstream-base.qcow2 (it backs the downstream nodes and, on lever,
-        every VM) and the VM disks. On lever the VM disks are lever's own."""
+        """The Leap 16 Cloud image, the base built from it, and on Ansible the VM disks
+        (on lever they are lever's own). Picked by node flavor like the vms role's
+        rancher_image.yml: downstream-base.qcow2 with k3s-node/rke2-node VMs; without
+        them lever's base is rancher-vda.qcow2."""
         images = Path(cfg["storage"]["image_dir"])
-        rows = [artifact_row(LEAP16_CLOUD, images, action="download")] if cfg.get("vms") else []
-        base = [artifact_row("downstream-base.qcow2", images)]
-        if provisioner(cfg) == "lever":
-            return rows + base
-        downstream = any(name != "rancher" for name in cfg.get("vms", {}))
-        return rows + (base if downstream else []) + super().plan_artifacts(cfg)
+        flavors = vm_flavor_map(cfg).values()
+        downstream = any(f in DOWNSTREAM_RESOURCES for f in flavors)
+        rows = [artifact_row(LEAP16_CLOUD, images, action="download")] if flavors else []
+        if downstream:
+            rows.append(artifact_row("downstream-base.qcow2", images))
+        if provisioner(cfg) != "lever":
+            return rows + super().plan_artifacts(cfg)
+        if not downstream and "rancher" in flavors:
+            rows.append(artifact_row("rancher-vda.qcow2", images))
+        return rows
 
     def phase_key(self, phase: str, cfg: dict) -> str | None:
         """downstream runs again when downstream_clusters changes: a cluster added,

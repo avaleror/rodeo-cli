@@ -42,3 +42,14 @@ def test_the_lists_are_no_longer_typed_in_code():
     assert '"ram_gib": 18' not in src["preflight.py"]
     assert not re.search(r"InstanceOffer\(\s*\"m\d", src["providers/instance_catalog.py"])
     assert "m8id.4xlarge" not in src["providers/instance_catalog.py"]
+
+
+def test_rodeo_init_does_not_copy_lab_yaml_into_the_users_lab(tmp_path):
+    from click.testing import CliRunner
+
+    from rodeo.commands.init_cmd import init_cmd
+
+    dest = tmp_path / "mylab"
+    result = CliRunner().invoke(init_cmd, ["--profile", "rancher-test", str(dest)])
+    assert (dest / "rodeo-plan.yaml").exists(), result.output
+    assert not (dest / "lab.yaml").exists()

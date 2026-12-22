@@ -75,6 +75,13 @@ def plan_cmd(
         if not as_json:
             console.print(f"\n[yellow]⚠  Config issue (deploy will refuse): {escape(str(exc))}[/yellow]")
     profile = get_profile(cfg.get("type", "suse-virt"))
+    if config_error is None:
+        try:
+            profile.plan_artifacts(cfg)  # e.g. an unknown suse-telco edition raises here
+        except ConfigError as exc:
+            config_error = exc
+            if not as_json:
+                console.print(f"\n[yellow]⚠  Config issue (deploy will refuse): {escape(str(exc))}[/yellow]")
 
     if show_diff:
         rows, note = diff_rows(cfg, profile)
@@ -474,10 +481,14 @@ def _storage_rows(cfg: dict, profile) -> tuple[str, list[dict]]:
     """(image_dir, rows) for the files the lab's profile makes or fetches
     (profile.plan_artifacts). Each row: ``artifact``, ``section`` (storage|pxe),
     ``action``, ``present``. No pxe rows without a pxe_server phase."""
+    try:
+        artifacts = profile.plan_artifacts(cfg)
+    except ConfigError:  # already reported as the plan's config issue (exit 2)
+        artifacts = []
     rows = [
         {"artifact": r["artifact"], "section": r["section"], "action": r["action"],
          "present": Path(r["path"]).exists()}
-        for r in profile.plan_artifacts(cfg)
+        for r in artifacts
         if r["section"] != "pxe" or "pxe_server" in profile.phases
     ]
     return str(cfg["storage"]["image_dir"]), rows

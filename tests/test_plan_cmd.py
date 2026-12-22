@@ -456,3 +456,20 @@ def test_rancher_ansible_plan_without_downstream_nodes_has_no_downstream_base(tm
 def test_lab_in_a_box_plan_lists_no_vm_disks(tmp_path):
     """lab-in-a-box makes its own disks: a rodeo row would stay "+ create" after a deploy."""
     assert _plan_artifacts(tmp_path, "type: lab-in-a-box\nname: lb\n") == {}
+
+
+def test_plan_reports_an_unknown_telco_edition_instead_of_crashing(tmp_path):
+    import json
+
+    plan = tmp_path / "rodeo-plan.yaml"
+    plan.write_text("type: suse-telco\nname: t\nedition: bogus\n")
+    config.trust_lab(tmp_path)
+    text = CliRunner().invoke(plan_cmd, ["--config", str(plan)])
+    assert text.exit_code == 2, text.output
+    assert "Config issue" in _flat(text.output)
+    virt = json.loads(CliRunner().invoke(
+        plan_cmd, ["--config", str(tmp_path / "none.yaml"), "--output", "json"]).output)
+    res = CliRunner().invoke(plan_cmd, ["--config", str(plan), "--output", "json"])
+    assert res.exit_code == 2, res.output
+    data = json.loads(res.output)
+    assert set(data) == set(virt) and data["config_error"]

@@ -1,0 +1,29 @@
+# Bundled lab metadata, read once by rodeo/labseed.py.
+# rodeo up and rodeo new leave it out of the lab they seed.
+profile: harvester
+order: 6
+label: "3-node Harvester + Rancher Prime"
+ram_gib: 72
+# Live-validated 2026-09-11 on m8id.8xlarge: all 3 nodes Ready, Rancher up,
+# both UIs reachable, ~12% of the single ~1.9 TiB NVMe used. i7i.8xlarge has
+# the same vCPU/RAM but splits NVMe across two devices (rodeo mounts one).
+aws:
+  budget:
+    instance_type: m7i.16xlarge
+    notes: "64 vCPU / 256 GiB \u2014 3-node + Rancher (EBS)"
+  recommended:
+    instance_type: m8id.8xlarge
+    notes: "32 vCPU / 128 GiB / a single ~1.9 TiB NVMe device \u2014 matches this profile's real ~1560 GB need (500 GB/Harvester node x 3 + 60 GB Rancher), not split across multiple devices"
+  performance:
+    instance_type: m7i.metal-24xl
+    notes: "bare metal \u2014 max nested performance"
+gcp:
+  budget:
+    instance_type: n4-standard-64
+    notes: "64 vCPU / 256 GB, 3-node + Rancher on Hyperdisk"
+  recommended:
+    instance_type: c4-standard-32-lssd
+    notes: "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool), fits ~1560 GB"
+  performance:
+    instance_type: c4-highmem-32-lssd
+    notes: "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom"

@@ -1,0 +1,25 @@
+# Bundled lab metadata, read once by rodeo/labseed.py.
+# rodeo up and rodeo new leave it out of the lab they seed.
+profile: harvester-2n
+order: 5
+label: "2-node Harvester + Rancher Prime"
+aws:
+  budget:
+    instance_type: m7i.8xlarge
+    notes: "32 vCPU / 128 GiB \u2014 2n + Rancher"
+  recommended:
+    instance_type: m8id.8xlarge
+    notes: "32 vCPU / 128 GiB / a single ~1.9 TiB NVMe device \u2014 unlike i7i.8xlarge (same vCPU/RAM but splits its NVMe across two ~3.4 TiB devices, only one of which rodeo mounts), m8id.8xlarge's local storage is one device that matches this profile's real ~1060 GB need (500 GB/Harvester node + 60 GB Rancher) without wasting capacity"
+  performance:
+    instance_type: m7i.metal-24xl
+    notes: "bare metal \u2014 max nested performance"
+gcp:
+  budget:
+    instance_type: n4-standard-32
+    notes: "32 vCPU / 128 GB, Hyperdisk only"
+  recommended:
+    instance_type: c4-standard-32-lssd
+    notes: "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool), fits ~1060 GB"
+  performance:
+    instance_type: c4-highmem-32-lssd
+    notes: "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom"

@@ -1,0 +1,28 @@
+# Bundled lab metadata, read once by rodeo/labseed.py.
+# rodeo up and rodeo new leave it out of the lab they seed.
+profile: virt-workshop-2n
+order: 9
+label: "2-node Harvester + Rancher Prime with the virt-workshop scripts"
+# Budget-tier sibling of virt-workshop: 2-node Harvester (no etcd HA,
+# like harvester-2n). m8id.4xlarge is the actual intent of this profile's
+# "budget" tier.
+aws:
+  budget:
+    instance_type: m8id.4xlarge
+    notes: "16 vCPU / 64 GiB / a single 950 GB NVMe device \u2014 this profile's actual intent: 2x400 + 60 (Rancher) = 860 GB fits with margin via resources.harvester.disk_floor_override_gb (see rodeo-plan.yaml)"
+  recommended:
+    instance_type: m8id.8xlarge
+    notes: "32 vCPU / 128 GiB / 1.9 TiB NVMe \u2014 same instance as virt-workshop's recommended tier, more headroom than 2 nodes need if you want it anyway"
+  performance:
+    instance_type: m7i.metal-24xl
+    notes: "bare metal \u2014 max nested performance"
+gcp:
+  budget:
+    instance_type: c4-standard-24-lssd
+    notes: "24 vCPU / 90 GB / 4 x 375 GiB local SSD (1.5 TiB pool), fits 2x400 + 60 GB"
+  recommended:
+    instance_type: c4-standard-32-lssd
+    notes: "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool)"
+  performance:
+    instance_type: c4-highmem-32-lssd
+    notes: "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom"

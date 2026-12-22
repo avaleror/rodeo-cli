@@ -9,7 +9,7 @@ from pathlib import Path
 import click
 from rich.console import Console
 
-from ..labseed import PROFILE_EXAMPLE
+from ..labseed import LAB_META_FILE, PROFILE_EXAMPLE
 from ..secretgen import random_password as _random_password
 from ..secretgen import read_secrets_file, write_secrets_file
 
@@ -91,6 +91,8 @@ def init_cmd(force: bool, ask_password: bool, target_dir: str, profile: str | No
             raise SystemExit(1)
         console.print(f"[bold]  Seeding from example '{example}' into {dest}...[/bold]")
         for item in src.iterdir():
+            if item.name == LAB_META_FILE:  # rodeo's own metadata, not part of the lab
+                continue
             dst_item = dest / item.name
             try:
                 if item.is_dir():

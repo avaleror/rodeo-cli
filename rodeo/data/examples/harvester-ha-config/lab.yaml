@@ -1,0 +1,26 @@
+# Bundled lab metadata, read once by rodeo/labseed.py.
+# rodeo up and rodeo new leave it out of the lab they seed.
+profile: harvester-ha
+order: 4
+label: "3-node Harvester, no Rancher (etcd HA)"
+ram_gib: 52
+aws:
+  budget:
+    instance_type: m7i.12xlarge
+    notes: "48 vCPU / 192 GiB \u2014 3-node HA, no Rancher"
+  recommended:
+    instance_type: i7i.8xlarge
+    notes: "local NVMe \u2014 preferred for Harvester I/O"
+  performance:
+    instance_type: m7i.metal-24xl
+    notes: "bare metal \u2014 max nested performance"
+gcp:
+  budget:
+    instance_type: n4-standard-48
+    notes: "48 vCPU / 192 GB, 3-node HA on Hyperdisk"
+  recommended:
+    instance_type: c4-standard-32-lssd
+    notes: "32 vCPU / 120 GB / 5 x 375 GiB local SSD (1.8 TiB pool)"
+  performance:
+    instance_type: c4-highmem-32-lssd
+    notes: "32 vCPU / 248 GB / 5 x 375 GiB local SSD, max headroom"

@@ -1,0 +1,20 @@
+# Bundled lab metadata, read once by rodeo/labseed.py.
+# rodeo up and rodeo new leave it out of the lab they seed.
+profile: smlm-workshop
+order: 12
+label: "SUSE Multi-Linux Manager + 8 clients"
+# lab-in-a-box SMLM workshop: ~30 GiB RAM of VMs, ~450 GB of disk.
+aws:
+  recommended:
+    instance_type: m8id.4xlarge
+    notes: "16 vCPU / 64 GiB / a single 950 GB NVMe device \u2014 SMLM server (16 GiB) + 8 small clients with room for the ~200 GB server image"
+  performance:
+    instance_type: m7i.metal-24xl
+    notes: "bare metal \u2014 max nested performance"
+gcp:
+  recommended:
+    instance_type: c4-standard-16-lssd
+    notes: "16 vCPU / 60 GB / 2 x 375 GiB local SSD (750 GiB pool), fits ~450 GB"
+  performance:
+    instance_type: c4-standard-24-lssd
+    notes: "24 vCPU / 90 GB / 4 x 375 GiB local SSD (1.5 TiB pool)"

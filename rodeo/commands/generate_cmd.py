@@ -32,6 +32,7 @@ from rich.console import Console
 from rich.prompt import Confirm, Prompt
 
 from ..config import load_config  # for post validate
+from ..labseed import LAB_META_FILE
 
 console = Console()
 
@@ -324,7 +325,7 @@ def generate_cmd(output_dir: str, name: str | None, advanced: bool):
         shutil.rmtree(out)
 
     console.print(f"[bold]Copying template to {out}...[/bold]")
-    shutil.copytree(BASE_TEMPLATE, out)
+    shutil.copytree(BASE_TEMPLATE, out, ignore=shutil.ignore_patterns(LAB_META_FILE))
 
     # customize yamls
     def_file = out / "definition.yaml"

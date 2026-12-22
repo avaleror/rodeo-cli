@@ -12,7 +12,7 @@ from rich.console import Console
 from rich.markup import escape
 
 from ..config import ConfigError, load_config, provisioner, validate_config
-from ..drift import DriftReport, collect_drift, inspect_host
+from ..drift import DriftReport, collect_drift, inspect_host, missing_vm_note
 from ..engine.libvirt import LibvirtDriver, names_safe_to_clean
 from ..inventory import plan_vm_rows
 from ..labimport import SECRET_KEY_RE
@@ -111,7 +111,8 @@ def plan_cmd(
     if actual is None:
         console.print("\n[yellow]⚠  libvirt not reachable on host — showing desired state only.[/yellow]")
     _print_foreign_vms(cfg)
-    create, change, ok = _print_vms(report)
+    missing_note = missing_vm_note(cfg, profile, report)
+    create, change, ok = _print_vms(report, missing_note)
     _print_network(_network(cfg, report))
     downloads = _print_storage(cfg, profile)
     # A VM create/change the diff above just reported means the "vms" phase's
@@ -119,10 +120,16 @@ def plan_cmd(
     # printing a plain checkmark that contradicts the diff a few lines up.
     pending = _print_phases(cfg, profile, vms_drift=report.vms_plan_drift)
 
+    # With vms done, deploy skips it and the missing VMs stay missing.
+    stuck = missing_note is not None and is_phase_done(
+        "vms", cfg.get("name", "default"), profile.phase_key("vms", cfg))
+
     console.print()
     if create or change or downloads or pending:
         parts = []
-        if create:
+        if create and stuck:
+            parts.append(f"[yellow]{create} missing[/yellow]")
+        elif create:
             parts.append(f"[green]{create} to create[/green]")
         if change:
             parts.append(f"[yellow]{change} to change (recreate via rodeo clean + deploy)[/yellow]")
@@ -131,7 +138,12 @@ def plan_cmd(
         if downloads:
             parts.append(f"{downloads} download(s)")
         console.print(f"  Plan: {', '.join(parts)} — {pending} phase(s) pending.")
-        console.print("  Run [bold]rodeo deploy[/bold] to apply.\n")
+        if change or downloads or pending or not stuck:
+            console.print("  Run [bold]rodeo deploy[/bold] to apply.")
+        if stuck:
+            console.print("  Run [bold]rodeo deploy --from vms[/bold] to recreate the missing VMs "
+                          "and re-run the phases after them.")
+        console.print()
     else:
         console.print("  [bold green]Nothing to do — deployment matches the plan.[/bold green]\n")
     if config_error is not None:
@@ -151,16 +163,18 @@ def diff_rows(cfg: dict, profile) -> tuple[list[dict], str | None]:
     says why the view is partial (host unreachable, images not prepared yet)."""
     if provisioner(cfg) == "lever":
         return _lever_diff_rows(cfg, profile)
-    return _ansible_diff_rows(cfg)
+    return _ansible_diff_rows(cfg, profile)
 
 
-def _ansible_diff_rows(cfg: dict) -> tuple[list[dict], str | None]:
+def _ansible_diff_rows(cfg: dict, profile) -> tuple[list[dict], str | None]:
     actual = _inspect_host(cfg)
     report = collect_drift(cfg, actual=actual)
+    missing_note = missing_vm_note(cfg, profile, report)
     rows = []
     for c in report.vm_changes:
         if c.kind == "create":
-            rows.append({"op": "+", "kind": "domain", "name": c.name, "state": "create", "diff": []})
+            rows.append({"op": "+", "kind": "domain", "name": c.name, "state": "create",
+                         "diff": [missing_note] if missing_note else []})
         else:
             unit = " MiB" if c.kind == "memory" else ""
             rows.append({"op": "~", "kind": "domain", "name": c.name, "state": "update",
@@ -299,8 +313,10 @@ def _print_diff(rows: list[dict], note: str | None) -> None:
 def plan_data(cfg: dict, profile, report: DriftReport, config_error: ConfigError | None) -> dict:
     """The plan as one JSON-able object. Built from the same drift report,
     storage and phase checks as the text output; holds no credentials."""
+    missing_note = missing_vm_note(cfg, profile, report)
     creates = [
-        {"name": c.name, "desired": c.desired, "ip": c.ip}
+        {"name": c.name, "desired": c.desired, "ip": c.ip,
+         **({"note": missing_note} if missing_note else {})}
         for c in report.vm_changes if c.kind == "create"
     ]
     changes = [
@@ -417,11 +433,14 @@ def _inspect_host(cfg: dict) -> dict | None:
     return inspect_host(cfg)
 
 
-def _print_vms(report: DriftReport) -> tuple[int, int, int]:
+def _print_vms(report: DriftReport, missing_note: str | None = None) -> tuple[int, int, int]:
     console.print("\n[bold]  Virtual machines[/bold]")
     for c in report.vm_changes:
         line = f"    {c.name:<12} {c.desired:<22} {c.ip:<16}"
-        if c.kind == "create":
+        if c.kind == "create" and missing_note:
+            console.print(f"{line} [yellow]+ missing[/yellow]")
+            console.print(f"        [dim]{missing_note}[/dim]")
+        elif c.kind == "create":
             console.print(f"{line} [green]+ create[/green]")
         elif c.kind == "memory":
             console.print(

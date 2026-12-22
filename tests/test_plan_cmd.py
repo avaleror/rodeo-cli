@@ -473,3 +473,69 @@ def test_plan_reports_an_unknown_telco_edition_instead_of_crashing(tmp_path):
     assert res.exit_code == 2, res.output
     data = json.loads(res.output)
     assert set(data) == set(virt) and data["config_error"]
+
+
+# --- #479: a missing VM is not recreated by a plain deploy (ansible) --------
+
+def _no_vms(monkeypatch, **extra):
+    monkeypatch.setattr(plan_cmd_mod, "_inspect_host",
+                        lambda cfg: {"vms": {}, "net_active": True, **extra})
+
+
+def _typed_plan(tmp_path, body: str, *args) -> str:
+    plan = tmp_path / "rodeo-plan.yaml"
+    plan.write_text(body)
+    config.trust_lab(tmp_path)
+    result = CliRunner().invoke(plan_cmd, ["--config", str(plan), *args])
+    assert result.exit_code == 0, result.output
+    return _flat(result.output)
+
+
+def test_plan_closing_advice_for_missing_vms_after_a_deploy(tmp_path, monkeypatch):
+    _no_vms(monkeypatch)
+    state.mark_phase_done("vms", "suse-virt-rodeo")
+    out = _flat(CliRunner().invoke(plan_cmd, ["--config", str(tmp_path / "none.yaml")]).output)
+    assert "4 missing" in out and "to create" not in out
+    assert "Run rodeo deploy --from vms to recreate the missing VMs" in out
+
+
+def test_plan_does_not_say_plain_deploy_when_only_vms_are_missing(tmp_path, monkeypatch):
+    _no_vms(monkeypatch)
+    state.mark_phase_done("vms", "suse-virt-rodeo")
+    monkeypatch.setattr(plan_cmd_mod, "_print_storage", lambda cfg, profile: 0)
+    monkeypatch.setattr(plan_cmd_mod, "_print_phases", lambda cfg, profile, vms_drift=False: 0)
+    out = _flat(CliRunner().invoke(plan_cmd, ["--config", str(tmp_path / "none.yaml")]).output)
+    assert "Run rodeo deploy --from vms" in out
+    assert "Run rodeo deploy to apply" not in out
+
+
+def test_plan_closing_advice_for_a_first_deploy_stays_plain(tmp_path, monkeypatch):
+    _no_vms(monkeypatch)
+    out = _flat(CliRunner().invoke(plan_cmd, ["--config", str(tmp_path / "none.yaml")]).output)
+    assert "4 to create" in out
+    assert "Run rodeo deploy to apply" in out
+    assert "Run rodeo deploy --from vms" not in out
+
+
+@pytest.mark.parametrize("body", [
+    "provisioner: lever\n",               # lever recreates missing domains itself
+    "type: suse-telco\nname: t\n",        # never caches vms: every deploy runs it
+    "type: lab-in-a-box\nname: lb\n",     # no vms phase, so --from vms is refused
+])
+def test_plan_has_no_missing_vm_note_where_it_would_be_false(tmp_path, monkeypatch, body):
+    _no_vms(monkeypatch)
+    for args in ([], ["--output", "json"]):
+        assert "not recreated by deploy" not in _typed_plan(tmp_path, body, *args)
+
+
+def test_plan_has_no_missing_vm_note_when_other_drift_already_reruns_vms(tmp_path, monkeypatch):
+    state.mark_phase_done("vms", "suse-virt-rodeo")
+    monkeypatch.setattr(
+        plan_cmd_mod, "_inspect_host",
+        lambda cfg: {"vms": {"harvester1": VMInfo(name="harvester1", state="running",
+                                                  memory_mib=1024, vcpus=8)},
+                     "net_active": True},
+    )
+    out = _flat(CliRunner().invoke(plan_cmd, ["--config", str(tmp_path / "none.yaml")]).output)
+    assert "+ create" in out
+    assert "not recreated by deploy" not in out

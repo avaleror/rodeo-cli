@@ -12,6 +12,13 @@ from typing import Any
 from .config import provisioner
 from .inventory import _fallback_flavor_name, build_inventory, plan_vm_rows, vm_flavor_map
 
+#: What ``rodeo plan`` says about a VM that is gone from the host. Worded with its
+#: condition because the first deploy of a lab, before ``vms`` is done, does create it.
+MISSING_VM_NOTE = (
+    "missing on the host: once the vms phase is done it is not recreated by deploy, "
+    "use rodeo deploy --from vms"
+)
+
 
 @dataclass(frozen=True)
 class VmChange:
@@ -198,6 +205,22 @@ def collect_drift(cfg: dict, actual: dict | None = None) -> DriftReport:
     ]
 
     return report
+
+
+def missing_vm_note(cfg: dict, profile, report: DriftReport) -> str | None:
+    """``MISSING_VM_NOTE`` when a done ``vms`` phase makes deploy skip missing VMs, else None.
+
+    None when deploy creates them anyway: lever, a profile that never caches ``vms``,
+    or other drift that already resets ``vms``. None too when the host is unreachable
+    (nothing is known to be missing) or the profile has no ``vms`` phase to resume from.
+    """
+    if not report.reachable or not report.create_count or provisioner(cfg) != "ansible":
+        return None
+    if "vms" not in profile.phases or "vms" in profile.no_cache_phases:
+        return None
+    if "vms" in report.phases_affected:
+        return None
+    return MISSING_VM_NOTE
 
 
 def reconcile_reset(report: DriftReport, plan_name: str, phases: list[str]) -> list[str]:

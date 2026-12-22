@@ -451,3 +451,8 @@ def test_rancher_lever_plan_with_downstream_nodes_uses_the_downstream_base(tmp_p
 def test_rancher_ansible_plan_without_downstream_nodes_has_no_downstream_base(tmp_path):
     rows = _rancher_lab(tmp_path, "ansible", {"rancher": "rancher"})
     assert "rancher-vda.qcow2" in rows and "downstream-base.qcow2" not in rows
+
+
+def test_lab_in_a_box_plan_lists_no_vm_disks(tmp_path):
+    """lab-in-a-box makes its own disks: a rodeo row would stay "+ create" after a deploy."""
+    assert _plan_artifacts(tmp_path, "type: lab-in-a-box\nname: lb\n") == {}

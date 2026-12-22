@@ -346,6 +346,44 @@ rodeo up --profile <name>
 
 ---
 
+## "This host already runs lab ..." (exit 75)
+
+A bare-metal host runs one lab at a time. The first deploy records the lab, its owner, its co-owners and the deploy time in `/var/lib/rodeo/host-lab.yaml`. `rodeo status` shows it on the `Host` line. Cloud hosts keep no record.
+
+`rodeo deploy`, `rodeo up` and `rodeo clean` exit 75 and name the lab and its owner when:
+
+- the host already runs a different lab
+- a deploy is still running (the message gives its pid and log)
+- you are not the owner or a co-owner
+
+No flag skips this.
+
+**Set your owner name.** A bare-metal deploy needs one. Add it once to `~/.rodeo/config.yaml` on the host, as the user who runs rodeo:
+
+```yaml
+owner: you@example.com
+```
+
+`RODEO_OWNER` overrides the file, for example in CI. With `rodeo up --target remote`, the file must be on the KVM host, in the home of `remote_host.ssh_user`.
+
+**Let others redeploy or clean the lab.** List them in the plan. The list is saved when the owner deploys:
+
+```yaml
+lab:
+  co_owners:
+    - teammate@example.com
+```
+
+**Free the host.** The owner or a co-owner runs this in the lab's directory:
+
+```bash
+rodeo clean
+```
+
+`rodeo clean --all` also frees it, for the same people. A failed deploy keeps the host, because its VMs may still be there. If clean leaves any of the lab's VMs behind, it says so and the host stays taken: run it again.
+
+---
+
 ## Collect a support bundle
 
 ```bash

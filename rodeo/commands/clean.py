@@ -13,6 +13,8 @@ import click
 from rich.console import Console
 from rich.markup import escape
 
+from .. import host_lock
+from ..host_lock import vms_not_local as _vms_not_local
 from ..engine.libvirt import LibvirtDriver, domain_name, domain_owners, looks_like_rodeo
 from ..config import UntrustedLab, load_config, provisioner
 from ..privilege import ensure_root, is_root
@@ -101,16 +103,6 @@ def _restore_default_network(uri: str) -> None:
         console.print("  [dim]start[/dim]    libvirt default network (stopped for lever, autostart back on)")
     except Exception as exc:
         console.print(f"[yellow]⚠  could not restore libvirt default network ({exc})[/yellow]")
-
-
-def _vms_not_local(cfg: dict | None) -> bool:
-    """A lab-in-a-box lab on a remote host or in the cloud keeps no VMs in local
-    libvirt: its own destroy removes them, so there is nothing local to judge."""
-    if not cfg or cfg.get("type") != "lab-in-a-box":
-        return False
-    from .. import labinabox_host as host
-
-    return bool(host.target(cfg)["host"] or host.cloud(cfg))
 
 
 def _labinabox_local_vms(cfg: dict | None) -> list[str] | None:
@@ -316,6 +308,25 @@ def _destroy_labinabox_lab(cfg: dict) -> None:
     lab_json.unlink()
 
 
+def _free_host(cfg: dict | None, all_: bool, include_unmarked: bool, uri: str) -> None:
+    """Drop the host's record once its lab is gone; keep it while any of its VMs is left."""
+    record = host_lock.read_record()
+    lab = None if all_ else str((cfg or {}).get("name") or "default")
+    if record is None or lab not in (None, record["lab"]):
+        return
+    if all_ or (cfg or {}).get("type") != "lab-in-a-box":  # its VMs carry no rodeo mark
+        try:
+            left = [vm for vm, _dom, _owner in _select_vms(cfg, all_, include_unmarked, uri)[0]]
+        except Exception as exc:  # noqa: BLE001 - cannot tell: the host stays taken
+            left = [f"unknown, libvirt could not be read: {exc}"]
+        if left:
+            console.print(f"[yellow]⚠  host not freed, VMs left: {escape(', '.join(left))}. "
+                          "Run rodeo clean again.[/yellow]")
+            return
+    if host_lock.release(lab, host_lock.owner_identity()):
+        console.print(f"  [dim]free[/dim]     host (it ran lab {escape(str(record['lab']))})")
+
+
 @click.command("clean")
 @config_options
 @click.option("--yes", is_flag=True, help="Skip confirmation prompt.")
@@ -325,6 +336,7 @@ def _destroy_labinabox_lab(cfg: dict) -> None:
 @click.option("--hard", is_flag=True, help="Hard destroy (skip graceful stop first). Default is to run stop logic for VMs if running, for clean stopped state before destroy/undefine.")
 @click.option("--refresh", is_flag=True, default=False, help="After cleaning, update rodeo-cli to the latest upstream code (same robust path as 'rodeo self-update'). Off by default so clean never changes the CLI version out from under you — important for pinned/Instruqt hosts.")
 @click.option("--include-unmarked", is_flag=True, help="Also remove VMs without rodeo's mark: the lab's planned names, or with --all any rodeo-like name. For labs made before rodeo marked its VMs.")
+@host_lock.owner_option
 def clean_cmd(
     config_path: str, config_dir: str | None, params: tuple[str, ...], paramfile: str | None, yes: bool, all: bool, force_network: bool, secrets: bool, hard: bool, refresh: bool,
     include_unmarked: bool,
@@ -338,7 +350,7 @@ def clean_cmd(
     Graceful stop integration: unless --hard, will first run stop logic (VMs via shutdown if running) for clean state before destroy. See stop_cmd.py and user docs.
     """
     if not is_root():
-        ensure_root(sys.argv[1:])
+        ensure_root(sys.argv[1:] + host_lock.owner_args())
 
     if config_dir is None:
         ctx = click.get_current_context()
@@ -361,6 +373,8 @@ def clean_cmd(
             if not all:
                 raise
             cfg = {"name": "default", "storage": {"image_dir": "/var/lib/libvirt/images"} }
+
+    host_lock.check_teardown()  # a stranger, or a running deploy, stops clean here
 
     image_dir = Path( (cfg or {}).get("storage", {}).get("image_dir", "/var/lib/libvirt/images") )
     uri0 = (cfg or {"libvirt": {"uri": "qemu:///system"}})["libvirt"]["uri"]
@@ -569,6 +583,8 @@ def clean_cmd(
         if secrets_path.exists():
             console.print(f"  [dim]delete[/dim]   {secrets_path}")
             secrets_path.unlink(missing_ok=True)
+
+    _free_host(cfg, all, include_unmarked, uri0)
 
     console.print("\n[bold green]✓  Clean complete.[/bold green]")
     if all:

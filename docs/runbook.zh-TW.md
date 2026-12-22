@@ -345,6 +345,44 @@ rodeo up --profile <name>
 
 ---
 
+## 「This host already runs lab ...」（結束代碼 75） { #this-host-already-runs-lab-exit-75 }
+
+一台裸機主機一次只執行一個 lab。第一次部署會把 lab、擁有者、共同擁有者與部署時間記錄在 `/var/lib/rodeo/host-lab.yaml`。`rodeo status` 會在 `Host` 那一行顯示這些資訊。雲端主機不會有這份記錄。
+
+在下列情況，`rodeo deploy`、`rodeo up` 與 `rodeo clean` 會以結束代碼 75 停止，並指出是哪個 lab 與擁有者：
+
+- 主機已經在執行另一個 lab
+- 部署仍在執行中（訊息會附上 pid 與 log）
+- 你不是擁有者或共同擁有者
+
+沒有任何旗標可以略過這項檢查。
+
+**設定你的擁有者名稱。** 裸機部署必須要有。在主機上，以執行 rodeo 的使用者身分，在 `~/.rodeo/config.yaml` 加入一次即可：
+
+```yaml
+owner: you@example.com
+```
+
+`RODEO_OWNER` 會覆蓋這個檔案的設定，例如用在 CI。使用 `rodeo up --target remote` 時，這個檔案必須放在 KVM 主機上 `remote_host.ssh_user` 的家目錄中。
+
+**讓其他人可以重新部署或清除 lab。** 在 plan 中列出他們。這份清單會在擁有者部署時儲存：
+
+```yaml
+lab:
+  co_owners:
+    - teammate@example.com
+```
+
+**釋出主機。** 由擁有者或共同擁有者在 lab 目錄中執行：
+
+```bash
+rodeo clean
+```
+
+`rodeo clean --all` 也會釋出主機，同樣只限這些人。部署失敗時主機仍會被佔用，因為 VM 可能還在。如果 clean 之後還留有該 lab 的 VM，它會顯示訊息，主機也會維持佔用：請再執行一次。
+
+---
+
 ## 收集支援套件 { #collect-a-support-bundle }
 
 ```bash

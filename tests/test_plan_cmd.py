@@ -501,7 +501,7 @@ def test_plan_closing_advice_for_missing_vms_after_a_deploy(tmp_path, monkeypatc
 
 
 def test_plan_does_not_say_plain_deploy_when_only_vms_are_missing(tmp_path, monkeypatch):
-    """A fully deployed lab: apply is never cached, so it still counts as pending."""
+    """A fully deployed lab whose VMs are gone: only --from vms brings them back."""
     from rodeo.profiles import get_profile
 
     _no_vms(monkeypatch)
@@ -546,3 +546,29 @@ def test_plan_has_no_missing_vm_note_when_other_drift_already_reruns_vms(tmp_pat
     out = _flat(CliRunner().invoke(plan_cmd, ["--config", str(tmp_path / "none.yaml")]).output)
     assert "+ create" in out
     assert "not recreated by deploy" not in out
+
+
+# --- #480: phases that run on every deploy are not pending ------------------
+
+def _phase_states(tmp_path, *args) -> tuple[dict[str, str], list[str]]:
+    result = CliRunner().invoke(
+        plan_cmd, ["--config", str(tmp_path / "none.yaml"), "--output", "json", *args])
+    data = _plan_json(result)
+    return {p["name"]: p["state"] for p in data["phases"]}, data["phases_pending"]
+
+
+def test_plan_keeps_a_guarded_phase_guarded_on_instruqt(tmp_path):
+    """The guard skips custom_scripts there, so it does not run every time."""
+    states, pending = _phase_states(tmp_path, "-P", "deployment_target=instruqt")
+    assert states["custom_scripts"] == "guarded"
+    assert states["apply"] == "always"
+    assert not {"apply", "custom_scripts"} & set(pending)
+
+
+def test_plan_old_error_on_an_every_time_phase_does_not_stay_pending(tmp_path):
+    """A later success is not recorded for these phases, so the error would never go away."""
+    state.mark_phase_failed("apply", "apply exited 1", "suse-virt-rodeo")
+    state.mark_phase_failed("cluster", "cluster exited 1", "suse-virt-rodeo")
+    states, pending = _phase_states(tmp_path)
+    assert states["apply"] == "always" and "apply" not in pending
+    assert states["cluster"] == "failed" and "cluster" in pending

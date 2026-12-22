@@ -177,8 +177,9 @@ from MCP need NOPASSWD sudo, since there is no terminal to type a password in.
 object: `schema` (1), `name`, `type`, `host_reachable`, `creates`, `changes`
 (`kind` is memory, vcpu or dhcp, with `from` and `to`), `unchanged`,
 `foreign_vms`, `network`, `storage` (`image_dir`, `downloads`), `phases`
-(`state` is done, drift, guarded, pending or failed), `phases_pending`,
-`summary` and `config_error`. A plan that fails to load prints only
+(`state` is done, drift, guarded, always, pending or failed), `phases_pending`
+(the pending and failed ones), `summary` and `config_error`. A phase with state
+`always` runs on every deploy, so it is never listed as pending. A plan that fails to load prints only
 `{"schema": 1, "error": "..."}`.
 
 The object holds no credential values: `plan` resolves no `??` placeholder,

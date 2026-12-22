@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
-from .base import BASE_VERSIONS, RodeoProfile, default_success_next_steps
+from ..config import provisioner
+from ..inventory import vm_flavor_map
+from .base import LEAP16_CLOUD, BASE_VERSIONS, RodeoProfile, artifact_row, default_success_next_steps
 
 # Latest Rancher Prime and the newest Kubernetes it supports for K3s/RKE2
 # (Rancher 2.15.2 release notes and KDM release-v2.15: v1.36.4 is the top).
@@ -70,6 +73,23 @@ class RancherProfile(RodeoProfile):
         images = Path(cfg["storage"]["image_dir"])
         return lab_stack(cfg, stack_id, images / "downstream-base.qcow2",
                          lambda vm: images / f"{vm}-cloud-init.iso")
+
+    def plan_artifacts(self, cfg: dict) -> list[dict]:
+        """The Leap 16 Cloud image, the base built from it, and on Ansible the VM disks
+        (on lever they are lever's own). Picked by node flavor like the vms role's
+        rancher_image.yml: downstream-base.qcow2 with k3s-node/rke2-node VMs; without
+        them lever's base is rancher-vda.qcow2."""
+        images = Path(cfg["storage"]["image_dir"])
+        flavors = vm_flavor_map(cfg).values()
+        downstream = any(f in DOWNSTREAM_RESOURCES for f in flavors)
+        rows = [artifact_row(LEAP16_CLOUD, images, action="download")] if flavors else []
+        if downstream:
+            rows.append(artifact_row("downstream-base.qcow2", images))
+        if provisioner(cfg) != "lever":
+            return rows + super().plan_artifacts(cfg)
+        if not downstream and "rancher" in flavors:
+            rows.append(artifact_row("rancher-vda.qcow2", images))
+        return rows
 
     def phase_key(self, phase: str, cfg: dict) -> str | None:
         """downstream runs again when downstream_clusters changes: a cluster added,

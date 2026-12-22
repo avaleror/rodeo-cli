@@ -40,6 +40,10 @@ class LabInABoxProfile(RodeoProfile):
     resources = {"vm": {"memory_mib": 2048, "vcpu": 2, "disk_gb": 30}}
     versions: dict[str, str] = {}
 
+    def plan_artifacts(self, cfg: dict) -> list[dict]:
+        """None: lab-in-a-box fetches the images and makes the disks itself."""
+        return []
+
     def phase_key(self, phase: str, cfg: dict) -> str | None:
         """labinabox_host is redone when the lab-in-a-box source changes: the local
         checkout (RODEO_LABINABOX_PATH, with its commit and uncommitted changes) or

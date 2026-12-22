@@ -75,6 +75,13 @@ def plan_cmd(
         if not as_json:
             console.print(f"\n[yellow]⚠  Config issue (deploy will refuse): {escape(str(exc))}[/yellow]")
     profile = get_profile(cfg.get("type", "suse-virt"))
+    if config_error is None:
+        try:
+            profile.plan_artifacts(cfg)  # e.g. an unknown suse-telco edition raises here
+        except ConfigError as exc:
+            config_error = exc
+            if not as_json:
+                console.print(f"\n[yellow]⚠  Config issue (deploy will refuse): {escape(str(exc))}[/yellow]")
 
     if show_diff:
         rows, note = diff_rows(cfg, profile)
@@ -105,8 +112,8 @@ def plan_cmd(
         console.print("\n[yellow]⚠  libvirt not reachable on host — showing desired state only.[/yellow]")
     _print_foreign_vms(cfg)
     create, change, ok = _print_vms(report)
-    _print_network(report)
-    downloads = _print_storage(cfg)
+    _print_network(_network(cfg, report))
+    downloads = _print_storage(cfg, profile)
     # A VM create/change the diff above just reported means the "vms" phase's
     # cached "done" state no longer reflects the host — flag that instead of
     # printing a plain checkmark that contradicts the diff a few lines up.
@@ -305,13 +312,7 @@ def plan_data(cfg: dict, profile, report: DriftReport, config_error: ConfigError
         {"name": name, "desired": desired, "ip": ip, "state": state}
         for name, desired, ip, state in report.vm_ok
     ]
-    if not report.reachable:
-        net_state = "desired"
-    elif report.net_active:
-        net_state = "active"
-    else:
-        net_state = "define"
-    image_dir, storage = _storage_rows(cfg)
+    image_dir, storage = _storage_rows(cfg, profile)
     phases = _phase_rows(cfg, profile, vms_drift=report.vms_plan_drift)
     pending = [p["name"] for p in phases if p["state"] in ("pending", "failed")]
     downloads = [s for s in storage if not s["present"]]
@@ -324,7 +325,7 @@ def plan_data(cfg: dict, profile, report: DriftReport, config_error: ConfigError
         "changes": changes,
         "unchanged": unchanged,
         "foreign_vms": [{"name": n, "owner": o} for n, o in _foreign_vms(cfg)],
-        "network": {"name": "default", "bridge": "virbr0", "state": net_state},
+        "network": _network(cfg, report),
         "storage": {"image_dir": image_dir, "downloads": downloads},
         "phases": phases,
         "phases_pending": pending,
@@ -437,47 +438,64 @@ def _print_vms(report: DriftReport) -> tuple[int, int, int]:
     return report.create_count, report.change_count, report.ok_count
 
 
-def _print_network(report: DriftReport) -> None:
+def _network(cfg: dict, report: DriftReport) -> dict:
+    """The lab's network: ``name``, ``bridge`` and ``state`` (desired|active|define).
+    Ansible labs use libvirt's default network. A lever lab has its own NAT network,
+    named on the host as lever names it; its bridge is known once a deploy saved the
+    stack id (None before)."""
+    if provisioner(cfg) != "lever":
+        if not report.reachable:
+            state = "desired"
+        else:
+            state = "active" if report.net_active else "define"
+        return {"name": "default", "bridge": "virbr0", "state": state}
+    from ..lab_stack import stack_name
+    from ..lever.identity import nat_bridge, network_name
+
+    sid = _saved_stack_id(cfg.get("name", "default"))
+    name = network_name({"name": stack_name(cfg.get("name", "default"))}, "lab")
+    state = "desired"
+    if report.reachable:
+        try:
+            with LibvirtDriver(cfg["libvirt"]["uri"]) as lv:
+                state = "active" if lv.net_is_active(name) else "define"
+        except Exception:
+            state = "desired"
+    return {"name": name, "bridge": nat_bridge(sid, "lab") if sid else None, "state": state}
+
+
+def _print_network(net: dict) -> None:
     console.print("\n[bold]  Network[/bold]")
-    if not report.reachable:
-        console.print("    default (virbr0)  [dim]desired[/dim]")
-    elif report.net_active:
-        console.print("    default (virbr0)  [dim]✓ active[/dim]")
+    label = f"{net['name']} ({net['bridge']})" if net["bridge"] else net["name"]
+    if net["state"] == "desired":
+        console.print(f"    {escape(label)}  [dim]desired[/dim]")
+    elif net["state"] == "active":
+        console.print(f"    {escape(label)}  [dim]✓ active[/dim]")
     else:
         console.print(
-            "    default (virbr0)  [green]+ define/start[/green] [dim](vms/cluster phases)[/dim]"
+            f"    {escape(label)}  [green]+ define/start[/green] [dim](vms/cluster phases)[/dim]"
         )
 
 
-def _storage_rows(cfg: dict) -> tuple[str, list[dict]]:
-    """(image_dir, rows) for the image and PXE artifacts a deploy needs.
-    Each row: ``artifact``, ``section`` (storage|pxe), ``action``, ``present``."""
-    image_dir = Path(cfg["storage"]["image_dir"])
-    version = cfg.get("versions", {}).get("harvester", "?")
-    pxe_root = Path("/srv/harvester-pxe")
-    artifacts = [f"harvester-v{version}-amd64.iso"]
-    artifacts += [f"{name}-vda.qcow2" for name in cfg.get("vms", {})]
-    pxe_artifacts = [
-        ("ipxe.efi", Path("/var/lib/libvirt/dnsmasq/ipxe.efi")),
-        (f"harvester-v{version}-vmlinuz-amd64", pxe_root / "harvester" / f"harvester-v{version}-vmlinuz-amd64"),
-        (f"harvester-v{version}-initrd-amd64", pxe_root / "harvester" / f"harvester-v{version}-initrd-amd64"),
-        (f"harvester-v{version}-rootfs-amd64.squashfs", pxe_root / "harvester" / f"harvester-v{version}-rootfs-amd64.squashfs"),
-    ]
+def _storage_rows(cfg: dict, profile) -> tuple[str, list[dict]]:
+    """(image_dir, rows) for the files the lab's profile makes or fetches
+    (profile.plan_artifacts). Each row: ``artifact``, ``section`` (storage|pxe),
+    ``action``, ``present``. No pxe rows without a pxe_server phase."""
+    try:
+        artifacts = profile.plan_artifacts(cfg)
+    except ConfigError:  # already reported as the plan's config issue (exit 2)
+        artifacts = []
     rows = [
-        {"artifact": a, "section": "storage",
-         "action": "download" if a.endswith(".iso") else "create",
-         "present": (image_dir / a).exists()}
-        for a in artifacts
+        {"artifact": r["artifact"], "section": r["section"], "action": r["action"],
+         "present": Path(r["path"]).exists()}
+        for r in artifacts
+        if r["section"] != "pxe" or "pxe_server" in profile.phases
     ]
-    rows += [
-        {"artifact": label, "section": "pxe", "action": "provision", "present": path.exists()}
-        for label, path in pxe_artifacts
-    ]
-    return str(image_dir), rows
+    return str(cfg["storage"]["image_dir"]), rows
 
 
-def _print_storage(cfg: dict) -> int:
-    image_dir, rows = _storage_rows(cfg)
+def _print_storage(cfg: dict, profile) -> int:
+    image_dir, rows = _storage_rows(cfg, profile)
     console.print(f"\n[bold]  Storage[/bold] [dim]({image_dir})[/dim]")
     downloads = 0
     pxe_header = False

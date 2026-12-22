@@ -12,11 +12,10 @@ from typing import Any
 from .config import provisioner
 from .inventory import _fallback_flavor_name, build_inventory, plan_vm_rows, vm_flavor_map
 
-#: What ``rodeo plan`` says about a VM that is gone from the host. Worded with its
-#: condition because the first deploy of a lab, before ``vms`` is done, does create it.
+#: What ``rodeo plan`` says about a VM that is gone from the host after ``vms`` is done.
 MISSING_VM_NOTE = (
-    "if the vms phase is already done, this VM is missing and not recreated by deploy: "
-    "use rodeo deploy --from vms (first deploy of the lab: plain rodeo deploy)"
+    "missing: the vms phase is done, so it is not recreated by deploy; "
+    "use rodeo deploy --from vms"
 )
 
 
@@ -208,9 +207,7 @@ def collect_drift(cfg: dict, actual: dict | None = None) -> DriftReport:
 
 
 def missing_vm_note(cfg: dict, profile, report: DriftReport) -> str | None:
-    """``MISSING_VM_NOTE`` when a done ``vms`` phase would make deploy skip missing VMs, else None.
-
-    It does not check that ``vms`` is done: the note states that condition itself.
+    """``MISSING_VM_NOTE`` when the ``vms`` phase is done, so deploy would skip missing VMs, else None.
 
     None when deploy creates them anyway: lever, a profile that never caches ``vms``,
     or other drift that already resets ``vms``. None too when the host is unreachable
@@ -222,6 +219,9 @@ def missing_vm_note(cfg: dict, profile, report: DriftReport) -> str | None:
         return None
     if "vms" in report.phases_affected:
         return None
+    from .state import is_phase_done  # local: state is not needed by the rest of drift
+    if not is_phase_done("vms", cfg.get("name", "default"), profile.phase_key("vms", cfg)):
+        return None  # first deploy: plain deploy creates them
     return MISSING_VM_NOTE
 
 

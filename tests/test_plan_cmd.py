@@ -519,7 +519,7 @@ def test_plan_closing_advice_for_a_first_deploy_stays_plain(tmp_path, monkeypatc
     out = _flat(CliRunner().invoke(plan_cmd, ["--config", str(tmp_path / "none.yaml")]).output)
     assert "4 to create" in out
     assert "+ missing" not in out
-    assert "first deploy of the lab: plain rodeo deploy" in out
+    assert "not recreated by deploy" not in out
     assert "Run rodeo deploy to apply" in out
     assert "Run rodeo deploy --from vms" not in out
 

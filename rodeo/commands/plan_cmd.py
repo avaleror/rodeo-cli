@@ -112,9 +112,7 @@ def plan_cmd(
         console.print("\n[yellow]⚠  libvirt not reachable on host — showing desired state only.[/yellow]")
     _print_foreign_vms(cfg)
     missing_note = missing_vm_note(cfg, profile, report)
-    # With vms done, deploy skips it and the missing VMs stay missing.
-    stuck = missing_note is not None and is_phase_done(
-        "vms", cfg.get("name", "default"), profile.phase_key("vms", cfg))
+    stuck = missing_note is not None  # vms is done, so deploy skips it
     create, change, ok = _print_vms(report, missing_note, stuck)
     _print_network(_network(cfg, report))
     downloads = _print_storage(cfg, profile)

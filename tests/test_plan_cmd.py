@@ -496,14 +496,19 @@ def test_plan_closing_advice_for_missing_vms_after_a_deploy(tmp_path, monkeypatc
     state.mark_phase_done("vms", "suse-virt-rodeo")
     out = _flat(CliRunner().invoke(plan_cmd, ["--config", str(tmp_path / "none.yaml")]).output)
     assert "4 missing" in out and "to create" not in out
+    assert out.count("+ missing") == 4
     assert "Run rodeo deploy --from vms to recreate the missing VMs" in out
 
 
 def test_plan_does_not_say_plain_deploy_when_only_vms_are_missing(tmp_path, monkeypatch):
+    """A fully deployed lab: apply is never cached, so it still counts as pending."""
+    from rodeo.profiles import get_profile
+
     _no_vms(monkeypatch)
-    state.mark_phase_done("vms", "suse-virt-rodeo")
-    monkeypatch.setattr(plan_cmd_mod, "_print_storage", lambda cfg, profile: 0)
-    monkeypatch.setattr(plan_cmd_mod, "_print_phases", lambda cfg, profile, vms_drift=False: 0)
+    profile = get_profile("suse-virt")
+    for phase in profile.phases:
+        if phase not in profile.no_cache_phases:
+            state.mark_phase_done(phase, "suse-virt-rodeo")
     out = _flat(CliRunner().invoke(plan_cmd, ["--config", str(tmp_path / "none.yaml")]).output)
     assert "Run rodeo deploy --from vms" in out
     assert "Run rodeo deploy to apply" not in out
@@ -513,6 +518,8 @@ def test_plan_closing_advice_for_a_first_deploy_stays_plain(tmp_path, monkeypatc
     _no_vms(monkeypatch)
     out = _flat(CliRunner().invoke(plan_cmd, ["--config", str(tmp_path / "none.yaml")]).output)
     assert "4 to create" in out
+    assert "+ missing" not in out
+    assert "first deploy of the lab: plain rodeo deploy" in out
     assert "Run rodeo deploy to apply" in out
     assert "Run rodeo deploy --from vms" not in out
 

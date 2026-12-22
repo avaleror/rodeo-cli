@@ -112,17 +112,16 @@ def plan_cmd(
         console.print("\n[yellow]⚠  libvirt not reachable on host — showing desired state only.[/yellow]")
     _print_foreign_vms(cfg)
     missing_note = missing_vm_note(cfg, profile, report)
-    create, change, ok = _print_vms(report, missing_note)
+    # With vms done, deploy skips it and the missing VMs stay missing.
+    stuck = missing_note is not None and is_phase_done(
+        "vms", cfg.get("name", "default"), profile.phase_key("vms", cfg))
+    create, change, ok = _print_vms(report, missing_note, stuck)
     _print_network(_network(cfg, report))
     downloads = _print_storage(cfg, profile)
     # A VM create/change the diff above just reported means the "vms" phase's
     # cached "done" state no longer reflects the host — flag that instead of
     # printing a plain checkmark that contradicts the diff a few lines up.
     pending = _print_phases(cfg, profile, vms_drift=report.vms_plan_drift)
-
-    # With vms done, deploy skips it and the missing VMs stay missing.
-    stuck = missing_note is not None and is_phase_done(
-        "vms", cfg.get("name", "default"), profile.phase_key("vms", cfg))
 
     console.print()
     if create or change or downloads or pending:
@@ -138,12 +137,11 @@ def plan_cmd(
         if downloads:
             parts.append(f"{downloads} download(s)")
         console.print(f"  Plan: {', '.join(parts)} — {pending} phase(s) pending.")
-        if change or downloads or pending or not stuck:
-            console.print("  Run [bold]rodeo deploy[/bold] to apply.")
         if stuck:
             console.print("  Run [bold]rodeo deploy --from vms[/bold] to recreate the missing VMs "
-                          "and re-run the phases after them.")
-        console.print()
+                          "and re-run the phases after them.\n")
+        else:
+            console.print("  Run [bold]rodeo deploy[/bold] to apply.\n")
     else:
         console.print("  [bold green]Nothing to do — deployment matches the plan.[/bold green]\n")
     if config_error is not None:
@@ -433,15 +431,18 @@ def _inspect_host(cfg: dict) -> dict | None:
     return inspect_host(cfg)
 
 
-def _print_vms(report: DriftReport, missing_note: str | None = None) -> tuple[int, int, int]:
+def _print_vms(
+    report: DriftReport, missing_note: str | None = None, stuck: bool = False,
+) -> tuple[int, int, int]:
+    """``stuck``: the vms phase is done, so the VMs not on the host are gone, not new."""
     console.print("\n[bold]  Virtual machines[/bold]")
     for c in report.vm_changes:
         line = f"    {c.name:<12} {c.desired:<22} {c.ip:<16}"
-        if c.kind == "create" and missing_note:
-            console.print(f"{line} [yellow]+ missing[/yellow]")
-            console.print(f"        [dim]{missing_note}[/dim]")
-        elif c.kind == "create":
-            console.print(f"{line} [green]+ create[/green]")
+        if c.kind == "create":
+            label = "[yellow]+ missing[/yellow]" if stuck else "[green]+ create[/green]"
+            console.print(f"{line} {label}")
+            if missing_note:
+                console.print(f"        [dim]{missing_note}[/dim]")
         elif c.kind == "memory":
             console.print(
                 f"{line} [yellow]~ memory {c.from_value} → {c.to_value} MiB[/yellow]"

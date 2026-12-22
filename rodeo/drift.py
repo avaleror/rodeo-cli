@@ -15,8 +15,8 @@ from .inventory import _fallback_flavor_name, build_inventory, plan_vm_rows, vm_
 #: What ``rodeo plan`` says about a VM that is gone from the host. Worded with its
 #: condition because the first deploy of a lab, before ``vms`` is done, does create it.
 MISSING_VM_NOTE = (
-    "missing on the host: once the vms phase is done it is not recreated by deploy, "
-    "use rodeo deploy --from vms"
+    "if the vms phase is already done, this VM is missing and not recreated by deploy: "
+    "use rodeo deploy --from vms (first deploy of the lab: plain rodeo deploy)"
 )
 
 
@@ -208,7 +208,9 @@ def collect_drift(cfg: dict, actual: dict | None = None) -> DriftReport:
 
 
 def missing_vm_note(cfg: dict, profile, report: DriftReport) -> str | None:
-    """``MISSING_VM_NOTE`` when a done ``vms`` phase makes deploy skip missing VMs, else None.
+    """``MISSING_VM_NOTE`` when a done ``vms`` phase would make deploy skip missing VMs, else None.
+
+    It does not check that ``vms`` is done: the note states that condition itself.
 
     None when deploy creates them anyway: lever, a profile that never caches ``vms``,
     or other drift that already resets ``vms``. None too when the host is unreachable

@@ -675,7 +675,7 @@ def host_probe_script(base: str, record: str, lab_dir: str) -> str:
         f"text=$(cat {rec_q}); "
         "for p in $(printf '%s\\n' \"$text\" | sed -n 's/^ *pid: \\([0-9][0-9]*\\)$/\\1/p'); do "
         f'if alive "$p"; then echo "{_ALIVE_MARK} $p"; fi; done; '
-        # shortcut: a directory that YAML has to quote is not seen here; the host's own check is.
+        # shortcut: a directory YAML quotes or wraps is missed here; the host's own check sees it.
         "printf '%s\\n' \"$text\" | sed -n 's/^ *dir: //p' | while IFS= read -r d; do "
         f'if [ -e "$d/{LAB_JSON_RELPATH}" ] && ! [ "$d" -ef {shlex.quote(lab_dir)} ]; then '
         f'echo "{_ELSEWHERE_MARK} $d"; fi; done; '

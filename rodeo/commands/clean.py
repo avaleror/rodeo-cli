@@ -315,24 +315,46 @@ def _destroy_labinabox_lab(cfg: dict) -> bool:
 
 
 def _free_host(cfg: dict | None, all_: bool, include_unmarked: bool, uri: str) -> None:
-    """Drop the host's record once its lab is gone; keep it while any of its VMs is left."""
+    """Drop what this clean removed from the host's record. Runs only after the lab-in-a-box
+    destroy of *cfg*, if it is such a lab, succeeded."""
     record = host_lock.read_record()
-    lab = None if all_ else str((cfg or {}).get("name") or "default")
-    if record is None or lab not in (None, record["lab"]):
+    if record is None:
         return
-    if not all_ and _vms_not_local(cfg):
-        return  # this clean removed a lab somewhere else, not the one on this host
-    if all_ or (cfg or {}).get("type") != "lab-in-a-box":  # its VMs carry no rodeo mark
+    here = host_lock.copy_here(record, cfg)
+    if not all_ and here is None:
+        return  # this clean removed another lab, or one somewhere else
+    owner = host_lock.owner_identity()
+    if record.get("type") == host_lock.LAB_IN_A_BOX:
+        # Its VMs carry no rodeo mark, so libvirt cannot tell whether they are gone: only
+        # this run's own destroy of a copy, from the directory it was deployed from, can.
+        entry = record["copies"].get(here.copy) if here else None
+        if entry is not None and not host_lock.deployed_elsewhere(entry, here):
+            freed = host_lock.release(here, owner)
+        else:
+            freed = False
+        left = None if freed else host_lock.read_record()
+        if left is not None:
+            _print_copies_left(left)
+            return
+    else:
         try:
-            left = [vm for vm, _dom, _owner in _select_vms(cfg, all_, include_unmarked, uri)[0]]
+            vms = [vm for vm, _dom, _owner in _select_vms(cfg, all_, include_unmarked, uri)[0]]
         except Exception as exc:  # noqa: BLE001 - cannot tell: the host stays taken
-            left = [f"unknown, libvirt could not be read: {exc}"]
-        if left:
-            console.print(f"[yellow]⚠  host not freed, VMs left: {escape(', '.join(left))}. "
+            vms = [f"unknown, libvirt could not be read: {exc}"]
+        if vms:
+            console.print(f"[yellow]⚠  host not freed, VMs left: {escape(', '.join(vms))}. "
                           "Run rodeo clean again.[/yellow]")
             return
-    if host_lock.release(lab, host_lock.owner_identity()):
+        freed = host_lock.release(None if all_ else here, owner)
+    if freed:
         console.print(f"  [dim]free[/dim]     host (it ran lab {escape(str(record['lab']))})")
+
+
+def _print_copies_left(record: dict) -> None:
+    console.print("[yellow]⚠  host not freed, it still runs:[/yellow]")
+    for name, entry in record["copies"].items():
+        where = entry.get("dir") or "its lab directory"
+        console.print(f"  {escape(name)}: run `rodeo clean` in {escape(str(where))}", soft_wrap=True)
 
 
 @click.command("clean")
@@ -382,7 +404,7 @@ def clean_cmd(
                 raise
             cfg = {"name": "default", "storage": {"image_dir": "/var/lib/libvirt/images"} }
 
-    host_lock.check_teardown()  # a stranger, or a running deploy, stops clean here
+    host_lock.check_teardown(cfg, all)  # a stranger, or a running deploy, stops clean here
 
     image_dir = Path( (cfg or {}).get("storage", {}).get("image_dir", "/var/lib/libvirt/images") )
     uri0 = (cfg or {"libvirt": {"uri": "qemu:///system"}})["libvirt"]["uri"]
@@ -433,7 +455,7 @@ def clean_cmd(
         click.confirm("Continue?", abort=True)
 
     # Until this command ends: a deploy started from here on is refused.
-    click.get_current_context().with_resource(host_lock.hold_for_teardown())
+    click.get_current_context().with_resource(host_lock.hold_for_teardown(cfg, all))
     console.print()
 
     liab_gone = True
@@ -468,6 +490,8 @@ def clean_cmd(
     # Prefer libvirt-python; fall back to virsh if it is not installed.
     # For --all or --force-network we destroy the network unconditionally (after VM cleanup).
     do_force_net = all or force_network
+    # Another copy may use that network, also one whose deploy has not made its VMs yet.
+    copies = [f"copy {name}" for name in host_lock.other_copies(cfg)]
 
     uri = (cfg or {"libvirt": {"uri": "qemu:///system"}})["libvirt"]["uri"]
     try:
@@ -477,13 +501,13 @@ def clean_cmd(
                 lv.destroy(dom)
                 lv.undefine(dom)
             try:
-                others = sorted({d.name() for d in lv.conn.listAllDomains()} - set(domains))
+                others = copies + sorted({d.name() for d in lv.conn.listAllDomains()} - set(domains))
             except Exception:  # noqa: BLE001 - cannot tell what else runs here: keep the network
                 others = ["(unknown: libvirt could not list domains)"]
             if others and not do_force_net:
                 console.print(
                     f"  [yellow]keep[/yellow]     libvirt default network "
-                    f"[dim](other VMs exist: {', '.join(others[:5])})[/dim]"
+                    f"[dim](still in use: {', '.join(others[:5])})[/dim]"
                 )
             else:
                 if others and do_force_net:
@@ -505,11 +529,11 @@ def clean_cmd(
                 capture_output=True, text=True, check=False
             )
             all_names = [n.strip() for n in res.stdout.splitlines() if n.strip()]
-            others = sorted(set(all_names) - set(domains))
+            others = copies + sorted(set(all_names) - set(domains))
             if others and not do_force_net:
                 console.print(
                     f"  [yellow]keep[/yellow]     libvirt default network "
-                    f"[dim](other VMs exist: {', '.join(others[:5])})[/dim]"
+                    f"[dim](still in use: {', '.join(others[:5])})[/dim]"
                 )
             else:
                 if others and do_force_net:

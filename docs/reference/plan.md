@@ -1011,7 +1011,8 @@ gets its own; operator secrets stay in `~/.rodeo/secrets.yaml`.
 `rodeo instances new <profile> --count N` seeds numbered labs, `rodeo instances
 up` deploys them one after another, `rodeo instances list` shows them (plus how
 many more fit in this host's free RAM and disk), and `rodeo instances clean`
-removes them.
+removes them. The copies count as one rodeo, so they
+[share a bare-metal host](../runbook.md#this-host-already-runs-lab-exit-75) that refuses any other lab.
 
 In addon sections, `${node_fqdn:<vm>}` and `${node_ip:<vm>}` stand for that lab's
 own node. `lab_in_a_box.dns_aliases: {<vm>: [name, ...]}` adds names a node answers

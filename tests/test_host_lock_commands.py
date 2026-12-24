@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import contextlib
 import json
+import subprocess
+import sys
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -15,6 +18,7 @@ from rodeo.commands import deploy as deploy_mod
 from rodeo.commands import status as status_mod
 from rodeo.commands import up_cmd as up_mod
 from rodeo.config import ConfigError
+from rodeo.providers import remote_host, remote_up
 
 OWNER = "ana@suse.com"
 
@@ -63,6 +67,10 @@ def _take(lab="lab1", owner=OWNER, co=()):
         pass
 
 
+def _entry(record, copy="lab1"):
+    return record["copies"][copy]
+
+
 def _run(*args):
     return CliRunner().invoke(cli, [str(a) for a in args])
 
@@ -77,9 +85,9 @@ def test_deploy_holds_the_host_and_records_the_plans_co_owners(host, monkeypatch
                         lambda *a, **k: seen.update(host_lock.read_record()) or 3)
     res = _deploy(_lab(host, lab={"co_owners": ["carl@suse.com"]}))
     assert res.exit_code == 3, res.output
-    assert host_lock.running_pid(seen) and seen["log"].endswith("lab1.log")
+    assert host_lock.running_pid(_entry(seen)) and _entry(seen)["log"].endswith("lab1.log")
     after = host_lock.read_record()  # a failed deploy keeps the host
-    assert (after["lab"], after["owner"], after["co_owners"], after["pid"]) == (
+    assert (after["lab"], after["owner"], after["co_owners"], _entry(after)["pid"]) == (
         "lab1", OWNER, ["carl@suse.com"], None)
 
 
@@ -120,11 +128,11 @@ def test_up_holds_the_host_until_content_and_player_are_done(host, monkeypatch):
     monkeypatch.setattr(up_mod, "_ensure_aws_cli", lambda *a: None)
     monkeypatch.setattr(up_mod, "_apply_content", lambda *a: None)
     monkeypatch.setattr(up_mod, "_install_player",
-                        lambda *a: running.append(host_lock.running_pid(host_lock.read_record())))
+                        lambda *a: running.append(host_lock.running_pid(_entry(host_lock.read_record()))))
     with pytest.raises(SystemExit) as end:
         up_mod._deploy(_lab(host), assume_yes=True)
     assert end.value.code == 0 and running[0]
-    assert host_lock.running_pid(host_lock.read_record()) is None
+    assert host_lock.running_pid(_entry(host_lock.read_record())) is None
 
 
 def test_clean_frees_the_host(host):
@@ -175,7 +183,8 @@ def test_status_shows_the_host_and_is_never_blocked(host, monkeypatch):
     text = _run("status", "--config-dir", lab)
     assert text.exit_code == 0 and "lab2" in text.output and "bob@suse.com" in text.output
     out = json.loads(_run("status", "--output", "json", "--config-dir", lab).output)
-    assert (out["host"]["lab"], out["host"]["owner"], out["host"]["pid"]) == ("lab2", "bob@suse.com", None)
+    assert (out["host"]["lab"], out["host"]["owner"]) == ("lab2", "bob@suse.com")
+    assert _entry(out["host"], "lab2")["pid"] is None
     host_lock.record_path().write_text("]broken")
     assert _run("status", "--config-dir", lab).exit_code == 0
 
@@ -260,7 +269,7 @@ def test_a_deploy_that_starts_during_the_clean_prompt_stops_clean(host, monkeypa
     monkeypatch.setattr(clean_mod, "_destroy_lever_stacks", lambda *a, **k: pytest.fail("clean went on"))
     res = _run("clean", "--hard", "--config-dir", _lab(host))
     assert res.exit_code == 75 and "deploy" in res.output
-    assert host_lock.running_pid(host_lock.read_record())  # the deploy still holds the host
+    assert host_lock.running_pid(_entry(host_lock.read_record()))  # the deploy still holds the host
     deploys[0].__exit__(None, None, None)
 
 
@@ -291,12 +300,12 @@ def test_a_clean_that_fails_lets_go_of_the_host_but_keeps_the_lab(host, monkeypa
     monkeypatch.setattr(clean_mod, "_destroy_lever_stacks", boom)
     assert _run("clean", "--yes", "--hard", "--config-dir", _lab(host)).exit_code == 1
     record = host_lock.read_record()
-    assert record["lab"] == "lab1" and record["pid"] is None
+    assert record["lab"] == "lab1" and _entry(record)["pid"] is None
 
 
 @pytest.mark.parametrize("rc", [1, 0])
 def test_a_failed_lab_in_a_box_destroy_keeps_the_host_and_lab_json(host, monkeypatch, rc):
-    _take()
+    _take(host_lock.Lab("lab1", "lab1", "lab-in-a-box"))
     lab = _lab(host)
     lab_json = lab / ".labinabox" / "lab.json"
     lab_json.parent.mkdir()
@@ -337,3 +346,252 @@ def test_the_env_owner_survives_the_tmux_re_exec(monkeypatch):
     monkeypatch.setattr(up_mod, "ensure_tmux_session", wrap)
     _run("up")
     assert argv[-1] == f"--owner={OWNER}"
+
+
+# --- numbered copies (second round) ---------------------------------------------------------
+
+def _copy(n, lab_dir=None, rodeo="smlm-workshop"):
+    cfg = {"name": f"{rodeo}-{n}" if n else rodeo, "type": "lab-in-a-box", "instance": n}
+    return {**cfg, "config_dir": str(lab_dir)} if lab_dir else cfg
+
+
+def _hold(cfg):
+    with host_lock.hold_for_deploy(cfg):
+        pass
+
+
+def _lab_json(lab_dir):
+    path = lab_dir / ".labinabox" / "lab.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"nodes": {}}))
+    return path
+
+
+@pytest.fixture
+def clean_copy(host, monkeypatch):
+    """Run clean for a lab-in-a-box cfg whose destroy succeeds, as on a host without its lab.json."""
+    monkeypatch.setattr(clean_mod, "_destroy_labinabox_lab", lambda cfg: True)
+
+    def run(cfg, *args):
+        full = {"storage": {"image_dir": str(host / "images")},
+                "libvirt": {"uri": "qemu:///system"}, **cfg}
+        monkeypatch.setattr(clean_mod, "load_config", lambda *a, **k: full)
+        return _run("clean", "--yes", "--hard", *args)
+
+    return run
+
+
+def test_the_record_keeps_each_copys_directory_and_log(host):
+    _hold(_copy(1, host / "one"))
+    _hold(_copy(2, host / "two"))
+    copies = host_lock.read_record()["copies"]
+    assert [c["dir"] for c in copies.values()] == [str(host / "one"), str(host / "two")]
+    assert copies["smlm-workshop-2"]["log"].endswith("smlm-workshop-2.log")
+
+
+def test_two_copies_cannot_share_a_directory(host):
+    _hold(_copy(1, host / "one"))
+    with pytest.raises(host_lock.HostBusy, match="own directory"):
+        _hold(_copy(2, host / "one"))
+
+
+def test_a_lab_of_another_type_with_the_same_name_is_another_rodeo():
+    _hold(_copy(0))
+    with pytest.raises(host_lock.HostBusy):
+        _hold({"name": "smlm-workshop", "type": "rancher"})
+
+
+def test_a_clean_from_another_directory_never_frees_the_copy(host, clean_copy):
+    _lab_json(host / "one")
+    _hold(_copy(1, host / "one"))
+    with pytest.raises(host_lock.HostBusy, match="one"):
+        _hold(_copy(1, host / "two"))
+    for args in ([], ["--all"]):
+        res = clean_copy(_copy(1, host / "two"), *args)
+        assert str(host / "one") in res.output and host_lock.read_record() is not None
+    assert clean_copy(_copy(1, host / "one"), "--all").exit_code == 0
+    assert host_lock.read_record() is None
+
+
+def test_clean_all_from_one_copy_keeps_the_host_for_the_others_and_says_where(host, clean_copy):
+    _hold(_copy(1, host / "one"))
+    _hold(_copy(2, host / "two"))
+    res = clean_copy(_copy(1, host / "one"), "--all")
+    assert list(host_lock.read_record()["copies"]) == ["smlm-workshop-2"]
+    assert f"smlm-workshop-2: run `rodeo clean` in {host / 'two'}" in res.output
+
+
+def test_a_copy_being_cleaned_cannot_deploy_but_another_can(host, monkeypatch, clean_copy):
+    _hold(_copy(1))
+    seen = []
+
+    def destroy(cfg):
+        for n in (1, 3):  # 3 is not in the record yet
+            try:
+                _hold(_copy(n))
+                seen.append(n)
+            except host_lock.HostBusy as exc:
+                assert "a clean of lab" in str(exc)
+        return True
+
+    monkeypatch.setattr(clean_mod, "_destroy_labinabox_lab", destroy)
+    assert clean_copy(_copy(1)).exit_code == 0 and seen == [3]
+    seen.clear()
+    clean_copy(_copy(3), "--all")
+    assert seen == []
+
+
+def test_a_clean_of_a_copy_the_record_does_not_know_holds_it_too(host, monkeypatch, clean_copy):
+    _hold(_copy(1))
+
+    def destroy(cfg):
+        with pytest.raises(host_lock.HostBusy):
+            _hold(_copy(2))
+        return True
+
+    monkeypatch.setattr(clean_mod, "_destroy_labinabox_lab", destroy)
+    assert clean_copy(_copy(2)).exit_code == 0
+    assert list(host_lock.read_record()["copies"]) == ["smlm-workshop-1"]
+
+
+def test_cleaning_one_copy_keeps_the_default_network_for_the_others(host, clean_copy):
+    _hold(_copy(0))
+    _hold(_copy(1))
+    assert "copy smlm-workshop)" in clean_copy(_copy(1)).output  # instance 0 uses that network
+    assert "destroy  libvirt default network" in clean_copy(_copy(0)).output
+
+
+def test_status_lists_the_copies(host, monkeypatch):
+    monkeypatch.setattr(status_mod, "status_report", lambda cfg: {"vip": "", "vms": []})
+    _hold(_copy(1))
+    _hold(_copy(2))
+    out = _run("status", "--config-dir", _lab(host)).output
+    assert "smlm-workshop-1 deployed" in out and "smlm-workshop-2 deployed" in out
+
+
+# --- the probe of a remote host ---------------------------------------------------------------
+
+REMOTE = {"name": "lab1", "type": "rancher", "deployment_target": "remote",
+          "remote_host": {"host": "kvm-01"}}
+
+
+def _bash(*args):
+    # Popen: the host fixture replaces subprocess.run.
+    proc = subprocess.Popen(["bash", *args], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out, err = proc.communicate(timeout=30)
+    return proc.returncode, out, err
+
+
+@pytest.fixture
+def kvm_host(host, monkeypatch):
+    """The probe script runs for real, in bash, against this test's own record and HOME."""
+    fake = SimpleNamespace(sent=[], result=(0, "", ""), banner="Welcome to kvm-01\n")
+
+    def run_remote(_inv, _host, argv, **_kw):
+        if "rodeo up" in argv[-1]:
+            fake.sent.append(argv[-1])
+            rc, out, err = fake.result
+            return SimpleNamespace(rc=rc, ok=rc == 0, stdout=out, stderr=err)
+        rc, out, err = _bash("-c", argv[-1])
+        return SimpleNamespace(rc=rc, ok=rc == 0, stdout=fake.banner + out, stderr=err)
+
+    monkeypatch.setattr(remote_up, "run_remote", run_remote)
+    monkeypatch.setattr(remote_up, "host_lab_record_path", host_lock.record_path)
+    fake.up = lambda **kw: remote_host.execute_remote_up(REMOTE, **kw)
+    return fake
+
+
+@contextlib.contextmanager
+def _rodeo_process():
+    """A live process with rodeo in its command line."""
+    proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()", "rodeo"],
+                            stdin=subprocess.PIPE)
+    try:
+        yield proc.pid
+    finally:
+        proc.stdin.close()
+        proc.wait()
+
+
+def _set_pid(pid):
+    record = host_lock.read_record()
+    _entry(record)["pid"] = pid
+    host_lock.record_path().write_text(yaml.safe_dump(record))
+
+
+def test_the_probe_lets_a_free_host_and_a_redeploy_through(kvm_host):
+    kvm_host.up()
+    _take()
+    _set_pid(2 ** 22 + 1)  # a crashed deploy
+    kvm_host.up()
+    assert len(kvm_host.sent) == 2
+
+
+def test_the_probe_sees_a_deploy_started_on_the_host_itself(kvm_host):
+    _take()
+    with _rodeo_process() as pid:
+        _set_pid(pid)
+        with pytest.raises(host_lock.HostBusy, match=f"kvm-01: a deploy .*pid {pid}"):
+            kvm_host.up()
+    assert not kvm_host.sent
+
+
+def test_the_probe_reports_a_running_remote_deploy_as_detach_does_today(kvm_host, host):
+    logs = host / ".rodeo" / "logs"
+    logs.mkdir(parents=True)
+    with _rodeo_process() as pid:
+        (logs / "remote-up.pid").write_text(f"{pid} 77\n")
+        with pytest.raises(remote_up.AlreadyRunning) as err:
+            kvm_host.up(detach=True)
+        assert err.value.info == {"state": "already_running", "pid": pid, "host": "primary",
+                                  "log": str(logs / "remote-up.log")}
+        with pytest.raises(host_lock.HostBusy, match="already running"):
+            kvm_host.up()
+    assert not kvm_host.sent
+
+
+@pytest.mark.parametrize("text", ["", "]broken", "lab: lab1\n"])
+def test_an_unreadable_record_on_the_host_is_an_error(kvm_host, text):
+    path = host_lock.record_path()
+    path.parent.mkdir()
+    path.write_text(text)
+    with pytest.raises(ConfigError, match="host record"):
+        kvm_host.up()
+    path.unlink()
+    path.symlink_to("nowhere")
+    with pytest.raises(ConfigError, match="could not read the host record"):
+        kvm_host.up()
+    assert not kvm_host.sent
+
+
+def test_the_hosts_own_refusal_is_passed_on(kvm_host):
+    said = "this host already runs lab 'lab2' (owner bob@suse.com)"
+    kvm_host.result = (75, f"some log\nError: {said}\nAWS_UP_EXIT:75\n", "Warning: ssh noise\n")
+    with pytest.raises(host_lock.HostBusy) as err:
+        kvm_host.up()
+    assert str(err.value) == f"kvm-01: {said}"
+
+
+def test_a_host_with_an_older_rodeo_says_to_update_it(kvm_host):
+    kvm_host.result = (2, "Error: No such option: --owner\nAWS_UP_EXIT:2\n", "")
+    with pytest.raises(ConfigError, match="self-update"):
+        kvm_host.up()
+
+
+@pytest.mark.parametrize("detach", [False, True])
+def test_up_exits_75_when_the_remote_host_is_busy(host, monkeypatch, kvm_host, detach):
+    _take("lab2", "bob@suse.com")
+    lab = _lab(host, deployment_target="remote", remote_host={"host": "kvm-01"})
+    res = _run("up", "--yes", "--no-tmux", "--dir", lab, *(["--detach"] if detach else []))
+    assert res.exit_code == 75, res.output
+    assert "kvm-01" in res.output and "bob@suse.com" in res.output and not kvm_host.sent
+
+
+def test_the_owner_reaches_rodeo_up_inside_the_player_job():
+    script = remote_up.remote_up_script(lab_dir="/l", profile=None, target="baremetal",
+                                        owner="Ana O'Neil", player="rodeo player setup")
+    assert _bash("-n", "-c", script)[0] == 0
+    job = next(ln for ln in script.split("; ") if ln.startswith("sh -c "))
+    seen = _bash("-c", "rodeo() { printf '<%s>' \"$@\"; }; export -f rodeo; "
+                 + job.split(" </dev/null")[0].replace("sh -c", "bash -c", 1))[1]
+    assert "<--owner=Ana O'Neil>" in seen and "<player>" in seen

@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 import yaml
 
+from .. import host_lock
 from ..config import ConfigError
 from ..deployment import hostjob, lifecycle, stores
 from ..fleet.inventory import FleetHost, FleetInventory
@@ -23,7 +24,7 @@ from ..install_source import (
     default_install_url,
     resolve_install_source,
 )
-from ..paths import rodeo_secrets_path, rodeo_state_dir
+from ..paths import host_lab_record_path, rodeo_secrets_path, rodeo_state_dir
 from ..player import deploy as player_deploy
 from ..ssh_key import resolve_ssh_identity
 from . import deadman
@@ -305,6 +306,7 @@ def remote_up_script(
     log_name: str | None = None,
     player: str = "",
     preregister: bool = False,
+    owner: str = "",
 ) -> str:
     """Bootstrap + remote ``rodeo up --target aws`` (phases still run as baremetal).
 
@@ -351,6 +353,9 @@ def remote_up_script(
     *preregister*: the shipped tar carries the plan's registration (see
     preregister_fragment): the host is registered before the bootstrap installs rodeo with
     zypper. Requires *ship_plan*. Without it the script is byte for byte as before.
+
+    *owner*: who deploys, for the record a bare-metal host keeps (rodeo.host_lock). Cloud
+    hosts keep none and get no owner.
     """
     if preregister and not ship_plan:
         raise ConfigError("registration: the host is registered from the shipped plan, "
@@ -373,6 +378,8 @@ def remote_up_script(
     if profile:
         profile_bits = f"--profile {shlex.quote(profile)} "
     up = f"rodeo up --yes --no-tmux {profile_bits}--dir {lab} --target {remote_target}"
+    if owner:
+        up += f" --owner={shlex.quote(owner)}"
     if player:
         # One command for the job's redirections to apply to: the log and the exit code
         # must cover both steps, not only the last.
@@ -643,6 +650,99 @@ def host_arch(cfg: dict[str, Any], inv: FleetInventory, fh: FleetHost, target: s
     return arch
 
 
+# What host_probe_script prints before the host's record, or instead of it.
+_RECORD_MARK = "RODEO_HOST_RECORD"
+_FREE_MARK = "RODEO_HOST_FREE"
+_ALIVE_MARK = "RODEO_HOST_ALIVE"
+
+
+def host_probe_script(base: str, record: str) -> str:
+    """Shell that reports, and changes nothing: the running deploy of *base*'s pid file
+    (hostjob's guard, same marker), the live rodeo pids of the host record, then the record."""
+    rec_q = shlex.quote(record)
+    return (
+        "set -eu; "
+        f'log="$HOME/.rodeo/logs/{base}-up.log"; pidf="$HOME/.rodeo/logs/{base}-up.pid"; '
+        'alive() { kill -0 "$1" 2>/dev/null && grep -qa rodeo "/proc/$1/cmdline" 2>/dev/null; }; '
+        'p=""; if [ -s "$pidf" ]; then read -r p _ <"$pidf" || true; fi; '
+        'if [ -n "$p" ] && alive "$p"; then '
+        f"printf '{hostjob.UP_RUNNING} pid=%s log=%s\\n' \"$p\" \"$log\"; fi; "
+        f"if [ ! -e {rec_q} ] && [ ! -L {rec_q} ]; then echo {_FREE_MARK}; exit 0; fi; "
+        f"text=$(cat {rec_q}); "
+        "for p in $(printf '%s\\n' \"$text\" | sed -n 's/^ *pid: \\([0-9][0-9]*\\)$/\\1/p'); do "
+        f'if alive "$p"; then echo "{_ALIVE_MARK} $p"; fi; done; '
+        f"echo {_RECORD_MARK}; printf '%s\\n' \"$text\""
+    )
+
+
+def refuse_busy_host(
+    cfg: dict[str, Any],
+    inv: FleetInventory,
+    fh: FleetHost,
+    *,
+    owner: str,
+    base: str,
+    lab_dir: str,
+    detach: bool,
+) -> None:
+    """Refuse the deploy before anything is sent to an operator's own host.
+
+    HostBusy (exit 75) when its record or a running deploy refuses *owner*; with *detach* a
+    running deploy is AlreadyRunning, as from the deploy script itself. A record that cannot
+    be read is a ConfigError. The host's own ``rodeo up`` checks again when it takes the host.
+    """
+    path = str(host_lab_record_path())
+    result = run_remote(inv, fh, ["sudo", "-n", "bash", "-lc", host_probe_script(base, path)], timeout=60)
+    out = result.stdout or ""
+    if not result.ok:
+        raise ConfigError(
+            f"could not read the host record {path} on {fh.public_ip} (exit {result.rc}): "
+            f"{(result.stderr or out).strip()[-500:]}\n"
+            f"Check that {inv.defaults['ssh_user']} can log in there and has passwordless sudo."
+        )
+    lines = out.splitlines()
+    running = next((ln for ln in lines if ln.startswith(f"{hostjob.UP_RUNNING} ")), None)
+    info = hostjob.marker_fields(running, hostjob.UP_RUNNING) if running else None
+    if info and detach:
+        raise AlreadyRunning({"state": "already_running", **info, "host": fh.id})
+
+    text = out
+    if _FREE_MARK in lines:
+        text = ""
+    elif _RECORD_MARK in lines:  # a login banner may come first
+        text = "\n".join(lines[lines.index(_RECORD_MARK) + 1:])
+    lab = host_lock.lab_of(cfg)._replace(dir=lab_dir)
+    try:
+        # No record is kept there for a lab whose VMs run somewhere else.
+        if (text.strip() or _RECORD_MARK in lines) and not host_lock.vms_not_local(cfg):
+            record = host_lock.parse_record(text, f"{path} on {fh.public_ip}")
+            pids = {ln.split(" ", 1)[1] for ln in lines if ln.startswith(f"{_ALIVE_MARK} ")}
+
+            def alive(pid: int) -> bool:
+                return str(pid) in pids
+
+            host_lock.refuse_owner_or_rodeo(record, lab, owner, alive)
+            if not info:
+                host_lock.refuse_deploy(record, lab, owner, alive)
+        if info:
+            raise host_lock.HostBusy(
+                f"rodeo up is already running on this host (pid {info.get('pid')}). "
+                f"Follow it there with: sudo tail -f {info.get('log')}"
+            )
+    except host_lock.HostBusy as exc:
+        raise host_lock.HostBusy(f"{fh.public_ip}: {exc.message}") from None
+
+
+def _refusal_text(stdout: str | None, stderr: str | None) -> str:
+    """What the host said when it refused a deploy, without the log around it."""
+    lines = [ln.strip() for ln in f"{stdout or ''}\n{stderr or ''}".splitlines()
+             if ln.strip() and not ln.startswith(hostjob.UP_EXIT)]
+    said = [ln for ln in lines if ln.startswith(("Error: ", "rodeo up is already running"))]
+    if said:
+        return said[-1].removeprefix("Error: ")
+    return "\n".join(lines)[-1500:] or "the host refused the deploy (exit 75)"
+
+
 def run_remote_up(
     cfg: dict[str, Any],
     host: ProvisionedHost,
@@ -659,6 +759,7 @@ def run_remote_up(
     detach: bool = False,
     player: str = "",
     arch: str | None = None,
+    owner: str = "",
 ) -> dict[str, Any] | None:
     """SSH to the provisioned host and run ``rodeo up`` as baremetal.
 
@@ -673,6 +774,10 @@ def run_remote_up(
     With *detach* it returns once the host has started the deploy:
     ``{"state": "started", "pid", "start", "log", "host"}``, or
     ``{"state": "already_running", ...}`` (raised as AlreadyRunning, exit 75).
+
+    *owner* is for a host the operator owns (``deployment_target: remote``): it is asked
+    first whether it is free for them (see refuse_busy_host), and its refusal of the deploy
+    is a HostBusy. Cloud targets send none and are not asked.
     """
     inv, fh = _fleet_inventory_for(
         cfg, host, ssh_user=ssh_user, identity_file=identity_file, lab_dir=lab_dir,
@@ -680,6 +785,9 @@ def run_remote_up(
     provider_cfg = _provider_cfg(cfg)
     lab_dir = str(lab_dir or provider_cfg.get("lab_dir") or DEFAULT_LAB_DIR)
     install_url, resolved_ref = resolve_install_source(provider_cfg, ref=ref)
+    if owner:
+        refuse_busy_host(cfg, inv, fh, owner=owner, base=_log_base(log_name or target),
+                         lab_dir=lab_dir, detach=detach)
     prereg = preregister_payload(cfg, arch or host_arch(cfg, inv, fh, target))
     script = remote_up_script(
         lab_dir=lab_dir,
@@ -692,6 +800,7 @@ def run_remote_up(
         log_name=log_name,
         player=player,
         preregister=prereg is not None,
+        owner=owner,
     )
     extra: dict[str, Any] = {}
     if plan_dir is not None:
@@ -714,6 +823,10 @@ def run_remote_up(
         info = hostjob.reported_detached(result.ok, result.stdout)
         if info is not None:
             return {"state": "started", **info, "host": host.id}
+    refused = str(host_lock.HostBusy.exit_code)
+    if owner and refused in (str(result.rc), hostjob.followed_exit_code(result.stdout or "")):
+        raise host_lock.HostBusy(
+            f"{host.public_ip}: {_refusal_text(result.stdout, result.stderr)}")
     if not result.ok:
         # Prefer stdout: the remote streams rodeo's own log there, while stderr
         # often holds only ssh noise ("Permanently added … to known hosts"),
@@ -730,6 +843,11 @@ def run_remote_up(
                 f"`sudo tail -f /root/.rodeo/logs/{_log_base(log_name or target)}-up.log` "
                 "there; re-running "
                 "rodeo up refuses to start a second deploy while it runs."
+            )
+        if owner and "No such option: --owner" in msg:
+            raise ConfigError(
+                f"the rodeo-cli on {host.public_ip} is too old to record who owns its lab. "
+                "Update it there with `rodeo self-update`, or deploy with --ref."
             )
         who = "the AMI's login user" if target == "aws" else f"{inv.defaults['ssh_user']} on the host"
         raise ConfigError(

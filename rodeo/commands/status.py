@@ -71,14 +71,19 @@ def status_cmd(
     if not cloud:
         host_record = _host_record()
         if host_record and output_fmt != "json":  # before the plan: also shown outside a lab
-            console.print(f"\n  [bold]Host[/bold]  {escape(host_lock.describe(host_record))}")
+            console.print(f"\n  [bold]Host[/bold]  {escape(host_lock.describe(host_record))}", soft_wrap=True)
     cfg = load_config(config_path, params=params, paramfile=paramfile, config_dir=config_dir)
     if cloud:
         _cloud_status(cfg, lines, output_fmt)
         return
     report = status_report(cfg)
     if host_record:
-        report["host"] = {**host_record, "pid": host_lock.running_pid(host_record)}
+        report["host"] = {
+            **host_record,
+            "pid": host_lock.running_pid(host_record),
+            "copies": {name: {**entry, "pid": host_lock.running_pid(entry)}
+                       for name, entry in host_record["copies"].items()},
+        }
 
     if output_fmt == "json":
         click.echo(json.dumps(report, indent=2, sort_keys=True))
@@ -133,7 +138,7 @@ def status_cmd(
 
 
 def _host_record() -> dict | None:
-    """The lab this host runs. Status is never blocked: a bad record is only a warning."""
+    """The rodeo this host runs. Status is never blocked: a bad record is only a warning."""
     try:
         return host_lock.read_record()
     except ConfigError as exc:

@@ -202,12 +202,13 @@ def describe(record: dict[str, Any], alive: Callable[[int], bool] = pid_alive) -
 
 @contextlib.contextmanager
 def _exclusive() -> Iterator[None]:
-    """Serialise read-check-write. Locks the folder itself, so no lock file is left behind."""
+    """Serialise read-check-write, on a file only root can open: any user can open the
+    folder or the record, and a flock on those would let them stall every deploy."""
     folder = record_path().parent
     if not folder.is_dir():
         folder.mkdir(parents=True, exist_ok=True)
         folder.chmod(0o755)  # `rodeo status` reads the record as a plain user
-    fd = os.open(folder, os.O_RDONLY)
+    fd = os.open(folder / "host-lab.lock", os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield

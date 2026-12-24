@@ -79,7 +79,7 @@ def test_release_frees_the_host_only_for_its_owners(record):
 def test_the_record_is_written_whole(record):
     with host_lock.acquire("lab1", "ana@suse.com"):
         pass
-    assert [p.name for p in record.parent.iterdir()] == [record.name]
+    assert {p.name for p in record.parent.iterdir()} == {record.name, "host-lab.lock"}
 
 
 def test_owner_comes_from_env_then_the_user_setting(tmp_path, monkeypatch):

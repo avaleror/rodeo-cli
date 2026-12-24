@@ -727,3 +727,18 @@ def test_nothing_is_sent_for_a_copy_deployed_from_another_directory(host, monkey
     lab_json.unlink()  # already cleaned there: the copy may move
     up(new)
     assert len(kvm_host.sent) == 2
+
+
+def test_a_plain_user_cannot_hold_the_lock_that_deploys_wait_for():
+    import fcntl
+
+    _take()
+    folder = os.open(host_lock.record_path().parent, os.O_RDONLY)  # what any local user can open
+    try:
+        fcntl.flock(folder, fcntl.LOCK_EX)
+        with host_lock._exclusive():
+            readable = [p.name for p in host_lock.record_path().parent.iterdir()
+                        if p.stat().st_mode & 0o077]
+    finally:
+        os.close(folder)
+    assert readable == [host_lock.record_path().name]

@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.52.0](https://github.com/avaleror/rodeo-cli/compare/v0.51.0...v0.52.0) (2026-12-24)
+
+
+### Features
+
+* **profiles:** read each bundled lab's label, RAM need and cloud sizes from its folder ([#484](https://github.com/avaleror/rodeo-cli/issues/484)) ([#500](https://github.com/avaleror/rodeo-cli/issues/500)) ([4526101](https://github.com/avaleror/rodeo-cli/commit/452610162fee60ff2357482fee969199ac104a7c))
+
+
+### Bug Fixes
+
+* **clean:** remove only VMs that carry rodeo's mark ([#474](https://github.com/avaleror/rodeo-cli/issues/474)) ([#496](https://github.com/avaleror/rodeo-cli/issues/496)) ([87ac58b](https://github.com/avaleror/rodeo-cli/commit/87ac58b731b63b866880889f3d519291148711a4))
+* **cli:** build profile and target help from the registries ([#486](https://github.com/avaleror/rodeo-cli/issues/486)) ([#491](https://github.com/avaleror/rodeo-cli/issues/491)) ([c9d0f8c](https://github.com/avaleror/rodeo-cli/commit/c9d0f8ccfea32fb08fce3c889c7ee66082845352))
+* **config:** treat a host-wide secrets path the user may not inspect as absent ([#477](https://github.com/avaleror/rodeo-cli/issues/477)) ([#489](https://github.com/avaleror/rodeo-cli/issues/489)) ([2e5b5e3](https://github.com/avaleror/rodeo-cli/commit/2e5b5e3fff498f40e144dd284451fc9f9c01323c))
+* **deploy:** one rodeo per bare-metal host, with owner and co-owners ([#476](https://github.com/avaleror/rodeo-cli/issues/476)) ([#502](https://github.com/avaleror/rodeo-cli/issues/502)) ([e8cdbcf](https://github.com/avaleror/rodeo-cli/commit/e8cdbcfcc319fb71f233969a00c962cfadd715c5))
+* **plan:** list only the artifacts and the network the lab's profile uses ([#478](https://github.com/avaleror/rodeo-cli/issues/478)) ([#498](https://github.com/avaleror/rodeo-cli/issues/498)) ([1ad44b1](https://github.com/avaleror/rodeo-cli/commit/1ad44b13d22ed355c1b1340cef67351cb8b5c4c6))
+* **plan:** say that deploy will not recreate a missing VM on the ansible provisioner ([#479](https://github.com/avaleror/rodeo-cli/issues/479)) ([#499](https://github.com/avaleror/rodeo-cli/issues/499)) ([4d2dda6](https://github.com/avaleror/rodeo-cli/commit/4d2dda69b234caf30797efa9865bc50fca9d9b33))
+* **plan:** show phases that run every time apart from pending ones ([#480](https://github.com/avaleror/rodeo-cli/issues/480)) ([#501](https://github.com/avaleror/rodeo-cli/issues/501)) ([554d8c0](https://github.com/avaleror/rodeo-cli/commit/554d8c0047b72cb43bb4efc114735a69dae31762))
+* **state:** write the lab state file whole or not at all ([#475](https://github.com/avaleror/rodeo-cli/issues/475)) ([#494](https://github.com/avaleror/rodeo-cli/issues/494)) ([c686fcf](https://github.com/avaleror/rodeo-cli/commit/c686fcf6b68893dc997c0197fa9fc38895ab6028))
+
+
+### Documentation
+
+* bring ROADMAP, CONTEXT and README up to v0.51 ([#487](https://github.com/avaleror/rodeo-cli/issues/487)) ([#492](https://github.com/avaleror/rodeo-cli/issues/492)) ([0c94726](https://github.com/avaleror/rodeo-cli/commit/0c94726e3b09300f9e1fc1f16163da7702585857))
+* **custom-rodeos:** name the bundled plans that do not use lever ([#495](https://github.com/avaleror/rodeo-cli/issues/495)) ([#497](https://github.com/avaleror/rodeo-cli/issues/497)) ([8f49309](https://github.com/avaleror/rodeo-cli/commit/8f493092d3b84b6adb7b114586f9d29cad60c694))
+
 ## [0.51.0](https://github.com/avaleror/rodeo-cli/compare/v0.50.1...v0.51.0) (2026-12-19)
 
 

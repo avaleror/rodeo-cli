@@ -381,7 +381,7 @@ lab:
 rodeo clean
 ```
 
-`rodeo clean --all` 也會釋出主機，同樣只限這些人，但任何副本正在部署或清除時都不能執行。對於 lab-in-a-box lab，它只會移除你執行指令時所在目錄的那個副本。如果還有其他副本，主機會維持佔用，clean 會列出每個副本，以及要在哪個目錄執行 `rodeo clean`。部署失敗時主機仍會被佔用，因為 VM 可能還在。如果 clean 之後還留有該 lab 的 VM，它會顯示訊息，主機也會維持佔用：請排除原因後再執行一次。如果 lab-in-a-box lab 遺失了 `.labinabox/lab.json`，clean 就無法移除它的 VM：它會列出找到的 VM，請先用 `virsh` 移除，再執行一次 clean。
+`rodeo clean --all` 也會釋出主機，同樣只限這些人，但任何副本正在部署或清除時都不能執行。對於 lab-in-a-box lab，它只會移除你執行指令時所在目錄的那個副本。如果還有其他副本，主機會維持佔用，clean 會列出每個副本，以及要在哪個目錄執行 `rodeo clean`。部署失敗時主機仍會被佔用，因為 VM 可能還在。如果 clean 之後還留有該 lab 的 VM，它會顯示訊息，主機也會維持佔用：請排除原因後再執行一次。部署後才從 plan 移除的 VM 也算在內：請把它加回 plan 再執行一次 clean，或執行 `rodeo clean --all`，它會移除主機上所有 rodeo 的 VM。如果 lab-in-a-box lab 遺失了 `.labinabox/lab.json`，clean 就無法移除它的 VM：它會列出找到的 VM，請先用 `virsh` 移除，再執行一次 clean。
 
 ---
 

@@ -358,13 +358,23 @@ def _free_host(cfg: dict | None, all_: bool, include_unmarked: bool, uri: str) -
             _print_copies_left(left)
             return
     else:
+        dropped: list[str] = []
         try:
-            vms = [vm for vm, _dom, _owner in _select_vms(cfg, all_, include_unmarked, uri)[0]]
+            left = _select_vms(cfg, all_, include_unmarked, uri)[0]
+            vms = [vm for vm, _dom, _owner in left]
+            if here and not all_:  # VMs with this lab's mark that its plan does not list (any more)
+                marked = _select_vms({"name": here.copy}, False, False, uri)[0]
+                dropped = sorted({dom for _vm, dom, _owner in marked} - {dom for _vm, dom, _owner in left})
         except Exception as exc:  # noqa: BLE001 - cannot tell: the host stays taken
             vms = [f"unknown, libvirt could not be read: {exc}"]
         if vms:
             console.print(f"[yellow]⚠  host not freed, VMs left: {escape(', '.join(vms))}. "
                           "Run rodeo clean again.[/yellow]")
+        if dropped:
+            console.print(f"[yellow]⚠  host not freed, VMs of this lab that its plan does not list: "
+                          f"{escape(', '.join(dropped))}. Put them back in the plan and clean again, or "
+                          "run `rodeo clean --all`, which removes every rodeo VM on this host.[/yellow]")
+        if vms or dropped:
             return
         freed = host_lock.release(None if all_ else here, owner)
     if freed:

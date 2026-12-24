@@ -654,11 +654,15 @@ def host_arch(cfg: dict[str, Any], inv: FleetInventory, fh: FleetHost, target: s
 _RECORD_MARK = "RODEO_HOST_RECORD"
 _FREE_MARK = "RODEO_HOST_FREE"
 _ALIVE_MARK = "RODEO_HOST_ALIVE"
+_ELSEWHERE_MARK = "RODEO_HOST_DEPLOYED_IN"
 
 
-def host_probe_script(base: str, record: str) -> str:
+def host_probe_script(base: str, record: str, lab_dir: str) -> str:
     """Shell that reports, and changes nothing: the running deploy of *base*'s pid file
-    (hostjob's guard, same marker), the live rodeo pids of the host record, then the record."""
+    (hostjob's guard, same marker), the live rodeo pids of the host record, its copies'
+    directories other than *lab_dir* that still have a lab.json, then the record."""
+    from ..engine.labinabox_phase import LAB_JSON_RELPATH
+
     rec_q = shlex.quote(record)
     return (
         "set -eu; "
@@ -671,6 +675,10 @@ def host_probe_script(base: str, record: str) -> str:
         f"text=$(cat {rec_q}); "
         "for p in $(printf '%s\\n' \"$text\" | sed -n 's/^ *pid: \\([0-9][0-9]*\\)$/\\1/p'); do "
         f'if alive "$p"; then echo "{_ALIVE_MARK} $p"; fi; done; '
+        # shortcut: a directory that YAML has to quote is not seen here; the host's own check is.
+        "printf '%s\\n' \"$text\" | sed -n 's/^ *dir: //p' | while IFS= read -r d; do "
+        f'if [ -e "$d/{LAB_JSON_RELPATH}" ] && ! [ "$d" -ef {shlex.quote(lab_dir)} ]; then '
+        f'echo "{_ELSEWHERE_MARK} $d"; fi; done; '
         f"echo {_RECORD_MARK}; printf '%s\\n' \"$text\""
     )
 
@@ -692,7 +700,7 @@ def refuse_busy_host(
     be read is a ConfigError. The host's own ``rodeo up`` checks again when it takes the host.
     """
     path = str(host_lab_record_path())
-    result = run_remote(inv, fh, ["sudo", "-n", "bash", "-lc", host_probe_script(base, path)], timeout=60)
+    result = run_remote(inv, fh, ["sudo", "-n", "bash", "-lc", host_probe_script(base, path, lab_dir)], timeout=60)
     out = result.stdout or ""
     if not result.ok:
         raise ConfigError(
@@ -724,6 +732,9 @@ def refuse_busy_host(
             host_lock.refuse_owner_or_rodeo(record, lab, owner, alive)
             if not info:
                 host_lock.refuse_deploy(record, lab, owner, alive)
+            where = record["copies"].get(lab.copy, {}).get("dir")
+            if lab.kind == host_lock.LAB_IN_A_BOX and f"{_ELSEWHERE_MARK} {where}" in lines:
+                host_lock.refuse_elsewhere(lab, where)
         if info:
             raise host_lock.HostBusy(
                 f"rodeo up is already running on this host (pid {info.get('pid')}). "

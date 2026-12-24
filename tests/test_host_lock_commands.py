@@ -22,6 +22,7 @@ from rodeo.config import ConfigError
 from rodeo.providers import remote_host, remote_up
 
 OWNER = "ana@suse.com"
+REAL_SELECT_VMS = clean_mod._select_vms  # the host fixture replaces it
 
 
 @pytest.fixture(autouse=True)
@@ -661,3 +662,68 @@ def test_the_owner_reaches_rodeo_up_inside_the_player_job():
     seen = _bash("-c", "rodeo() { printf '<%s>' \"$@\"; }; export -f rodeo; "
                  + job.split(" </dev/null")[0].replace("sh -c", "bash -c", 1))[1]
     assert "<--owner=Ana O'Neil>" in seen and "<player>" in seen
+
+
+# --- a VM the plan no longer lists, and a copy deployed from another directory ---------------
+
+def _marked(monkeypatch, domains, real_select):
+    """libvirt lists *domains* (name: the lab in rodeo's mark, or None); clean removes for real."""
+    class Conn:
+        def listAllDomains(self):
+            return [SimpleNamespace(name=lambda n=n: n) for n in list(domains)]
+
+        def lookupByName(self, name):
+            return SimpleNamespace(XMLDesc=lambda: name)
+
+    class Libvirt(contextlib.nullcontext):
+        def __init__(self, _uri):
+            super().__init__(self)
+            self.conn = Conn()
+
+        def undefine(self, name):
+            domains.pop(name, None)
+
+        def __getattr__(self, _name):
+            return lambda *a, **k: None
+
+    monkeypatch.setattr(clean_mod, "LibvirtDriver", Libvirt)
+    monkeypatch.setattr("rodeo.engine.libvirt.plan_from_domain_xml", domains.get)
+    monkeypatch.setattr(clean_mod, "_files_in_use", lambda _xml: set())
+    monkeypatch.setattr(clean_mod, "_select_vms", real_select)
+
+
+def test_clean_keeps_the_host_while_a_vm_dropped_from_the_plan_still_runs(host, monkeypatch):
+    domains = {"rancher": "lab1", "extra": "lab1", "theirs": "lab9", "unmarked": None}
+    _marked(monkeypatch, domains, REAL_SELECT_VMS)
+    _take()
+    lab = _lab(host, vms={"rancher": {}})
+    res = _run("clean", "--yes", "--hard", "--config-dir", lab)
+    said = " ".join(res.output.split())
+    assert "host not freed" in said and "extra" in said and "rodeo clean --all" in said
+    assert "rancher" not in domains and "extra" in domains
+    assert host_lock.read_record() is not None
+    del domains["extra"]  # other labs' and unmarked VMs do not keep the host
+    res = _run("clean", "--yes", "--hard", "--config-dir", lab)
+    assert res.exit_code == 0, res.output
+    assert host_lock.read_record() is None
+
+
+def test_nothing_is_sent_for_a_copy_deployed_from_another_directory(host, monkeypatch, kvm_host):
+    old, new = host / "one", host / "two"
+    lab_json = _lab_json(old)
+    _hold(_copy(1, old))
+
+    def up(lab_dir):
+        remote = {"host": "kvm-01", "lab_dir": str(lab_dir)}
+        remote_host.execute_remote_up(
+            {**_copy(1), "deployment_target": "remote", "remote_host": remote})
+
+    with pytest.raises(host_lock.HostBusy, match=f"kvm-01: .*from {old}"):
+        up(new)
+    assert not kvm_host.sent
+    new.symlink_to(old)  # the same directory by another path is not another directory
+    up(new)
+    new.unlink()
+    lab_json.unlink()  # already cleaned there: the copy may move
+    up(new)
+    assert len(kvm_host.sent) == 2

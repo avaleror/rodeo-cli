@@ -382,7 +382,7 @@ lab:
 rodeo clean
 ```
 
-`rodeo clean --all` also frees it, for the same people, but not while any copy deploys or is cleaned. For a lab-in-a-box lab it removes only the copy in whose directory you run it. If other copies are left, the host stays taken, and clean prints each one with the directory to run `rodeo clean` in. A failed deploy keeps the host, because its VMs may still be there. If clean leaves any of the lab's VMs behind, it says so and the host stays taken: fix the cause and run it again. If a lab-in-a-box lab lost its `.labinabox/lab.json`, clean cannot remove its VMs: it names the ones it finds, and you remove them with `virsh` before you run clean again.
+`rodeo clean --all` also frees it, for the same people, but not while any copy deploys or is cleaned. For a lab-in-a-box lab it removes only the copy in whose directory you run it. If other copies are left, the host stays taken, and clean prints each one with the directory to run `rodeo clean` in. A failed deploy keeps the host, because its VMs may still be there. If clean leaves any of the lab's VMs behind, it says so and the host stays taken: fix the cause and run it again. That includes a VM you took out of the plan after the deploy: put it back in the plan and clean again, or run `rodeo clean --all`, which removes every rodeo VM on the host. If a lab-in-a-box lab lost its `.labinabox/lab.json`, clean cannot remove its VMs: it names the ones it finds, and you remove them with `virsh` before you run clean again.
 
 ---
 

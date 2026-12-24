@@ -287,6 +287,12 @@ def deployed_elsewhere(entry: dict[str, Any], lab: Lab) -> str | None:
     return where
 
 
+def refuse_elsewhere(lab: Lab, where: str | None) -> None:
+    """Refuse a deploy of a copy that was deployed from *where*, another directory."""
+    if where:
+        raise HostBusy(f"'{lab.copy}' was deployed on this host from {where}: deploy or clean it there.")
+
+
 def check(lab: str | Lab, owner: str) -> dict[str, Any] | None:
     """Raise HostBusy when *owner* may not deploy *lab* here now; else the current record."""
     lab = _lab(lab)
@@ -294,9 +300,7 @@ def check(lab: str | Lab, owner: str) -> dict[str, Any] | None:
     if record is None:
         return None
     refuse_deploy(record, lab, owner)
-    where = deployed_elsewhere(record["copies"].get(lab.copy, {}), lab)
-    if where:
-        raise HostBusy(f"'{lab.copy}' was deployed on this host from {where}: deploy or clean it there.")
+    refuse_elsewhere(lab, deployed_elsewhere(record["copies"].get(lab.copy, {}), lab))
     return record
 
 

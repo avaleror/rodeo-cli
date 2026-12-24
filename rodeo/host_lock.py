@@ -165,6 +165,8 @@ def read_record() -> dict[str, Any] | None:
 
 def pid_alive(pid: int) -> bool:
     """*pid* is alive on this machine and still a rodeo process."""
+    if pid == os.getpid():
+        return True  # this process is rodeo, whatever its command line says
     try:
         return b"rodeo" in Path(f"/proc/{pid}/cmdline").read_bytes()
     except OSError:

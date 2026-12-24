@@ -35,6 +35,16 @@ def rodeo_system_secrets_path() -> Path:
     return Path("/etc/rodeo/secrets.yaml")
 
 
+def rodeo_user_config_path() -> Path:
+    """The user's own settings, e.g. ``owner:`` (rodeo.host_lock)."""
+    return rodeo_dir() / "config.yaml"
+
+
+def host_lab_record_path() -> Path:
+    """Which lab this host runs and who owns it (rodeo.host_lock); root's, for every user."""
+    return Path("/var/lib/rodeo/host-lab.yaml")
+
+
 def rodeo_trusted_sources_path() -> Path:
     """Obsolete per-string trust file from PR #178; only checked to warn about it."""
     return rodeo_dir() / "trusted-sources.yaml"

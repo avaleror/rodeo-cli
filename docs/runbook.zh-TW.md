@@ -345,6 +345,46 @@ rodeo up --profile <name>
 
 ---
 
+## 「This host already runs lab ...」（結束代碼 75） { #this-host-already-runs-lab-exit-75 }
+
+一台裸機主機一次只執行一個 rodeo。第一次部署會把 lab、擁有者、共同擁有者與部署時間記錄在 `/var/lib/rodeo/host-lab.yaml`。`rodeo status` 會在 `Host` 那一行顯示這些資訊。雲端主機不會有這份記錄。
+
+`rodeo instances new` 建立的編號副本（`smlm-workshop-1`、`smlm-workshop-2`）屬於同一個 rodeo。它們共用主機，可以同時部署，`rodeo status` 會逐一列出。請保留該指令寫入的名稱與 `instance:` 編號：lab-in-a-box lab 的名稱如果不是以自己的編號結尾，就會被視為另一個 lab。每個副本都需要自己的目錄。
+
+在下列情況，`rodeo deploy`、`rodeo up` 與 `rodeo clean` 會以結束代碼 75 停止，並指出是哪個 lab 與擁有者：
+
+- 主機已經在執行另一個 lab
+- 該 lab 或同一個副本的部署或 clean 仍在執行中（訊息會附上 pid，部署還會附上 log）
+- 你不是擁有者或共同擁有者
+
+沒有任何旗標可以略過這項檢查。
+
+**設定你的擁有者名稱。** 裸機部署必須要有。在主機上，以執行 rodeo 的使用者身分，在 `~/.rodeo/config.yaml` 加入一次即可：
+
+```yaml
+owner: you@example.com
+```
+
+`RODEO_OWNER` 會覆蓋這個檔案的設定，例如用在 CI。使用 `rodeo up --target remote` 時，擁有者來自筆電：請在筆電上設定，而不是在 KVM 主機上。指令會先詢問 KVM 主機，如果主機被佔用，會在送出任何東西之前以結束代碼 75 停止。若是在你自己的主機上執行 [fleet](fleet.md)，請在每台主機上，為 fleet 登入所用的使用者在 `~/.rodeo/config.yaml` 設定 `owner:`。
+
+**讓其他人可以重新部署或清除 lab。** 在 plan 中列出他們。這份清單會在擁有者部署時儲存：
+
+```yaml
+lab:
+  co_owners:
+    - teammate@example.com
+```
+
+**釋出主機。** 由擁有者或共同擁有者在 lab 目錄中執行。有多個副本時，請在每個副本的目錄中執行（或使用 `rodeo instances clean`），清除最後一個副本後才會釋出主機：
+
+```bash
+rodeo clean
+```
+
+`rodeo clean --all` 也會釋出主機，同樣只限這些人，但任何副本正在部署或清除時都不能執行。對於 lab-in-a-box lab，它只會移除你執行指令時所在目錄的那個副本。如果還有其他副本，主機會維持佔用，clean 會列出每個副本，以及要在哪個目錄執行 `rodeo clean`。部署失敗時主機仍會被佔用，因為 VM 可能還在。如果 clean 之後還留有該 lab 的 VM，它會顯示訊息，主機也會維持佔用：請排除原因後再執行一次。部署後才從 plan 移除的 VM 也算在內：請把它加回 plan 再執行一次 clean，或執行 `rodeo clean --all`，它會移除主機上所有 rodeo 的 VM。如果 lab-in-a-box lab 遺失了 `.labinabox/lab.json`，clean 就無法移除它的 VM：它會列出找到的 VM，請先用 `virsh` 移除，再執行一次 clean。
+
+---
+
 ## 收集支援套件 { #collect-a-support-bundle }
 
 ```bash

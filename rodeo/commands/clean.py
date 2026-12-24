@@ -13,6 +13,8 @@ import click
 from rich.console import Console
 from rich.markup import escape
 
+from .. import host_lock
+from ..host_lock import vms_not_local as _vms_not_local
 from ..engine.libvirt import LibvirtDriver, domain_name, domain_owners, looks_like_rodeo
 from ..config import UntrustedLab, load_config, provisioner
 from ..privilege import ensure_root, is_root
@@ -101,16 +103,6 @@ def _restore_default_network(uri: str) -> None:
         console.print("  [dim]start[/dim]    libvirt default network (stopped for lever, autostart back on)")
     except Exception as exc:
         console.print(f"[yellow]⚠  could not restore libvirt default network ({exc})[/yellow]")
-
-
-def _vms_not_local(cfg: dict | None) -> bool:
-    """A lab-in-a-box lab on a remote host or in the cloud keeps no VMs in local
-    libvirt: its own destroy removes them, so there is nothing local to judge."""
-    if not cfg or cfg.get("type") != "lab-in-a-box":
-        return False
-    from .. import labinabox_host as host
-
-    return bool(host.target(cfg)["host"] or host.cloud(cfg))
 
 
 def _labinabox_local_vms(cfg: dict | None) -> list[str] | None:
@@ -248,9 +240,31 @@ def _destroy_telco_extras(image_dir: Path) -> None:
             shutil.rmtree(d, ignore_errors=True)
 
 
-def _destroy_labinabox_lab(cfg: dict) -> None:
+def _labinabox_vms_gone(cfg: dict) -> bool:
+    """Whether none of the VMs *cfg* plans is on this host, for a lab whose lab.json is
+    missing: never written (the deploy failed early), already cleaned, or lost with VMs
+    still running. Unknown counts as not gone."""
+    from ..labinabox import build_lab_json
+
+    try:
+        planned = set(build_lab_json(cfg, skip_unsupported=True)[0]["nodes"])
+        with LibvirtDriver(cfg.get("libvirt", {}).get("uri", "qemu:///system")) as lv:
+            left = sorted(planned & {dom.name() for dom in lv.conn.listAllDomains()})
+    except Exception as exc:  # noqa: BLE001 - cannot tell: do not report the VMs as removed
+        console.print(f"  [yellow]⚠[/yellow]  no lab.json, and cannot tell whether this lab's VMs "
+                      f"are still on this host: {escape(str(exc))}")
+        return False
+    if left:
+        console.print(f"  [yellow]⚠[/yellow]  no lab.json, but these VMs are still on this host: "
+                      f"{escape(', '.join(left))}. Remove each with `virsh destroy <vm>` and "
+                      "`virsh undefine --nvram <vm>`.")
+    return not left
+
+
+def _destroy_labinabox_lab(cfg: dict) -> bool:
     """lab-in-a-box names its VMs by FQDN and owns their disks and DNS records:
-    let its own destroy_lab.py remove them, from the lab.json the deploy wrote."""
+    let its own destroy_lab.py remove them, from the lab.json the deploy wrote.
+    False when its VMs may still be there; lab.json then stays, so clean can run again."""
     from .. import labinabox_host as host
     from ..engine.labinabox_phase import LAB_JSON_RELPATH
     from ..labinabox_host import LIAB_BIN
@@ -267,19 +281,23 @@ def _destroy_labinabox_lab(cfg: dict) -> None:
                            check=False)
         if r.returncode != 0:
             console.print(f"  [yellow]⚠[/yellow]  remote destroy exited {r.returncode} (no lab of this plan there?)")
-        return
+        return r.returncode == 0
 
     lab_json = Path(cfg.get("config_dir") or cfg.get("plan_dir") or ".") / LAB_JSON_RELPATH
     destroy = LIAB_BIN / "destroy_lab.py"
-    if not (lab_json.is_file() and destroy.is_file()):
+    if not lab_json.is_file():
         console.print("  [dim]skip[/dim]     lab-in-a-box destroy (no deployed lab.json)")
-        return
+        return bool(host.cloud(cfg)) or _labinabox_vms_gone(cfg)
+    if not destroy.is_file():
+        console.print(f"  [yellow]⚠[/yellow]  lab-in-a-box destroy skipped: {destroy} is missing")
+        return False
     console.print(f"  [dim]destroy[/dim]  lab-in-a-box lab ({lab_json})")
     r = subprocess.run([str(destroy), str(lab_json)], check=False)
     if r.returncode != 0:
         console.print(f"  [yellow]⚠[/yellow]  destroy_lab.py exited {r.returncode}")
+        return False
     if host.effective_mode(cfg) == "existing":
-        return  # someone else's lab-in-a-box host: its network/firewall/hosts aren't ours
+        return True  # someone else's lab-in-a-box host: its network/firewall/hosts aren't ours
 
     spec = host.cloud(cfg)
     if spec:
@@ -292,7 +310,7 @@ def _destroy_labinabox_lab(cfg: dict) -> None:
             creds.unlink()
         (lab_json.parent.parent / NODES_RELPATH).unlink(missing_ok=True)
         lab_json.unlink()
-        return
+        return True
 
     # This lab's own host setup: port forwards, /etc/hosts block, and (instance > 0)
     # its own libvirt network. Other labs/instances on the host are left alone.
@@ -314,6 +332,60 @@ def _destroy_labinabox_lab(cfg: dict) -> None:
     if hosts.exists():
         hosts.write_text(host.replace_hosts_block(hosts.read_text(), cfg.get("name", "rodeo"), None))
     lab_json.unlink()
+    return True
+
+
+def _free_host(cfg: dict | None, all_: bool, include_unmarked: bool, uri: str) -> None:
+    """Drop what this clean removed from the host's record. Runs only after the lab-in-a-box
+    destroy of *cfg*, if it is such a lab, succeeded."""
+    record = host_lock.read_record()
+    if record is None:
+        return
+    here = host_lock.copy_here(record, cfg)
+    if not all_ and here is None:
+        return  # this clean removed another lab, or one somewhere else
+    owner = host_lock.owner_identity()
+    if record.get("type") == host_lock.LAB_IN_A_BOX:
+        # Its VMs carry no rodeo mark, so libvirt cannot tell whether they are gone: only
+        # this run's own destroy of a copy, from the directory it was deployed from, can.
+        entry = record["copies"].get(here.copy) if here else None
+        if entry is not None and not host_lock.deployed_elsewhere(entry, here):
+            freed = host_lock.release(here, owner)
+        else:
+            freed = False
+        left = None if freed else host_lock.read_record()
+        if left is not None:
+            _print_copies_left(left)
+            return
+    else:
+        dropped: list[str] = []
+        try:
+            left = _select_vms(cfg, all_, include_unmarked, uri)[0]
+            vms = [vm for vm, _dom, _owner in left]
+            if here and not all_:  # VMs with this lab's mark that its plan does not list (any more)
+                marked = _select_vms({"name": here.copy}, False, False, uri)[0]
+                dropped = sorted({dom for _vm, dom, _owner in marked} - {dom for _vm, dom, _owner in left})
+        except Exception as exc:  # noqa: BLE001 - cannot tell: the host stays taken
+            vms = [f"unknown, libvirt could not be read: {exc}"]
+        if vms:
+            console.print(f"[yellow]⚠  host not freed, VMs left: {escape(', '.join(vms))}. "
+                          "Run rodeo clean again.[/yellow]")
+        if dropped:
+            console.print(f"[yellow]⚠  host not freed, VMs of this lab that its plan does not list: "
+                          f"{escape(', '.join(dropped))}. Put them back in the plan and clean again, or "
+                          "run `rodeo clean --all`, which removes every rodeo VM on this host.[/yellow]")
+        if vms or dropped:
+            return
+        freed = host_lock.release(None if all_ else here, owner)
+    if freed:
+        console.print(f"  [dim]free[/dim]     host (it ran lab {escape(str(record['lab']))})")
+
+
+def _print_copies_left(record: dict) -> None:
+    console.print("[yellow]⚠  host not freed, it still runs:[/yellow]")
+    for name, entry in record["copies"].items():
+        where = entry.get("dir") or "its lab directory"
+        console.print(f"  {escape(name)}: run `rodeo clean` in {escape(str(where))}", soft_wrap=True)
 
 
 @click.command("clean")
@@ -325,6 +397,7 @@ def _destroy_labinabox_lab(cfg: dict) -> None:
 @click.option("--hard", is_flag=True, help="Hard destroy (skip graceful stop first). Default is to run stop logic for VMs if running, for clean stopped state before destroy/undefine.")
 @click.option("--refresh", is_flag=True, default=False, help="After cleaning, update rodeo-cli to the latest upstream code (same robust path as 'rodeo self-update'). Off by default so clean never changes the CLI version out from under you — important for pinned/Instruqt hosts.")
 @click.option("--include-unmarked", is_flag=True, help="Also remove VMs without rodeo's mark: the lab's planned names, or with --all any rodeo-like name. For labs made before rodeo marked its VMs.")
+@host_lock.owner_option
 def clean_cmd(
     config_path: str, config_dir: str | None, params: tuple[str, ...], paramfile: str | None, yes: bool, all: bool, force_network: bool, secrets: bool, hard: bool, refresh: bool,
     include_unmarked: bool,
@@ -338,7 +411,7 @@ def clean_cmd(
     Graceful stop integration: unless --hard, will first run stop logic (VMs via shutdown if running) for clean state before destroy. See stop_cmd.py and user docs.
     """
     if not is_root():
-        ensure_root(sys.argv[1:])
+        ensure_root(sys.argv[1:] + host_lock.owner_args())
 
     if config_dir is None:
         ctx = click.get_current_context()
@@ -361,6 +434,8 @@ def clean_cmd(
             if not all:
                 raise
             cfg = {"name": "default", "storage": {"image_dir": "/var/lib/libvirt/images"} }
+
+    host_lock.check_teardown(cfg, all)  # a stranger, or a running deploy, stops clean here
 
     image_dir = Path( (cfg or {}).get("storage", {}).get("image_dir", "/var/lib/libvirt/images") )
     uri0 = (cfg or {"libvirt": {"uri": "qemu:///system"}})["libvirt"]["uri"]
@@ -410,10 +485,13 @@ def clean_cmd(
             console.print("\n[bold red]This will destroy the VMs listed above, and the disks and ISOs for the current plan.[/bold red]")
         click.confirm("Continue?", abort=True)
 
+    # Until this command ends: a deploy started from here on is refused.
+    click.get_current_context().with_resource(host_lock.hold_for_teardown(cfg, all))
     console.print()
 
+    liab_gone = True
     if cfg and cfg.get("type") == "lab-in-a-box":
-        _destroy_labinabox_lab(cfg)
+        liab_gone = _destroy_labinabox_lab(cfg)
 
     # If not --hard, do graceful stop first (VMs via ACPI shutdown) so clean happens on stopped infra.
     # This ensures 'rodeo clean' (even without explicit 'rodeo stop') leaves clean state; --hard for immediate force.
@@ -443,6 +521,8 @@ def clean_cmd(
     # Prefer libvirt-python; fall back to virsh if it is not installed.
     # For --all or --force-network we destroy the network unconditionally (after VM cleanup).
     do_force_net = all or force_network
+    # Another copy may use that network, also one whose deploy has not made its VMs yet.
+    copies = [f"copy {name}" for name in host_lock.other_copies(cfg)]
 
     uri = (cfg or {"libvirt": {"uri": "qemu:///system"}})["libvirt"]["uri"]
     try:
@@ -452,13 +532,13 @@ def clean_cmd(
                 lv.destroy(dom)
                 lv.undefine(dom)
             try:
-                others = sorted({d.name() for d in lv.conn.listAllDomains()} - set(domains))
+                others = copies + sorted({d.name() for d in lv.conn.listAllDomains()} - set(domains))
             except Exception:  # noqa: BLE001 - cannot tell what else runs here: keep the network
                 others = ["(unknown: libvirt could not list domains)"]
             if others and not do_force_net:
                 console.print(
                     f"  [yellow]keep[/yellow]     libvirt default network "
-                    f"[dim](other VMs exist: {', '.join(others[:5])})[/dim]"
+                    f"[dim](still in use: {', '.join(others[:5])})[/dim]"
                 )
             else:
                 if others and do_force_net:
@@ -480,11 +560,11 @@ def clean_cmd(
                 capture_output=True, text=True, check=False
             )
             all_names = [n.strip() for n in res.stdout.splitlines() if n.strip()]
-            others = sorted(set(all_names) - set(domains))
+            others = copies + sorted(set(all_names) - set(domains))
             if others and not do_force_net:
                 console.print(
                     f"  [yellow]keep[/yellow]     libvirt default network "
-                    f"[dim](other VMs exist: {', '.join(others[:5])})[/dim]"
+                    f"[dim](still in use: {', '.join(others[:5])})[/dim]"
                 )
             else:
                 if others and do_force_net:
@@ -569,6 +649,12 @@ def clean_cmd(
         if secrets_path.exists():
             console.print(f"  [dim]delete[/dim]   {secrets_path}")
             secrets_path.unlink(missing_ok=True)
+
+    if not liab_gone and not _vms_not_local(cfg):  # a lab elsewhere never held this host
+        console.print("\n[red]✗  Clean incomplete: lab-in-a-box did not remove its VMs. "
+                      "Fix the problem above and run rodeo clean again.[/red]")
+        raise SystemExit(1)
+    _free_host(cfg, all, include_unmarked, uri0)
 
     console.print("\n[bold green]✓  Clean complete.[/bold green]")
     if all:

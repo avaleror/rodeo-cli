@@ -6,6 +6,7 @@ from rich.console import Console
 from rich.markup import escape
 from rich.prompt import Confirm
 
+from .. import host_lock
 from ..config import ConfigError, load_config, validate_aws_provider, validate_gcp_provider
 from ..providers.remote_up import destroy_primary
 
@@ -40,6 +41,10 @@ def destroy_cmd(cloud: bool, assume_yes: bool, config_dir: str | None) -> None:
             "[red]✗  Refusing to run without --cloud "
             "(use 'rodeo clean' for nested VMs on the host).[/red]"
         )
+        # The host record is freed by clean, never by a cloud destroy: say whose lab it is.
+        record = host_lock.read_record()
+        if record is not None:
+            console.print(f"This host runs {escape(host_lock.describe(record))}.")
         raise SystemExit(2)
     if not assume_yes and not Confirm.ask(
         "Terminate the cloud KVM host (AWS or GCP) for this plan?",

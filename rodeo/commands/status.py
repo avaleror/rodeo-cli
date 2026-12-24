@@ -10,7 +10,8 @@ from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 
-from ..config import load_config
+from .. import host_lock
+from ..config import ConfigError, load_config
 from ..profiles import get_profile
 from ..service.status import status_report
 from ._options import config_options
@@ -66,11 +67,23 @@ def status_cmd(
         ctx = click.get_current_context()
         if ctx.obj:
             config_dir = ctx.obj.get("config_dir")
+    host_record = None
+    if not cloud:
+        host_record = _host_record()
+        if host_record and output_fmt != "json":  # before the plan: also shown outside a lab
+            console.print(f"\n  [bold]Host[/bold]  {escape(host_lock.describe(host_record))}", soft_wrap=True)
     cfg = load_config(config_path, params=params, paramfile=paramfile, config_dir=config_dir)
     if cloud:
         _cloud_status(cfg, lines, output_fmt)
         return
     report = status_report(cfg)
+    if host_record:
+        report["host"] = {
+            **host_record,
+            "pid": host_lock.running_pid(host_record),
+            "copies": {name: {**entry, "pid": host_lock.running_pid(entry)}
+                       for name, entry in host_record["copies"].items()},
+        }
 
     if output_fmt == "json":
         click.echo(json.dumps(report, indent=2, sort_keys=True))
@@ -124,13 +137,21 @@ def status_cmd(
         console.print()
 
 
+def _host_record() -> dict | None:
+    """The rodeo this host runs. Status is never blocked: a bad record is only a warning."""
+    try:
+        return host_lock.read_record()
+    except ConfigError as exc:
+        click.echo(f"⚠  {exc}", err=True)
+        return None
+
+
 def _cloud_status(cfg: dict, lines: int, output_fmt: str) -> None:
     """``rodeo status --cloud``: one SSH round trip, no job system.
 
     Reads whichever remote this plan deploys to: the provisioned AWS host, or the KVM host
     of ``deployment_target: remote``, each with its own log, pid and exit files.
     """
-    from ..config import ConfigError
     from ..providers.remote_host import deploys_to_remote
     from ..providers.remote_host import status as remote_host_status
     from ..providers.remote_up import remote_up_status

@@ -956,7 +956,8 @@ plan 原樣）會把一個 lab-in-a-box lab 移開，避免與其他副本衝突
 `rodeo instances new <profile> --count N` 會建立編號的 lab，`rodeo instances
 up` 會逐一部署它們，`rodeo instances list` 會列出它們（以及這台主機剩餘的 RAM 與磁碟
 還放得下幾個），`rodeo instances clean` 則會
-移除它們。
+移除它們。這些副本算是同一個 rodeo，因此可以
+[共用一台裸機主機](../runbook.md#this-host-already-runs-lab-exit-75)，而該主機會拒絕其他 lab。
 
 在外掛區段中，`${node_fqdn:<vm>}` 與 `${node_ip:<vm>}` 代表該 lab
 自己的節點。`lab_in_a_box.dns_aliases: {<vm>: [name, ...]}` 會在該 instance 的網路中

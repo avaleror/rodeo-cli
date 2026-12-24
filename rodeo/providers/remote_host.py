@@ -22,6 +22,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .. import host_lock
 from ..config import ConfigError
 from ..player import deploy as player_deploy
 from .base import SINGLE_HOST_ID, ProvisionedHost
@@ -106,8 +107,12 @@ def execute_remote_up(
     Returns the host and, with *detach*, the record of the started run
     (``pid``, ``start``, ``log``, ``host``) once the host has begun; without it, None
     after the deploy has ended. Raises AlreadyRunning when one is running there.
+
+    The deploy belongs to whoever runs this (:func:`rodeo.host_lock.owner_identity`, read
+    here before connecting). Raises HostBusy (exit 75) when that host refuses it.
     """
     host = host_from_cfg(cfg)
+    owner = host_lock.owner_identity()
     lab_dir = host_block(cfg).get("lab_dir")
     info = run_remote_up(
         cfg,
@@ -123,6 +128,7 @@ def execute_remote_up(
         lab_dir=lab_dir,
         detach=detach,
         player=player_deploy.command(cfg, lab_dir or DEFAULT_LAB_DIR, plan_dir),
+        owner=owner,
     )
     return host, info
 

@@ -28,6 +28,7 @@ from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
+from .. import host_lock
 from ..labfs import write_lab_file
 from ..config import (
     ConfigError,
@@ -155,6 +156,7 @@ _BUILTIN_TARGETS = ", ".join(f"'{t}'" for t in sorted(_TARGETS))
          "deploy keeps running on the host: follow it with rodeo status --cloud. Exit 75 "
          "(and JSON) when a deploy is already running there.",
 )
+@host_lock.owner_option
 def up_cmd(profile: str | None, name: str | None, lab_dir: str | None,
            assume_yes: bool, no_deploy: bool, no_tmux: bool,
            deployment_target: str | None, resume: bool, reconcile: bool,
@@ -191,7 +193,8 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
     if not (no_tmux or no_deploy or resume or in_tmux() or on_instruqt):
         session = f"rodeo-{profile or 'up'}"
         if tmux_available():
-            ensure_tmux_session(session)  # does not return unless already in tmux
+            # A running tmux server gives the session its own environment, not ours.
+            ensure_tmux_session(session, sys.argv + host_lock.owner_args())  # does not return unless already in tmux
         else:
             console.print(
                 "[yellow]⚠  tmux not found — deploy will not survive a disconnect.[/yellow]\n"
@@ -402,6 +405,10 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
                 raise SystemExit(1)
             host = detect_host()
 
+    if local_host and not no_deploy and lab is not None and (lab / "rodeo-plan.yaml").exists():
+        # Refuse a busy host before the questions, the registration and sudo.
+        host_lock.check_deploy(load_config("rodeo-plan.yaml", config_dir=str(lab)))
+
     # 3. Secrets — silent, file-based.
     _, _, created = ensure_secrets_file()
     where = "~/.rodeo/secrets.yaml"
@@ -466,6 +473,7 @@ def _up(profile: str | None, name: str | None, lab_dir: str | None,
         resume_args = ["up", "--resume", "--dir", str(lab), "--yes",
                        "--target", local_target]
         resume_args.append("--reconcile" if reconcile else "--no-reconcile")
+        resume_args += host_lock.owner_args()
         ensure_root(resume_args)  # does not return
     elif os.environ.get("SUDO_USER"):
         # Already root here without going through ensure_root()'s own relaunch
@@ -1213,6 +1221,8 @@ def _deploy(lab: Path, assume_yes: bool, reconcile: bool = True) -> None:
         console.print(f"[red]✗  {escape(str(exc))}[/red]")
         raise SystemExit(1)
 
+    host_lock.check_deploy(cfg)  # before anything below touches the host
+
     from ..host_context import apply_host_context, persist_host_context_notes
     from ..preflight import detect_host as _detect_host
 
@@ -1233,10 +1243,11 @@ def _deploy(lab: Path, assume_yes: bool, reconcile: bool = True) -> None:
         if not Confirm.ask("Preflight reported problems. Deploy anyway?", default=False):
             raise SystemExit(1)
 
-    code = execute_deploy(cfg, root, reconcile=reconcile)
-    if code == 0:
-        _apply_content(cfg, lab)
-        _install_player(cfg, lab)
+    with host_lock.hold_for_deploy(cfg):
+        code = execute_deploy(cfg, root, reconcile=reconcile)
+        if code == 0:
+            _apply_content(cfg, lab)
+            _install_player(cfg, lab)
     raise SystemExit(code)
 
 

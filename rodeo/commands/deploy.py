@@ -9,6 +9,7 @@ import click
 from rich.console import Console
 from rich.markup import escape
 
+from .. import host_lock
 from ..config import find_ansible_root, load_config, validate_config
 from ..privilege import ensure_root, is_root
 from ..engine.runner import (
@@ -58,6 +59,7 @@ console = Console()
               help="Run preflight checks and exit without deploying.")
 @click.option("--ansible-verbose", "ansible_verbose", default=0, type=int, metavar="LEVEL",
               help="Ansible verbosity level (0-4, like -vvv). Use 3 or 4 + --no-tui for perfect tracing of every ansible task during deployment phases.")
+@host_lock.owner_option
 def deploy_cmd(
     config_path: str,
     config_dir: str | None,
@@ -75,7 +77,7 @@ def deploy_cmd(
 ) -> None:
     """Deploy the lab in this plan: run every phase of its profile."""
     if not is_root():
-        ensure_root(sys.argv[1:])
+        ensure_root(sys.argv[1:] + host_lock.owner_args())
     if config_dir is None:
         ctx = click.get_current_context()
         if ctx.obj:
@@ -105,6 +107,9 @@ def deploy_cmd(
         if problem:
             console.print(f"[red]✗  {problem}.[/red]\n{control_plane_hint()}")
             raise SystemExit(2)
+
+    if not preflight_only:
+        host_lock.check_deploy(cfg)  # before anything below touches the host
 
     from ..host_context import apply_host_context, persist_host_context_notes
     from ..preflight import detect_host
@@ -157,16 +162,17 @@ def deploy_cmd(
 
     begin_operation(lab_dir_of(cfg), "deploy")  # None (no plugin) changes nothing
 
-    code = execute_deploy(
-        cfg, root,
-        from_phase=from_phase,
-        install_collections=install_collections,
-        force=force,
-        reconcile=reconcile,
-        include_guarded=include_guarded,
-        ansible_verbose=ansible_verbose,
-        tui=tui,
-    )
+    with host_lock.hold_for_deploy(cfg):
+        code = execute_deploy(
+            cfg, root,
+            from_phase=from_phase,
+            install_collections=install_collections,
+            force=force,
+            reconcile=reconcile,
+            include_guarded=include_guarded,
+            ansible_verbose=ansible_verbose,
+            tui=tui,
+        )
     raise SystemExit(code)
 
 

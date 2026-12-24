@@ -346,6 +346,46 @@ rodeo up --profile <name>
 
 ---
 
+## "This host already runs lab ..." (exit 75)
+
+A bare-metal host runs one rodeo at a time. The first deploy records the lab, its owner, its co-owners and the deploy time in `/var/lib/rodeo/host-lab.yaml`. `rodeo status` shows it on the `Host` line. Cloud hosts keep no record.
+
+The numbered copies that `rodeo instances new` makes (`smlm-workshop-1`, `smlm-workshop-2`) are one rodeo. They share the host, they may deploy at the same time, and `rodeo status` lists each one. Keep the name and the `instance:` number that the command wrote: a lab-in-a-box lab whose name does not end in its own number counts as a different lab. Each copy needs its own directory.
+
+`rodeo deploy`, `rodeo up` and `rodeo clean` exit 75 and name the lab and its owner when:
+
+- the host already runs a different lab
+- a deploy or a clean of that lab, or of the same copy, is still running (the message gives its pid, and the log of a deploy)
+- you are not the owner or a co-owner
+
+No flag skips this.
+
+**Set your owner name.** A bare-metal deploy needs one. Add it once to `~/.rodeo/config.yaml` on the host, as the user who runs rodeo:
+
+```yaml
+owner: you@example.com
+```
+
+`RODEO_OWNER` overrides the file, for example in CI. With `rodeo up --target remote`, the owner comes from the laptop: set it there, not on the KVM host. The KVM host is asked first, and if it is busy the command exits 75 before it sends anything. For a [fleet](fleet.md) on your own hosts, set `owner:` in `~/.rodeo/config.yaml` on each host, for the user the fleet logs in as.
+
+**Let others redeploy or clean the lab.** List them in the plan. The list is saved when the owner deploys:
+
+```yaml
+lab:
+  co_owners:
+    - teammate@example.com
+```
+
+**Free the host.** The owner or a co-owner runs this in the lab's directory. With several copies, run it in each copy's directory (or `rodeo instances clean`); the last one frees the host:
+
+```bash
+rodeo clean
+```
+
+`rodeo clean --all` also frees it, for the same people, but not while any copy deploys or is cleaned. For a lab-in-a-box lab it removes only the copy in whose directory you run it. If other copies are left, the host stays taken, and clean prints each one with the directory to run `rodeo clean` in. A failed deploy keeps the host, because its VMs may still be there. If clean leaves any of the lab's VMs behind, it says so and the host stays taken: fix the cause and run it again. That includes a VM you took out of the plan after the deploy: put it back in the plan and clean again, or run `rodeo clean --all`, which removes every rodeo VM on the host. If a lab-in-a-box lab lost its `.labinabox/lab.json`, clean cannot remove its VMs: it names the ones it finds, and you remove them with `virsh` before you run clean again.
+
+---
+
 ## Collect a support bundle
 
 ```bash

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -411,6 +412,71 @@ def test_a_clean_from_another_directory_never_frees_the_copy(host, clean_copy):
         assert str(host / "one") in res.output and host_lock.read_record() is not None
     assert clean_copy(_copy(1, host / "one"), "--all").exit_code == 0
     assert host_lock.read_record() is None
+
+
+@pytest.fixture
+def seeded(host, monkeypatch):
+    """A real smlm-workshop-1 plan, deployed, with no lab.json; .vms is what libvirt lists."""
+    from rodeo.labseed import seed_lab
+
+    lab = host / "smlm-workshop-1"
+    seed_lab("smlm-workshop", lab)
+    plan = yaml.safe_load((lab / "rodeo-plan.yaml").read_text())
+    plan["instance"] = 1
+    (lab / "rodeo-plan.yaml").write_text(yaml.safe_dump(plan))
+    cfg = clean_mod.load_config("rodeo-plan.yaml", config_dir=str(lab))
+    fake = SimpleNamespace(vms=[], dir=lab, cfg=cfg)
+
+    class Libvirt(contextlib.nullcontext):
+        def __init__(self, _uri):
+            if fake.vms is None:
+                raise RuntimeError("libvirt is down")
+            super().__init__(self)
+            self.conn = SimpleNamespace(
+                listAllDomains=lambda: [SimpleNamespace(name=lambda n=n: n) for n in fake.vms])
+
+        def __getattr__(self, _name):  # networks: nothing to check here
+            return lambda *a, **k: None
+
+    monkeypatch.setattr(clean_mod, "LibvirtDriver", Libvirt)
+    _hold(cfg)
+    return fake
+
+
+@pytest.mark.parametrize("args", [[], ["--all"]])
+@pytest.mark.parametrize("old_dir", [None, "/nowhere/old"])
+def test_clean_without_lab_json_never_frees_a_host_whose_vms_still_run(seeded, args, old_dir):
+    from rodeo.labinabox import build_lab_json
+
+    if old_dir:  # deployed from a directory that is gone
+        record = host_lock.read_record()
+        _entry(record, "smlm-workshop-1")["dir"] = old_dir
+        host_lock.record_path().write_text(yaml.safe_dump(record))
+    vm = next(iter(build_lab_json(seeded.cfg)[0]["nodes"]))
+    for vms, said in (([vm, "someone-elses-vm"], vm), (None, "libvirt is down")):
+        seeded.vms = vms
+        res = _run("clean", "--yes", "--hard", "--config-dir", seeded.dir, *args)
+        assert res.exit_code == 1, res.output
+        if not (args and vms is None):  # --all stops earlier when libvirt cannot be read
+            assert said in res.output.replace("\n", "") or said in res.output.replace("\n", " ")
+        assert host_lock.read_record() is not None
+    seeded.vms = ["someone-elses-vm"]  # a deploy that failed before it made any VM
+    res = _run("clean", "--yes", "--hard", "--config-dir", seeded.dir, *args)
+    assert res.exit_code == 0, res.output
+    assert host_lock.read_record() is None
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+def test_a_lab_directory_the_user_cannot_read_counts_as_deployed_there(host):
+    closed = host / "closed"
+    _hold(_copy(1, closed / "lab"))
+    closed.mkdir()
+    closed.chmod(0)
+    try:
+        with pytest.raises(host_lock.HostBusy, match="closed"):
+            host_lock.check_deploy(_copy(1, host / "mine"))
+    finally:
+        closed.chmod(0o700)
 
 
 def test_clean_all_from_one_copy_keeps_the_host_for_the_others_and_says_where(host, clean_copy):

@@ -278,7 +278,13 @@ def deployed_elsewhere(entry: dict[str, Any], lab: Lab) -> str | None:
     where = entry.get("dir")
     if lab.kind != LAB_IN_A_BOX or not where or where == lab.dir:
         return None
-    return where if (Path(where) / LAB_JSON_RELPATH).is_file() else None
+    try:
+        os.stat(Path(where) / LAB_JSON_RELPATH)
+    except PermissionError:
+        return where  # e.g. under /root, before sudo: cannot check, so it counts as there
+    except OSError:
+        return None
+    return where
 
 
 def check(lab: str | Lab, owner: str) -> dict[str, Any] | None:

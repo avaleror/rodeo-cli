@@ -240,6 +240,27 @@ def _destroy_telco_extras(image_dir: Path) -> None:
             shutil.rmtree(d, ignore_errors=True)
 
 
+def _labinabox_vms_gone(cfg: dict) -> bool:
+    """Whether none of the VMs *cfg* plans is on this host, for a lab whose lab.json is
+    missing: never written (the deploy failed early), already cleaned, or lost with VMs
+    still running. Unknown counts as not gone."""
+    from ..labinabox import build_lab_json
+
+    try:
+        planned = set(build_lab_json(cfg, skip_unsupported=True)[0]["nodes"])
+        with LibvirtDriver(cfg.get("libvirt", {}).get("uri", "qemu:///system")) as lv:
+            left = sorted(planned & {dom.name() for dom in lv.conn.listAllDomains()})
+    except Exception as exc:  # noqa: BLE001 - cannot tell: do not report the VMs as removed
+        console.print(f"  [yellow]⚠[/yellow]  no lab.json, and cannot tell whether this lab's VMs "
+                      f"are still on this host: {escape(str(exc))}")
+        return False
+    if left:
+        console.print(f"  [yellow]⚠[/yellow]  no lab.json, but these VMs are still on this host: "
+                      f"{escape(', '.join(left))}. Remove each with `virsh destroy <vm>` and "
+                      "`virsh undefine --nvram <vm>`.")
+    return not left
+
+
 def _destroy_labinabox_lab(cfg: dict) -> bool:
     """lab-in-a-box names its VMs by FQDN and owns their disks and DNS records:
     let its own destroy_lab.py remove them, from the lab.json the deploy wrote.
@@ -266,7 +287,7 @@ def _destroy_labinabox_lab(cfg: dict) -> bool:
     destroy = LIAB_BIN / "destroy_lab.py"
     if not lab_json.is_file():
         console.print("  [dim]skip[/dim]     lab-in-a-box destroy (no deployed lab.json)")
-        return True
+        return bool(host.cloud(cfg)) or _labinabox_vms_gone(cfg)
     if not destroy.is_file():
         console.print(f"  [yellow]⚠[/yellow]  lab-in-a-box destroy skipped: {destroy} is missing")
         return False

@@ -366,7 +366,7 @@ No flag skips this.
 owner: you@example.com
 ```
 
-`RODEO_OWNER` overrides the file, for example in CI. With `rodeo up --target remote`, the owner comes from the laptop: set it there, not on the KVM host. The KVM host is asked first, and if it is busy the command exits 75 before it sends anything.
+`RODEO_OWNER` overrides the file, for example in CI. With `rodeo up --target remote`, the owner comes from the laptop: set it there, not on the KVM host. The KVM host is asked first, and if it is busy the command exits 75 before it sends anything. For a [fleet](fleet.md) on your own hosts, set `owner:` in `~/.rodeo/config.yaml` on each host, for the user the fleet logs in as.
 
 **Let others redeploy or clean the lab.** List them in the plan. The list is saved when the owner deploys:
 
@@ -382,7 +382,7 @@ lab:
 rodeo clean
 ```
 
-`rodeo clean --all` also frees it, for the same people, but not while any copy deploys or is cleaned. For a lab-in-a-box lab it removes only the copy in whose directory you run it. If other copies are left, the host stays taken, and clean prints each one with the directory to run `rodeo clean` in. A failed deploy keeps the host, because its VMs may still be there. If clean leaves any of the lab's VMs behind, it says so and the host stays taken: fix the cause and run it again.
+`rodeo clean --all` also frees it, for the same people, but not while any copy deploys or is cleaned. For a lab-in-a-box lab it removes only the copy in whose directory you run it. If other copies are left, the host stays taken, and clean prints each one with the directory to run `rodeo clean` in. A failed deploy keeps the host, because its VMs may still be there. If clean leaves any of the lab's VMs behind, it says so and the host stays taken: fix the cause and run it again. If a lab-in-a-box lab lost its `.labinabox/lab.json`, clean cannot remove its VMs: it names the ones it finds, and you remove them with `virsh` before you run clean again.
 
 ---
 

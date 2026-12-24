@@ -365,7 +365,7 @@ rodeo up --profile <name>
 owner: you@example.com
 ```
 
-`RODEO_OWNER` 會覆蓋這個檔案的設定，例如用在 CI。使用 `rodeo up --target remote` 時，擁有者來自筆電：請在筆電上設定，而不是在 KVM 主機上。指令會先詢問 KVM 主機，如果主機被佔用，會在送出任何東西之前以結束代碼 75 停止。
+`RODEO_OWNER` 會覆蓋這個檔案的設定，例如用在 CI。使用 `rodeo up --target remote` 時，擁有者來自筆電：請在筆電上設定，而不是在 KVM 主機上。指令會先詢問 KVM 主機，如果主機被佔用，會在送出任何東西之前以結束代碼 75 停止。若是在你自己的主機上執行 [fleet](fleet.md)，請在每台主機上，為 fleet 登入所用的使用者在 `~/.rodeo/config.yaml` 設定 `owner:`。
 
 **讓其他人可以重新部署或清除 lab。** 在 plan 中列出他們。這份清單會在擁有者部署時儲存：
 
@@ -381,7 +381,7 @@ lab:
 rodeo clean
 ```
 
-`rodeo clean --all` 也會釋出主機，同樣只限這些人，但任何副本正在部署或清除時都不能執行。對於 lab-in-a-box lab，它只會移除你執行指令時所在目錄的那個副本。如果還有其他副本，主機會維持佔用，clean 會列出每個副本，以及要在哪個目錄執行 `rodeo clean`。部署失敗時主機仍會被佔用，因為 VM 可能還在。如果 clean 之後還留有該 lab 的 VM，它會顯示訊息，主機也會維持佔用：請排除原因後再執行一次。
+`rodeo clean --all` 也會釋出主機，同樣只限這些人，但任何副本正在部署或清除時都不能執行。對於 lab-in-a-box lab，它只會移除你執行指令時所在目錄的那個副本。如果還有其他副本，主機會維持佔用，clean 會列出每個副本，以及要在哪個目錄執行 `rodeo clean`。部署失敗時主機仍會被佔用，因為 VM 可能還在。如果 clean 之後還留有該 lab 的 VM，它會顯示訊息，主機也會維持佔用：請排除原因後再執行一次。如果 lab-in-a-box lab 遺失了 `.labinabox/lab.json`，clean 就無法移除它的 VM：它會列出找到的 VM，請先用 `virsh` 移除，再執行一次 clean。
 
 ---
 

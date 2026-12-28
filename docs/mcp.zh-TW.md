@@ -70,6 +70,41 @@ Claude Code（`~/.claude.json` 或專案的 `.mcp.json`）：
 
 如果 agent 只應該觀察 lab，就拿掉 `--allow-write`。
 
+## Claude Code 外掛 { #claude-code-plugin }
+
+這個 repository 本身就是一個 Claude Code 外掛。它內含
+[agent skill](https://github.com/avaleror/rodeo-cli/blob/main/skills/rodeo/SKILL.md)
+並註冊這個 MCP server，所以不必手動複製 skill，也不必自己寫
+`mcpServers` 設定。外掛的版本就是 rodeo 的版本。
+
+rodeo 的安裝程式會保留一份 checkout（`/opt/rodeo-cli`，control machine 上是
+`~/.local/share/rodeo-cli`）。從它載入外掛，只在單一 session 有效：
+
+```bash
+claude --plugin-dir /opt/rodeo-cli
+```
+
+要讓每個 session 都載入，請用下面這筆設定把它加進一個外掛 marketplace，
+再從那個 marketplace 安裝 `rodeo-cli`：
+
+```json
+{ "name": "rodeo-cli", "source": { "source": "github", "repo": "avaleror/rodeo-cli" } }
+```
+
+外掛選項 `mcp_access` 決定 server 怎麼啟動：
+
+| `mcp_access` | Server |
+|---|---|
+| `read`（預設） | `rodeo mcp` |
+| `write` | `rodeo mcp --allow-write` |
+| `destroy` | `rodeo mcp --allow-destroy` |
+
+安裝時設定（`--config mcp_access=write`），或之後用 `/plugin configure`
+修改。外掛不傳 `--lab-dir`：server 使用偵測到的 lab 目錄，每個以 lab
+為範圍的工具也都接受 `lab_dir`。下面的 `rodeo lab add` 和
+`rodeo agent-setup` 搭配外掛使用時不需要任何改動。server 需要 `PATH`
+上有 `rodeo`；沒有的話 skill 仍然會載入。
+
 ## 讓 agent 只用 MCP 工具：`rodeo agent-setup` { #keep-the-agent-on-the-mcp-tools-rodeo-agent-setup }
 
 有 shell 的 agent 可能會略過 MCP server，自己輸入 `rodeo up` 或 `sudo

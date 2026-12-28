@@ -72,6 +72,42 @@ Claude Code (`~/.claude.json` or project `.mcp.json`):
 
 Drop `--allow-write` for an agent that should only observe a lab. Use `--allow-destroy` only for an agent you trust to delete labs.
 
+## Claude Code plugin
+
+This repository is a Claude Code plugin. It bundles the
+[agent skill](https://github.com/avaleror/rodeo-cli/blob/main/skills/rodeo/SKILL.md)
+and registers this MCP server, so you copy no skill and write no
+`mcpServers` entry by hand. The plugin's version is rodeo's version.
+
+rodeo's installer keeps a checkout (`/opt/rodeo-cli`, or
+`~/.local/share/rodeo-cli` on a control machine). Load the plugin from it
+for one session:
+
+```bash
+claude --plugin-dir /opt/rodeo-cli
+```
+
+To install it for every session, add it to a plugin marketplace with this
+entry, then install `rodeo-cli` from that marketplace:
+
+```json
+{ "name": "rodeo-cli", "source": { "source": "github", "repo": "avaleror/rodeo-cli" } }
+```
+
+The plugin option `mcp_access` decides how the server starts:
+
+| `mcp_access` | Server |
+|---|---|
+| `read` (default) | `rodeo mcp` |
+| `write` | `rodeo mcp --allow-write` |
+| `destroy` | `rodeo mcp --allow-destroy` |
+
+Set it when you install (`--config mcp_access=write`) or later with
+`/plugin configure`. The plugin passes no `--lab-dir`: the server uses the
+detected lab directory and each lab-scoped tool takes `lab_dir`. `rodeo lab
+add` and `rodeo agent-setup` below work with the plugin unchanged. The
+server needs `rodeo` on `PATH`; without it the skill still loads.
+
 ## Keep the agent on the MCP tools: `rodeo agent-setup`
 
 An agent with a shell can skip the MCP server and type `rodeo up` or `sudo

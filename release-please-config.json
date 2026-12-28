@@ -20,7 +20,8 @@
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         { "type": "generic", "path": "CONTEXT.md" },
-        { "type": "generic", "path": "docs/architecture.md" }
+        { "type": "generic", "path": "docs/architecture.md" },
+        { "type": "json", "path": ".claude-plugin/plugin.json", "jsonpath": "$.version" }
       ]
     }
   }

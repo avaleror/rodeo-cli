@@ -214,6 +214,7 @@ Precedence: profile defaults < plan < paramfile < `-P`.
 | [Testing and CI](docs/examples/testing.md) | Unit tests, integration tests, GitHub Actions |
 | [Agent skill](skills/rodeo/SKILL.md) | Let an AI coding agent drive rodeo for you. For Claude Code: `cp -r skills/rodeo ~/.claude/skills/` |
 | [MCP server](docs/mcp.md) | Expose rodeo as MCP tools over stdio: `rodeo mcp`, the tool surface, client registration |
+| [Claude Code plugin](docs/mcp.md#claude-code-plugin) | The skill and the MCP server in one install: `claude --plugin-dir /opt/rodeo-cli` |
 
 **Reference**
 

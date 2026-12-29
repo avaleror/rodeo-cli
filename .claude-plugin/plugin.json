@@ -1,6 +1,6 @@
 {
   "name": "rodeo-cli",
-  "version": "0.51.0",
+  "version": "0.52.0",
   "description": "Deploy, operate and author rodeo-cli labs and workshops (Rancher, Harvester, SUSE Edge, SUSE Telco on nested KVM) from Claude Code.",
   "author": {
     "name": "rodeo-cli contributors"
@@ -8,13 +8,25 @@
   "homepage": "https://avaleror.github.io/rodeo-cli/",
   "repository": "https://github.com/avaleror/rodeo-cli",
   "license": "GPL-3.0-or-later",
-  "keywords": ["rodeo", "rodeo-cli", "lab", "kvm", "rancher", "harvester", "suse"],
+  "keywords": [
+    "rodeo",
+    "rodeo-cli",
+    "lab",
+    "kvm",
+    "rancher",
+    "harvester",
+    "suse"
+  ],
   "userConfig": {
     "mcp_access": {
       "type": "string",
       "title": "rodeo MCP access level",
       "description": "read: observe only. write: also deploy, start and stop labs. destroy: also clean labs and terminate cloud hosts.",
-      "options": ["read", "write", "destroy"],
+      "options": [
+        "read",
+        "write",
+        "destroy"
+      ],
       "default": "read"
     }
   },

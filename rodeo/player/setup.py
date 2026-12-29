@@ -44,6 +44,7 @@ systemd sandbox in player_unit().
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import shutil
@@ -56,7 +57,7 @@ from typing import Any
 from ..gitsha import SHA_RE
 from ..fleet.portal import STUDENT_SETUP_SCRIPT, STUDENT_USER
 from .fromstory import build_track, has_story
-from .profile import PLAYER_PORT, PUBLIC_PORT, STUDENT_PORT, PlayerProfile, PlayerUI, has_profile
+from .profile import PLAYER_PORT, PUBLIC_PORT, STUDENT_PORT, PlayerMachine, PlayerProfile, PlayerUI, has_profile
 from .profile import load as load_profile
 from .track import CHAPTER_DIR, CHECK_TIMEOUT, DEFAULT_HOST, check_timeout_ok
 
@@ -104,7 +105,8 @@ class SetupOptions:
     track_ref: str                  # full commit SHA of the track ("" = profile has none)
     profile: PlayerProfile = field(default_factory=load_profile)
     track_repo: str = ""            # empty = the profile's
-    # A lab directory whose own story/ becomes the track (rodeo.player.fromstory).
+    # A lab directory whose own story/ becomes the track (rodeo.player.fromstory), or a
+    # folder that is a track already.
     # Set, it replaces the git track: the chapters never leave this host.
     chapters: str = ""
     sandbox_id: str = ""
@@ -153,8 +155,9 @@ class SetupOptions:
             lab = Path(self.chapters)
             if not lab.is_dir():
                 raise ValueError(f"--chapters is not a directory: {self.chapters}")
-            if not has_story(lab):
-                raise ValueError(f"{self.chapters} has no chapters: expected story/NN-<name>.md")
+            if not has_story(lab) and not chapter_count(lab):
+                raise ValueError(f"{self.chapters} has no chapters: expected story/NN-<name>.md, "
+                                 "or a track with NN-<name>/assignment.md")
         elif self.repo:
             if not SHA_RE.match(self.track_ref):
                 raise ValueError("--track-ref must be a full 40-character commit SHA (pin the track)")
@@ -515,6 +518,7 @@ command -v git >/dev/null || zypper -n -q in git-core
 if [ ! -d {TRACK_DIR}/.git ]; then git init -q {TRACK_DIR}; fi
 git -C {TRACK_DIR} fetch -q --depth 1 {q(opts.repo)} {q(opts.track_ref)}
 git -C {TRACK_DIR} -c advice.detachedHead=false checkout -q --force FETCH_HEAD
+git -C {TRACK_DIR} clean -ffdxq  # chapters that --chapters put here before
 [ "$(git -C {TRACK_DIR} rev-parse HEAD)" = {q(opts.track_ref)} ]
 chmod 700 {TRACK_DIR}
 """ if opts.repo else f"""# The lab's own chapters, written here before this script ran: keep them, root-only.
@@ -809,15 +813,33 @@ def install_tls(bundle: str, tls_dir: Path = TLS_DIR) -> None:
 
 
 def install_local_track(lab: Path, host: str = DEFAULT_HOST) -> list[str]:
-    """Write *lab*'s own chapters into the track directory, root-only; return the chapters.
+    """Put *lab*'s own chapters in place of the track directory; return the chapters.
 
-    The track directory holds the solve scripts, so it is 0700 before anything is written
-    to it. The lab's plan fills the chapters' deployment facts; without a readable plan the
-    chapters are written as authored, because facts are the plan's job and a lab may have none.
+    A lab with a story/ gets a track made from it; a folder that is a track already is
+    copied, without its .git. The track holds the solve scripts, so its directory is 0700
+    before anything is written to it. The old one stays when this fails.
+
+    The lab's plan fills the deployment facts of a story's chapters; without a readable plan
+    they are written as authored, because facts are the plan's job and a lab may have none.
     """
-    TRACK_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    TRACK_DIR.chmod(0o700)
-    return build_track(lab, TRACK_DIR, lab_plan(lab), host)
+    new = TRACK_DIR.with_name(TRACK_DIR.name + ".new")
+    if new.exists():
+        shutil.rmtree(new)
+    new.mkdir(mode=0o700, parents=True)
+    if has_story(lab):
+        chapters = build_track(lab, new, lab_plan(lab), host)
+    else:
+        try:
+            shutil.copytree(lab, new, ignore=shutil.ignore_patterns(".git"), dirs_exist_ok=True,
+                            ignore_dangling_symlinks=True)
+        except OSError as exc:
+            raise RuntimeError(f"cannot copy the track in {lab}: {exc}") from exc
+        new.chmod(0o700)  # copytree gave it the mode of *lab*
+        chapters = _chapters(new)
+    if TRACK_DIR.exists():
+        shutil.rmtree(TRACK_DIR)
+    new.rename(TRACK_DIR)
+    return chapters
 
 
 def lab_plan(lab: Path) -> dict | None:
@@ -844,15 +866,79 @@ def set_variables(values: dict[str, str]) -> None:
         raise RuntimeError(f"the player did not take the track's variables: {res.stderr.strip()[-400:]}")
 
 
+def _chapters(track_dir: Path) -> list[str]:
+    """The chapters the player finds in *track_dir*, in order."""
+    return sorted(d.name for d in track_dir.iterdir()
+                  if CHAPTER_DIR.match(d.name) and (d / "assignment.md").is_file())
+
+
 def chapter_count(track_dir: Path) -> int:
     """How many chapters the player finds in *track_dir*."""
-    return sum(1 for d in track_dir.iterdir()
-               if CHAPTER_DIR.match(d.name) and (d / "assignment.md").is_file())
+    return len(_chapters(track_dir))
+
+
+_FOUND = "RODEO_VARIABLES"
+
+
+def host_variables(profile: PlayerProfile, sandbox_id: str = "") -> dict[str, str]:
+    """The profile's host_variables, each read from its own machine.
+
+    A machine's environment wins over its env_file, as in the player. RuntimeError when a
+    machine or a value is not there: the guide would only show it to the student.
+    """
+    out: dict[str, str] = {}
+    wanted: dict[str, list[str]] = {}
+    for var, name in profile.host_variables.items():
+        machine = profile.machine(name)
+        assert machine is not None  # validate() refuses another
+        if var in machine.environment:
+            out[var] = machine.environment[var]
+        else:
+            wanted.setdefault(name, []).append(var)
+    for name, keys in wanted.items():
+        machine = profile.machine(name)
+        assert machine is not None
+        out.update(_read_env_file(name, machine, keys, sandbox_id))
+    empty = [var for var in profile.host_variables if not out.get(var)]
+    if empty:
+        var = empty[0]
+        raise RuntimeError(f"host_variables: {profile.host_variables[var]} has no value for {var}")
+    return {var: out[var] for var in profile.host_variables}
+
+
+def _read_env_file(name: str, machine: PlayerMachine, keys: list[str], sandbox_id: str) -> dict[str, str]:
+    """The values *machine*'s env_file gives *keys*, read by bash as the player does for a script."""
+    file = shlex.quote(machine.env_file)
+    # What the file itself says goes nowhere: a bad line in it could hold a password.
+    script = f"""export _SANDBOX_ID={shlex.quote(sandbox_id)}
+[ -r {file} ] || {{ printf 'cannot read %s\\n' {file} >&2; exit 1; }}
+set -a; . {file} </dev/null >/dev/null 2>&1; set +a
+printf '{_FOUND}\\0'
+for key in {' '.join(keys)}; do printf '%s\\0%s\\0' "$key" "${{!key-}}"; done
+"""
+    argv, env = ["bash", "-s"], {"PATH": os.defpath, "HOME": "/root", "LANG": "C.UTF-8"}
+    if machine.scripts:
+        env = None  # ssh's own
+        argv = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new",
+                machine.scripts, "bash -s"]
+    try:
+        res = subprocess.run(argv, input=script, text=True, capture_output=True, timeout=60, env=env)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"host_variables: cannot read them on {name}: {type(exc).__name__}") from exc
+    # A login message may come first.
+    _, found, values = res.stdout.partition(f"{_FOUND}\0")
+    if res.returncode != 0 or not found:
+        raise RuntimeError(f"host_variables: cannot read them on {name}: "
+                           f"{res.stderr.strip()[-400:] or f'{machine.env_file} ends the shell'}")
+    parts = values.split("\0")
+    return dict(zip(parts[::2], parts[1::2]))
 
 
 def run_setup(opts: SetupOptions, *, sudo_user: str | None) -> dict:
     """Do the whole install. Returns URLs and the CA path, never a password."""
     opts.validate()
+    # First, because it can fail: a player that is already here then stays as it is.
+    from_hosts = host_variables(opts.profile, opts.sandbox_id)
     rodeo_bin = shutil.which("rodeo") or "/usr/local/bin/rodeo"
     from . import auth
 
@@ -881,7 +967,7 @@ def run_setup(opts: SetupOptions, *, sudo_user: str | None) -> dict:
     if res.returncode != 0 or "PLAYER_UP" not in res.stdout:
         raise RuntimeError(f"player install failed (exit {res.returncode}): {res.stderr.strip()[-800:]}")
 
-    variables = lab_passwords(sudo_user, opts.profile.variables)
+    variables = {**lab_passwords(sudo_user, opts.profile.variables), **from_hosts}
     if variables:
         set_variables(variables)
     n = opts.names

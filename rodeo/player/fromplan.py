@@ -61,7 +61,8 @@ def lab_plan(lab: Path) -> dict:
 
     plan = Path(lab) / PLAN_FILE
     if not plan.is_file():
-        raise ProfileError(f"{lab} has no {PLAN_FILE}: nothing to read the player's lab from")
+        raise ProfileError(f"{lab} has no {PLAN_FILE}: nothing to read the player's lab from. "
+                           "Add a player.yaml, or pass --profile")
     try:
         return load_config(str(plan), config_dir=str(lab), secrets="off")
     except (ConfigError, OSError) as exc:

@@ -31,8 +31,9 @@ def player_cmd() -> None:
 @click.option("--track-repo", default=None, help="Track git URL (default: the profile's).")
 @click.option("--chapters", "chapters", default=None, metavar="LAB_DIR",
               help="Play the lab's own chapters instead of a git track: LAB_DIR is a lab "
-                   "directory with story/NN-<name>.md (what the Rodeo Builder writes). The "
-                   "chapters never leave this host. Not with --track-repo or --track-ref.")
+                   "directory with story/NN-<name>.md (what the Rodeo Builder writes), or a "
+                   "track itself, with NN-<name>/assignment.md. The chapters never leave this host. "
+                   "Not with --track-repo or --track-ref.")
 @click.option("--base", default=None,
               help="Player hostname; <ui>.<base> are the UIs (hv., rancher. for virt-rodeo). "
                    "Default: <ip-dashed>.sslip.io, from the instance's public IPv4 where the "

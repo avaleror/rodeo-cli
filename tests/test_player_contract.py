@@ -203,3 +203,18 @@ Hello
         tabs = {t["title"]: t["url"] for t in json.loads(get("/api/state", cookie)[2])["tabs"]}
     assert tabs["Harbor"] == f"https://harbor.{BASE}:8443/x" and tabs["App"] == f"https://app.{BASE}:8443/"
     assert "10.0.1.12" in tabs["Shell"]
+
+
+def test_the_guide_shows_a_value_of_another_machine(player, tmp_path, monkeypatch):
+    """host_variables end up where a track asks for them, by machine."""
+    raw = {**MACHINES, "host_variables": {"KUBECONFIG": "production"}}
+    opts = s.SetupOptions(base=BASE, track_ref=SHA, track_repo="https://example.com/t.git", profile=parse("t", raw))
+    cfg = _install(s.player_config(opts), tmp_path, player, monkeypatch)
+    (Path(cfg["track_dir"]) / "01-hello" / "assignment.md").write_text(
+        '---\ntitle: Hello\n---\nIt is [[ Instruqt-Var key="KUBECONFIG" hostname="production" ]]\n')
+    s.set_variables(s.host_variables(opts.profile))
+    token = auth.ensure(cfg["auth_file"]).token
+    with _running(cfg, opts, player, tmp_path) as get:
+        cookie = get(f"/enter?t={token}")[1]
+        status, _, body = get("/api/chapter/0", cookie)
+    assert status == 200 and "/etc/k3s.yaml" in body.decode(), body

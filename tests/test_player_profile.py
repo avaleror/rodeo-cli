@@ -332,6 +332,11 @@ def test_a_lab_with_several_machines():
     ({"machines": {"ops": {"env_file": "x"}}}, "machines.ops: env_file"),
     ({"machines": {"kvm-host": {}}}, "lab host itself"), ({"machines": {"a.b": {}}}, "letters"),
     ({"uis": [{"key": "a", "upstream": "1.2.3.4:443", "tab_port": 443, "tab_host": "a.nowhere"}]}, "tab_host"),
+    ({"host_variables": ["A"]}, "maps a variable"), ({"host_variables": {"A": "ops"}}, "must name a machine"),
+    ({"host_variables": {"A B": "kvm-host"}}, "not a variable name"),
+    ({"host_variables": {"A": "kvm-host"}}, "no env_file"),
+    ({"host_variables": {"A": "ops"}, "machines": {"ops": {"env_file": "/x"}}}, "no scripts address"),
+    ({"host_variables": {"A": "kvm-host"}, "env_file": "/x", "variables": {"A": "??a"}}, "pick one"),
     ({"uis": [{"key": "a", "upstream": "1.2.3.4:443", "tab_port": 443, "upstream_host": "A:1"}]}, "upstream_host"),
 ])
 def test_bad_machines_and_ports_are_refused(change, match):

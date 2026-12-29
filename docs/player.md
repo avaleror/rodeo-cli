@@ -122,6 +122,15 @@ before the units start, so the player serves them from its first run, and a
 re-run brings them up to date. A chapter dropped from the lab stops playing.
 Nothing is fetched and nothing leaves the host.
 
+`--chapters` also takes a folder that is a track already, with
+`NN-<name>/assignment.md` in it, so a track that is not in git can be played as it is.
+It is copied whole, without `.git`. What the lab shows comes from a `player.yaml` in that
+folder, or from `--profile`:
+
+```bash
+sudo rodeo player setup --chapters /root/my-track
+```
+
 A chapter's check script comes from the lab too: `checks/check-<name>.sh`
 becomes that chapter's `check`, so the student's **Check** button runs what the
 rodeo shipped.
@@ -504,6 +513,8 @@ machines:
     env_file: /etc/profile.d/lab.sh       # a file on production
     environment:                          # wins over the file
       KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+host_variables:                           # values of the machines that the guide shows
+  HARBOR_URL: production
 student_vm_access: [10.0.1.12]            # puts the student's key there
 uis:
   - key: rancher
@@ -527,7 +538,12 @@ uis:
   has `KEY=value` or `export KEY=value` lines, and is read again for every script. When
   it is missing, that machine's scripts fail. Every user of the lab host can read
   `environment`, so no password goes there. Scripts also get `_SANDBOX_ID`. The guide
-  shows none of these: that is what `variables` and `agent variable set` are for.
+  shows none of these by itself: see `host_variables`.
+- **host_variables**: which of those values the guide may show, each with the machine to
+  read it from. Setup reads them once, `environment` before `env_file`, and stops when one
+  is missing. After that every machine's scripts can also get them with `agent variable
+  get`. Run setup again when a value changes. A value that the track's own setup makes is not
+  there yet: that script has to use `agent variable set`.
 - **port**: rodeo opens it in the host's own firewall, not in the cloud's. A fleet only
   opens 443 and refuses another one. Behind a proxy (`--behind-proxy`) the player listens
   on it, and the student's addresses keep the proxy's own port.

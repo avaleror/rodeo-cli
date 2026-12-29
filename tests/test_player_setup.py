@@ -758,3 +758,129 @@ def test_the_link_has_the_labs_port(front, port, tmp_path, monkeypatch):
     monkeypatch.setattr(player_cmd.os, "geteuid", lambda: 0)
     res = CliRunner().invoke(player_cmd.player_cmd, ["link", "--config", str(config)])
     assert res.output.strip() == f"https://lab.example{port}/enter?t={token}"
+
+
+# --- values of the machines, for the guide ---
+
+def _hosts(tmp_path, monkeypatch, **raw):
+    """A lab host and one other machine, whose ssh is a bash with a login message."""
+    from rodeo.player.profile import parse
+
+    here, there = tmp_path / "here.sh", tmp_path / "there.sh"
+    here.write_text("REGION=eu\nexport NAME=manager\n")
+    there.write_text("URL=https://harbor.${_SANDBOX_ID}.example\nPW='it'\"'\"'s $5'\nNAME=production\necho noise\n")
+    ssh = tmp_path / "bin" / "ssh"
+    ssh.parent.mkdir()
+    ssh.write_text(f'#!/bin/bash\necho "$@" >> {tmp_path}/calls\necho Welcome to production\nexec bash -s\n')
+    ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{ssh.parent}:/usr/bin:/bin")
+    return parse("t", {"title": "T", "lab_host": "manager", "env_file": str(here),
+                       "machines": {"production": {"scripts": "root@10.0.1.12", "env_file": str(there),
+                                                   "environment": {"TIER": "gold"}}}, **raw})
+
+
+def test_host_variables_come_from_the_machine_they_name(tmp_path, monkeypatch):
+    prof = _hosts(tmp_path, monkeypatch, host_variables={
+        "REGION": "manager", "URL": "production", "PW": "production", "NAME": "production", "TIER": "production"})
+    assert s.host_variables(prof, "lab1") == {
+        "REGION": "eu", "URL": "https://harbor.lab1.example", "PW": "it's $5", "NAME": "production", "TIER": "gold"}
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert len(calls) == 1 and "BatchMode=yes" in calls[0] and calls[0].endswith("root@10.0.1.12 bash -s")
+
+
+def test_a_host_variable_that_is_not_there_is_an_error_not_another_machines(tmp_path, monkeypatch):
+    prof = _hosts(tmp_path, monkeypatch, host_variables={"REGION": "production"})
+    with pytest.raises(RuntimeError, match="production has no value for REGION"):
+        s.host_variables(prof)
+
+
+def test_a_machine_that_cannot_be_read_says_why(tmp_path, monkeypatch):
+    prof = _hosts(tmp_path, monkeypatch, host_variables={"URL": "production"})
+    (tmp_path / "there.sh").write_text("hunter2\nexit 0\n")
+    with pytest.raises(RuntimeError, match="on production: .*ends the shell") as err:
+        s.host_variables(prof)
+    assert "hunter2" not in str(err.value)
+    (tmp_path / "there.sh").unlink()
+    with pytest.raises(RuntimeError, match="on production: cannot read .*there.sh"):
+        s.host_variables(prof)
+
+
+def test_setup_changes_nothing_when_a_host_variable_is_missing(tmp_path, monkeypatch):
+    prof = _hosts(tmp_path, monkeypatch, host_variables={"NOPE": "manager"})
+    monkeypatch.setattr(s, "VAR", tmp_path / "var")
+    with pytest.raises(RuntimeError, match="no value for NOPE"):
+        s.run_setup(_local(profile=prof), sudo_user=None)
+    assert not (tmp_path / "var").exists()
+
+
+# --- a folder that is a track already ---
+
+def _ready_track(tmp_path):
+    src = tmp_path / "my-track"
+    for d in ("01-one", "02-two", "track_scripts", ".git"):
+        (src / d).mkdir(parents=True)
+    for d in ("01-one", "02-two"):
+        (src / d / "assignment.md").write_text(f"---\ntitle: {d}\n---\nHi\n")
+    (src / "01-one" / "check-ops").write_text("exit 0\n")
+    (src / "01-one" / "check-ops").chmod(0o755)
+    (src / "config.yml").write_text("virtualbrowsers: []\n")
+    return src
+
+
+def test_a_ready_track_is_copied_whole_and_root_only(tmp_path, monkeypatch):
+    track = tmp_path / "var" / "track"
+    monkeypatch.setattr(s, "TRACK_DIR", track)
+    src = _ready_track(tmp_path)
+    src.chmod(0o755)
+    _local(chapters=str(src)).validate()
+    assert s.install_local_track(src, "manager") == ["01-one", "02-two"]
+    assert track.stat().st_mode & 0o777 == 0o700
+    assert (track / "01-one" / "check-ops").stat().st_mode & 0o100
+    assert sorted(p.name for p in track.iterdir()) == ["01-one", "02-two", "config.yml", "track_scripts"]
+    # The next lab's chapters take its place, all of it.
+    s.install_local_track(_lab(tmp_path))
+    assert [p.name for p in track.iterdir()] == ["01-welcome"]
+    assert [p.name for p in track.parent.iterdir()] == ["track"]
+
+
+def test_a_track_that_cannot_be_copied_leaves_the_old_one(tmp_path, monkeypatch):
+    track = tmp_path / "track"
+    monkeypatch.setattr(s, "TRACK_DIR", track)
+    s.install_local_track(_lab(tmp_path))
+    src = _ready_track(tmp_path)
+
+    def full(*a, **kw):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(s.shutil, "copytree", full)
+    with pytest.raises(RuntimeError, match="No space left"):
+        s.install_local_track(src)
+    assert (track / "01-welcome" / "assignment.md").is_file()
+
+
+def test_a_git_track_after_local_chapters_leaves_none_of_them(tmp_path, monkeypatch):
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+    repo = tmp_path / "repo"
+    (repo / "01-git").mkdir(parents=True)
+    (repo / "01-git" / "assignment.md").write_text("Hi\n")
+    subprocess.run([*git, "init", "-q", repo], check=True)
+    subprocess.run([*git, "-C", repo, "add", "."], check=True)
+    subprocess.run([*git, "-C", repo, "commit", "-qm", "x"], check=True)
+    sha = subprocess.run([*git, "-C", repo, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    track = tmp_path / "track"
+    monkeypatch.setattr(s, "TRACK_DIR", track)
+    s.install_local_track(_ready_track(tmp_path))
+    text = s.install_script(s.SetupOptions(base="1-2-3-4.sslip.io", track_ref=sha, track_repo=f"file://{repo}"), "rodeo")
+    step = text[text.index("# The track at a pinned commit"):text.index("getent group")]
+    subprocess.run(["bash", "-euo", "pipefail", "-c", step], check=True)
+    assert s._chapters(track) == ["01-git"] and not (track / "track_scripts").exists()
+
+
+def test_a_ready_track_brings_its_own_player_yaml(tmp_path, monkeypatch):
+    from rodeo.commands.player_cmd import player_cmd
+
+    src = _ready_track(tmp_path)
+    res = CliRunner().invoke(player_cmd, ["setup", "--chapters", str(src)])
+    assert res.exit_code != 0 and "player.yaml" in res.output and "--profile" in res.output
+    (src / "player.yaml").write_text("title: Mine\n")
+    assert _run_setup_opts(monkeypatch, src).profile.title == "Mine"

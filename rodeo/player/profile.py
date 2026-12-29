@@ -40,6 +40,8 @@ A track that spans several machines, or a host whose port 443 is taken, also has
         student: root@10.0.1.12           # its terminal and editor tabs, with the student's key
         env_file: /etc/profile.d/lab.sh   # on that machine
         environment: {KEY: value}
+    host_variables:                       # shown in the guide: read from a machine's env_file
+      HARBOR_URL: production              # or environment when the player is set up
     uis:
       - key: harbor
         upstream: 10.0.1.12:443
@@ -150,9 +152,16 @@ class PlayerProfile:
     env_file: str = ""            # for the lab host's scripts
     environment: dict[str, str] = field(default_factory=dict)
     machines: dict[str, PlayerMachine] = field(default_factory=dict)
+    host_variables: dict[str, str] = field(default_factory=dict)  # track variable -> the machine that has it
 
     def ui(self, key: str) -> PlayerUI | None:
         return next((u for u in self.uis if u.key == key), None)
+
+    def machine(self, name: str) -> PlayerMachine | None:
+        """Machine *name* of the track; the lab host has no addresses."""
+        if name == self.lab_host:
+            return PlayerMachine(env_file=self.env_file, environment=self.environment)
+        return self.machines.get(name)
 
     def with_upstreams(self, overrides: dict[str, str]) -> PlayerProfile:
         """The same profile with some UIs pointed elsewhere (``--upstream``)."""
@@ -239,6 +248,20 @@ class PlayerProfile:
                 if address and not _ADDRESS_RE.match(address):
                     raise ProfileError(f"{at}: {what} must be [user@]address, got {address!r}")
             _env_ok(at, m.env_file, m.environment)
+        for var, name in self.host_variables.items():
+            at = f"{where}: host_variables.{var}"
+            m = self.machine(name)
+            if not _ENV_RE.match(var):
+                raise ProfileError(f"{at}: not a variable name")
+            if var in self.variables:
+                raise ProfileError(f"{at}: also in variables: pick one")
+            if m is None:
+                raise ProfileError(f"{at} must name a machine of this lab "
+                                   f"({', '.join([self.lab_host, *self.machines])}), got {name!r}")
+            if var not in m.environment and not m.env_file:
+                raise ProfileError(f"{at}: {name} has no env_file to read it from")
+            if var not in m.environment and name != self.lab_host and not m.scripts:
+                raise ProfileError(f"{at}: {name} has no scripts address to read it over")
 
 
 def _env_ok(where: str, env_file: str, environment: dict[str, str]) -> None:
@@ -323,6 +346,9 @@ def parse(name: str, raw: Any) -> PlayerProfile:
     variables = raw.get("variables") or {}
     if not isinstance(variables, dict):
         raise ProfileError(f"{name}/{FILE}: variables must be a mapping")
+    host_variables = raw.get("host_variables") or {}
+    if not isinstance(host_variables, dict):
+        raise ProfileError(f"{name}/{FILE}: host_variables maps a variable to the machine that has it")
     profile = PlayerProfile(
         name=name,
         title=str(raw.get("title") or ""),
@@ -342,6 +368,7 @@ def parse(name: str, raw: Any) -> PlayerProfile:
         env_file=str(raw.get("env_file") or ""),
         environment=_environment(f"{name}/{FILE}", raw.get("environment")),
         machines=_machines(name, raw.get("machines")),
+        host_variables={str(k): str(v) for k, v in host_variables.items()},
     )
     profile.validate()
     return profile

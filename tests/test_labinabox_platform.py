@@ -390,6 +390,15 @@ class _Runner:
         yield LogLine("firewalld")
 
 
+# setup_lab.py as rodeo runs it: generated secrets by label only in its summary (see host.SETUP_ENV).
+_SETUP_LAB = ["env", "LAB_SUMMARY_SECRETS=labels", str(host.LIAB_BIN / "setup_lab.py")]
+
+
+def test_setup_lab_is_asked_to_keep_generated_secret_values_out_of_its_output():
+    assert host.SETUP_ENV["LAB_SUMMARY_SECRETS"] == "labels"
+    assert shlex.split(host.setup_command("x/lab.json"))[:3] == _SETUP_LAB
+
+
 class _Completed:
     def __init__(self, returncode=0, stdout="", stderr=""):
         self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
@@ -423,7 +432,7 @@ def test_stream_labinabox_writes_private_lab_json_and_runs_setup(tmp_path, monke
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     lab = json.loads(path.read_text())
     assert lab["common"]["ROOT_PWD_HASH"] == "$6$salt$hash"
-    assert runner.streamed == [[str(host.LIAB_BIN / "setup_lab.py"), "--keep", "--parallel=4", str(path)]]
+    assert runner.streamed == [_SETUP_LAB + ["--keep", "--parallel=4", str(path)]]
     ssh_calls = [c for c in calls if c[0] == "ssh"]
     assert len(ssh_calls) == 8 and ssh_calls[0][-2] == "root@192.168.122.20"
     assert "ssh-ed25519 AAAArodeo rodeo-managed" in ssh_calls[0][-1]
@@ -473,7 +482,7 @@ def test_stream_labinabox_leaves_unresolved_secrets_to_lab_in_a_box(tmp_path, mo
     assert any("left to lab-in-a-box" in line and "smlm.smlm_image_admin_pass" in line for line in lines)
     path = host.local_lab_json(cfg)
     assert json.loads(path.read_text())["smlm"]["smlm_image_admin_pass"] == "??smlm_image_admin_pass"
-    assert runner.streamed == [[str(host.LIAB_BIN / "setup_lab.py"), "--keep", "--parallel=4", str(path)]]
+    assert runner.streamed == [_SETUP_LAB + ["--keep", "--parallel=4", str(path)]]
 
 
 @pytest.fixture
@@ -838,7 +847,7 @@ def test_remote_commands_keep_secrets_off_argv_and_check_ownership():
     destroy = host.remote_destroy_command("smlm-2")
     assert destroy.startswith(find + 'test "$(cat .rodeo-labs/smlm-2/owner 2>/dev/null)" = \'rodeo lab smlm-2\' && ')
     assert 'destroy_lab.py "$f" && rm -rf .rodeo-labs/smlm-2' in destroy
-    assert host.remote_setup_command("smlm-2", 4) == find + f"{host.LIAB_BIN / 'setup_lab.py'} --keep --parallel=4 \"$f\""
+    assert host.remote_setup_command("smlm-2", 4) == find + f"{' '.join(_SETUP_LAB)} --keep --parallel=4 \"$f\""
     with pytest.raises(ConfigError):
         host.remote_lab_dir("../etc")
     assert host.setup_command("x/lab.json", 4).endswith("setup_lab.py --keep --parallel=4 x/lab.json")

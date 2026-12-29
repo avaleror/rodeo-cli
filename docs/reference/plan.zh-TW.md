@@ -568,7 +568,7 @@ player: false                    # 這個 lab 不要 player，有沒有章節都
 
 | 欄位 | 預設值 | 說明 |
 |-------|---------|-------|
-| `domain` | — | 由前面的 proxy 終結 TLS 的網域；rodeo 認識的案例是 Instruqt track 的 service 分頁。名字在其下是平的（`<label>.<domain>`、`<ui>-<label>.<domain>`），而 Caddy 保留自己的 CA，因為學員遇到的是 proxy 的憑證。每個名字都要宣告一個 service，全部指向主機的 443 port。 |
+| `domain` | — | 由前面的 proxy 終結 TLS 的網域；rodeo 認識的案例是 Instruqt track 的 service 分頁。名字在其下是平的（`<label>.<domain>`、`<ui>-<label>.<domain>`），而 player 保留自己的 CA，因為學員遇到的是 proxy 的憑證。每個名字都要宣告一個 service，全部指向主機的 443 port。 |
 | `label` | `player` | 這個 lab 在該網域中的名字。小寫英文字母、數字與連字號。 |
 
 plan 不帶憑證，所以這裡的 `domain` 一律代表那種 proxy（`rodeo player setup --behind-proxy`）。

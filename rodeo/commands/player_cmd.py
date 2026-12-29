@@ -2,8 +2,7 @@
 
 Runs on the KVM host:
 
-    sudo rodeo player setup --track-ref <sha>   # install player, terminal, Caddy
-    rodeo player serve --config FILE            # what the systemd unit runs
+    sudo rodeo player setup --track-ref <sha>   # install the player
     sudo rodeo player test                      # setup/check/solve/check per chapter
 
 New and opt-in: nothing else in rodeo calls it.
@@ -12,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -27,7 +27,7 @@ def player_cmd() -> None:
 @click.option("--config", "config_path", type=click.Path(exists=True, dir_okay=False),
               default="/etc/rodeo-player/config.json", show_default=True)
 def serve_cmd(config_path: str) -> None:
-    """Serve the player on loopback (Caddy is the public listener)."""
+    """Serve the built-in player on loopback (setup installs suse-rodeo-player instead)."""
     from ..player.server import load_config, serve
 
     serve(load_config(config_path))
@@ -57,7 +57,7 @@ def serve_cmd(config_path: str) -> None:
               help="Read the certificate chain and key (PEM) from stdin; stored root-only.")
 @click.option("--behind-proxy", "behind_proxy", is_flag=True,
               help="A proxy in front of this host terminates TLS for --domain (a hosted "
-                   "sandbox's service tabs): Caddy keeps its own CA and the student never "
+                   "sandbox's service tabs): the player keeps its own CA and the student never "
                    "meets it. Replaces --tls-stdin; one declared service per name.")
 @click.option("--upstream", "upstreams", multiple=True, metavar="UI=IP:PORT",
               help="Point one of the profile's UIs elsewhere, e.g. hv=192.168.122.10:443.")
@@ -140,7 +140,7 @@ def setup_cmd(track_ref: str, profile_name: str | None, track_repo: str | None,
     click.echo(f"Chapters:   {result['chapters']}")
     click.echo(f"Variables:  {', '.join(result['variables_seeded']) or 'none found in secrets.yaml'}")
     if result["ca_root"]:
-        click.echo(f"Caddy CA:   {result['ca_root']} (trust it in the tester's browser)")
+        click.echo(f"Player CA:  {result['ca_root']} (trust it in the tester's browser)")
 
 
 @player_cmd.command("link")
@@ -150,19 +150,18 @@ def setup_cmd(track_ref: str, profile_name: str | None, track_repo: str | None,
 def link_cmd(config_path: str, rotate: bool) -> None:
     """Print this lab's access link (root)."""
     from ..player import auth
-    from ..player.server import load_config
 
     if os.geteuid() != 0:
         raise click.ClickException("run with sudo: the link is a secret only root can read")
-    cfg = load_config(config_path)
-    if not cfg.auth_file:
+    cfg = json.loads(Path(config_path).read_text())
+    # A lab that an older rodeo set up has its name under hosts.
+    name = cfg.get("public_name") or cfg.get("hosts", {}).get("player")
+    if not name or not cfg.get("auth_file"):
         raise click.ClickException("this player has no login configured (re-run rodeo player setup)")
-    a = auth.rotate(cfg.auth_file) if rotate else auth.load(cfg.auth_file)
+    a = auth.rotate(cfg["auth_file"]) if rotate else auth.load(cfg["auth_file"])
     if rotate:
-        import subprocess
-
         subprocess.run(["systemctl", "restart", "rodeo-player"], check=False)
-    click.echo(f"https://{cfg.hosts['player']}/enter?t={a.token}")
+    click.echo(f"https://{name}/enter?t={a.token}")
 
 
 @player_cmd.command("test")
@@ -179,40 +178,19 @@ def test_cmd(config_path: str, keep_going: bool, expect_path: str | None) -> Non
     chapter on the real cluster, so run it after the manual walk, not
     before. Progress is kept apart from the player's own state.
     """
-    from ..player.runner import Runner, track_test
-    from ..player.server import load_config
-
-    cfg = load_config(config_path)
-    runner = Runner(cfg.track_dir, Path(cfg.state_dir).parent / "test-state", host=cfg.host,
-                    sandbox_id=cfg.sandbox_id, home=cfg.home, kubeconfig=cfg.kubeconfig,
-                    check_timeout=cfg.check_timeout)
-    # Same variables the player renders with (seeded passwords, agent sets).
-    from ..player import agent
-
-    for key, value in agent.read_vars(Path(cfg.state_dir) / "vars.json").items():
-        runner.set_variable(key, value)
-    from ..player.runner import load_expectations
+    from ..player.setup import PLAYER_BIN
 
     default = Path(__file__).resolve().parents[1] / "data" / "player" / "suse-virt-rodeo.expect.yaml"
-    if expect_path == "none":
-        expect: dict[str, str] = {}
-    elif expect_path and not Path(expect_path).is_file():
-        raise click.BadParameter(f"{expect_path} is not a file (or 'none')", param_hint="--expect")
-    else:
-        expect = load_expectations(expect_path or default)
-    report = track_test(runner, stop_on_failure=not keep_going, expect=expect)
-    failed = False
-    for t in report:
-        def fmt(r):  # noqa: ANN001, ANN202
-            return "-" if r is None else ("ok" if r.ok else ("timeout" if r.timed_out else f"exit {r.exit_code}"))
-        click.echo(f"{t.chapter:<45} setup {fmt(t.setup):<8} check {fmt(t.first_check):<8} "
-                   f"solve {fmt(t.solve):<8} check {fmt(t.final_check):<8} cleanup {fmt(t.cleanup)}")
-        if not t.first_check_as_expected:
-            click.echo(f"    check before the solve should {t.expect_first}, "
-                       f"it {'passed' if t.first_check.ok else 'failed'}")
-        if not t.ok:
-            failed = True
-            final = t.final_check or t.solve or t.setup
-            if final is not None and final.kind == "check":
-                click.echo("    " + final.output.strip().replace("\n", "\n    ")[-2000:])
-    sys.exit(1 if failed else 0)
+    argv = [str(PLAYER_BIN), "test", "--config", config_path]
+    if expect_path is None:
+        argv += ["--expect", str(default)]
+    elif expect_path != "none":
+        if not Path(expect_path).is_file():
+            raise click.BadParameter(f"{expect_path} is not a file (or 'none')", param_hint="--expect")
+        argv += ["--expect", expect_path]
+    if keep_going:
+        argv.append("--keep-going")
+    try:
+        sys.exit(subprocess.run(argv, check=False).returncode)
+    except FileNotFoundError as exc:
+        raise click.ClickException(f"{PLAYER_BIN} is not here (run rodeo player setup)") from exc

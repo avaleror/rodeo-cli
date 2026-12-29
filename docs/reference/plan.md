@@ -615,7 +615,7 @@ player: false                    # this lab gets no player, chapters or not
 
 | Field | Default | Notes |
 |-------|---------|-------|
-| `domain` | — | A zone served by a proxy that terminates TLS for it, an Instruqt track's service tabs being the case rodeo knows. Names are flat under it (`<label>.<domain>`, `<ui>-<label>.<domain>`) and Caddy keeps its own CA, because the student meets the proxy's certificate. Declare one service per name, all on host port 443. |
+| `domain` | — | A zone served by a proxy that terminates TLS for it, an Instruqt track's service tabs being the case rodeo knows. Names are flat under it (`<label>.<domain>`, `<ui>-<label>.<domain>`) and the player keeps its own CA, because the student meets the proxy's certificate. Declare one service per name, all on host port 443. |
 | `label` | `player` | This lab's name in the zone. Lowercase letters, digits and dashes. |
 
 The plan carries no certificate, so a `domain` here is always that proxy

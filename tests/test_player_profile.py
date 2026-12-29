@@ -268,3 +268,10 @@ def test_link_reads_the_config_of_this_player_and_of_the_older_one(cfg, tmp_path
     token = auth.ensure(access).token
     r = CliRunner().invoke(player_cmd.link_cmd, ["--config", str(conf)])
     assert r.output == f"https://lab.example/enter?t={token}\n"
+
+
+def test_the_bundled_expectations_are_ones_the_player_accepts():
+    path = p.EXAMPLES.parent / "player" / "suse-virt-rodeo.expect.yaml"
+    first = yaml.safe_load(path.read_text())["first_check"]
+    assert first["01-the-arrival-welcome"] == "pass" and first["03-the-flash-crash-first-vm"] == "fail"
+    assert set(first.values()) <= {"pass", "fail", "any"}

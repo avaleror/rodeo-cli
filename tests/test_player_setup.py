@@ -170,7 +170,7 @@ def test_player_is_a_registered_command():
 
     player = cli.get_command(Context(cli), "player")
     assert player is not None
-    assert set(player.commands) == {"serve", "setup", "test", "link"}
+    assert set(player.commands) == {"setup", "test", "link"}
 
 
 def test_config_is_valid_json():
@@ -528,14 +528,12 @@ def test_lab_plan_with_an_unreadable_plan_is_none(tmp_path):
 
 def test_install_local_track_writes_a_root_only_track_the_player_can_load(tmp_path, monkeypatch):
     """The track holds the solve scripts, so it is 0700; the player must be able to load it."""
-    from rodeo.player.runner import load_track
-
     track = tmp_path / "track"
     monkeypatch.setattr(s, "TRACK_DIR", track)
     lab = _lab(tmp_path, plan="name: my-rodeo\ntype: rancher\n")
     assert s.install_local_track(lab) == ["01-welcome"]
     assert track.stat().st_mode & 0o777 == 0o700
-    assert [c.title for c in load_track(track)] == ["Welcome"]
+    assert "title: Welcome" in (track / "01-welcome" / "assignment.md").read_text()
 
 
 def test_install_local_track_replaces_what_an_earlier_run_left(tmp_path, monkeypatch):

@@ -58,7 +58,7 @@ from ..fleet.portal import STUDENT_SETUP_SCRIPT, STUDENT_USER
 from .fromstory import build_track, has_story
 from .profile import PlayerProfile, has_profile
 from .profile import load as load_profile
-from .runner import CHAPTER_DIR, CHECK_TIMEOUT, check_timeout_ok
+from .track import CHAPTER_DIR, CHECK_TIMEOUT, check_timeout_ok
 
 # The player: https://github.com/SUSE-Technical-Marketing/suse-rodeo-player. One program,
 # pinned here. The checksum is the one in the release's SHA256SUMS.

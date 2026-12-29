@@ -1,8 +1,6 @@
 """How long one chapter check may run: 120 s by default, set in the player config."""
 from __future__ import annotations
 
-import json
-
 import pytest
 import yaml
 
@@ -10,31 +8,19 @@ from rodeo.config import ConfigError
 from rodeo.fleet import player as fpl
 from rodeo.fleet.inventory import load_inventory
 from rodeo.player import setup as s
-from rodeo.player.runner import CHECK_TIMEOUT, check_timeout_ok
-from rodeo.player.server import load_config
+from rodeo.player.track import CHECK_TIMEOUT, check_timeout_ok
 
 SHA = "77022fd51ab5797cd201b9512fe44af3dc2ae9f6"
 
 
-def _cfg(tmp_path, **extra):
-    p = tmp_path / "player.json"
-    p.write_text(json.dumps({"track_dir": str(tmp_path), "state_dir": str(tmp_path / "s"), **extra}))
-    return p
-
-
-def test_default_is_120_seconds(tmp_path):
+def test_default_is_120_seconds():
     assert CHECK_TIMEOUT == 120
-    assert load_config(_cfg(tmp_path)).check_timeout == 120
-
-
-def test_player_config_sets_it(tmp_path):
-    assert load_config(_cfg(tmp_path, check_timeout=600)).check_timeout == 600
 
 
 @pytest.mark.parametrize("bad", [0, 9, 3601, -5, 1.5, "120", True, None])
-def test_out_of_range_or_not_whole_seconds_is_refused(tmp_path, bad):
+def test_out_of_range_or_not_whole_seconds_is_refused(bad):
     with pytest.raises(ValueError, match="check_timeout"):
-        load_config(_cfg(tmp_path, check_timeout=bad))
+        check_timeout_ok(bad)
 
 
 def test_limits_are_accepted():

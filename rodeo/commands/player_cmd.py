@@ -23,16 +23,6 @@ def player_cmd() -> None:
     """Lab player for one lab (assignment, tabs, Check)."""
 
 
-@player_cmd.command("serve")
-@click.option("--config", "config_path", type=click.Path(exists=True, dir_okay=False),
-              default="/etc/rodeo-player/config.json", show_default=True)
-def serve_cmd(config_path: str) -> None:
-    """Serve the built-in player on loopback (setup installs suse-rodeo-player instead)."""
-    from ..player.server import load_config, serve
-
-    serve(load_config(config_path))
-
-
 @player_cmd.command("setup")
 @click.option("--track-ref", default="", help="Track commit SHA to pin (40 hex). Only for a profile with a track.")
 @click.option("--profile", "profile_name", default=None,

@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 from ..config import ConfigError
 from ..gitsha import SHA_RE
-from ..player.runner import check_timeout_ok
+from ..player.track import check_timeout_ok
 from .fanout import fanout
 from .inventory import FleetHost, FleetInventory, player_id
 from .ssh_exec import run_remote

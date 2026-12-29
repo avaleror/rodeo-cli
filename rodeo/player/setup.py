@@ -65,6 +65,7 @@ from .track import CHAPTER_DIR, CHECK_TIMEOUT, check_timeout_ok
 PLAYER_REPO = "https://github.com/SUSE-Technical-Marketing/suse-rodeo-player"
 PLAYER_VERSION = "0.1.0"
 PLAYER_SHA256 = "f5da130008c433a9bf2b7ba359ed4ac462f379c60bc6bd912da807c97de8307e"  # linux_amd64
+PLAYER_URL = f"{PLAYER_REPO}/releases/download/v{PLAYER_VERSION}/suse-rodeo-player_{PLAYER_VERSION}_linux_amd64"
 PLAYER_BIN = Path("/usr/local/bin/suse-rodeo-player")
 
 ETC = Path("/etc/rodeo-player")
@@ -420,8 +421,6 @@ fi
 def install_script(opts: SetupOptions, rodeo_bin: str, lab_user: str | None = None) -> str:
     """Idempotent root script: binaries, track, kubeconfig, files, units."""
     q = shlex.quote
-    player_url = (f"{PLAYER_REPO}/releases/download/v{PLAYER_VERSION}/"
-                  f"suse-rodeo-player_{PLAYER_VERSION}_linux_amd64")
     files = {
         str(CONFIG): json.dumps(player_config(opts), indent=2) + "\n",
         "/etc/systemd/system/rodeo-player.service": player_unit(),
@@ -559,7 +558,7 @@ install -d -m 755 {ETC}
 
 # The player, pinned and verified.
 if ! echo "{PLAYER_SHA256}  {PLAYER_BIN}" | sha256sum -c --quiet - 2>/dev/null; then
-  curl -fsSL --retry 3 -o "$WORK/player" {q(player_url)}
+  curl -fsSL --retry 3 -o "$WORK/player" {q(PLAYER_URL)}
   echo "{PLAYER_SHA256}  $WORK/player" | sha256sum -c --quiet -
   install -m 755 "$WORK/player" {PLAYER_BIN}
 fi

@@ -661,7 +661,7 @@ def host_probe_script(base: str, record: str, lab_dir: str) -> str:
     """Shell that reports, and changes nothing: the running deploy of *base*'s pid file
     (hostjob's guard, same marker), the live rodeo pids of the host record, its copies'
     directories other than *lab_dir* that still have a lab.json, then the record."""
-    from ..engine.labinabox_phase import LAB_JSON_RELPATH
+    from ..labinabox_host import deployed_lab_test_sh
 
     rec_q = shlex.quote(record)
     return (
@@ -677,7 +677,7 @@ def host_probe_script(base: str, record: str, lab_dir: str) -> str:
         f'if alive "$p"; then echo "{_ALIVE_MARK} $p"; fi; done; '
         # shortcut: a directory YAML quotes or wraps is missed here; the host's own check sees it.
         "printf '%s\\n' \"$text\" | sed -n 's/^ *dir: //p' | while IFS= read -r d; do "
-        f'if [ -e "$d/{LAB_JSON_RELPATH}" ] && ! [ "$d" -ef {shlex.quote(lab_dir)} ]; then '
+        f'if {deployed_lab_test_sh("d")} && ! [ "$d" -ef {shlex.quote(lab_dir)} ]; then '
         f'echo "{_ELSEWHERE_MARK} $d"; fi; done; '
         f"echo {_RECORD_MARK}; printf '%s\\n' \"$text\""
     )

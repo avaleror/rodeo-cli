@@ -114,10 +114,9 @@ def _labinabox_local_vms(cfg: dict | None) -> list[str] | None:
         return None
     import json
 
-    from ..engine.labinabox_phase import LAB_JSON_RELPATH
-    from ..labinabox_host import LIAB_BIN
+    from ..labinabox_host import LIAB_BIN, local_lab_json
 
-    lab_json = Path(cfg.get("config_dir") or cfg.get("plan_dir") or ".") / LAB_JSON_RELPATH
+    lab_json = local_lab_json(cfg)
     if not (lab_json.is_file() and (LIAB_BIN / "destroy_lab.py").is_file()):
         return []
     try:
@@ -266,7 +265,6 @@ def _destroy_labinabox_lab(cfg: dict) -> bool:
     let its own destroy_lab.py remove them, from the lab.json the deploy wrote.
     False when its VMs may still be there; lab.json then stays, so clean can run again."""
     from .. import labinabox_host as host
-    from ..engine.labinabox_phase import LAB_JSON_RELPATH
     from ..labinabox_host import LIAB_BIN
 
     tgt = host.target(cfg)
@@ -283,7 +281,7 @@ def _destroy_labinabox_lab(cfg: dict) -> bool:
             console.print(f"  [yellow]⚠[/yellow]  remote destroy exited {r.returncode} (no lab of this plan there?)")
         return r.returncode == 0
 
-    lab_json = Path(cfg.get("config_dir") or cfg.get("plan_dir") or ".") / LAB_JSON_RELPATH
+    lab_json = host.local_lab_json(cfg)
     destroy = LIAB_BIN / "destroy_lab.py"
     if not lab_json.is_file():
         console.print("  [dim]skip[/dim]     lab-in-a-box destroy (no deployed lab.json)")
@@ -308,7 +306,7 @@ def _destroy_labinabox_lab(cfg: dict) -> bool:
         creds = host.credentials_path(spec["account"])
         if spec["settings"] and host.credentials_are_rodeo_managed(creds):
             creds.unlink()
-        (lab_json.parent.parent / NODES_RELPATH).unlink(missing_ok=True)
+        (Path(cfg.get("config_dir") or cfg.get("plan_dir") or ".") / NODES_RELPATH).unlink(missing_ok=True)
         lab_json.unlink()
         return True
 

@@ -46,8 +46,6 @@ _ROOT_KEY = Path("/root/.ssh/id_rsa")
 _ROOT_ED25519_KEY = Path("/root/.ssh/id_ed25519")
 _AUTHORIZED_KEYS = Path("/root/.ssh/authorized_keys")
 ETC_HOSTS = Path("/etc/hosts")
-# The rendered lab.json (resolved secrets, 0600), relative to the lab dir.
-LAB_JSON_RELPATH = Path(".labinabox") / "lab.json"
 # Cloud VMs' addresses, learned after setup_lab.py ({short name: ip}).
 NODES_RELPATH = Path(".labinabox") / "nodes.json"
 
@@ -57,8 +55,13 @@ def lab_dir(runner: "DeployRunner") -> Path:
     return Path(cfg.get("config_dir") or cfg.get("plan_dir") or runner.root)
 
 
+def lab_json_relpath(runner: "DeployRunner") -> Path:
+    """The rendered lab.json (resolved secrets, 0600), relative to the lab dir."""
+    return host.lab_json_relpath(lab_dir(runner), runner.cfg.get("name", "rodeo"))
+
+
 def lab_json_path(runner: "DeployRunner") -> Path:
-    return lab_dir(runner) / LAB_JSON_RELPATH
+    return lab_dir(runner) / lab_json_relpath(runner)
 
 
 def _run(runner: "DeployRunner", cmd: list[str], env: dict | None = None) -> Iterator["DeployEvent"]:
@@ -531,7 +534,7 @@ def stream_labinabox(runner: "DeployRunner") -> Iterator["DeployEvent"]:
         lab["common"]["ROOT_PWD_HASH"] = r.stdout.strip()
 
     # lab.json carries resolved secrets: owner-only, inside the lab dir, never in git.
-    path = write_lab_file(lab_dir(runner), LAB_JSON_RELPATH, json.dumps(lab, indent=2) + "\n", 0o600)
+    path = write_lab_file(lab_dir(runner), lab_json_relpath(runner), json.dumps(lab, indent=2) + "\n", 0o600)
 
     parallel = effective_overlay(cfg).get("parallel")
     tgt = host.target(cfg)
@@ -600,6 +603,5 @@ def _stream_remote_setup(runner: "DeployRunner", tgt: dict, path: Path, parallel
         yield LogLine(f"  ✗  could not copy lab.json to {tgt['host']}: {r.stderr.strip()[:160]}")
         runner._last_rc = 1
         return
-    remote_json = f"{host.remote_lab_dir(plan)}/lab.json"
-    yield LogLine(f"Running lab-in-a-box setup_lab.py on {tgt['host']} ({remote_json})...")
-    yield from _run_setup(runner, ssh + [host.setup_command(remote_json, parallel)])
+    yield LogLine(f"Running lab-in-a-box setup_lab.py on {tgt['host']} ({host.remote_lab_dir(plan)})...")
+    yield from _run_setup(runner, ssh + [host.remote_setup_command(plan, parallel)])

@@ -19,7 +19,7 @@ from ..config import ConfigError
 from ..gitsha import SHA_RE
 from ..player.track import check_timeout_ok
 from .fanout import fanout
-from .inventory import FleetHost, FleetInventory, player_id
+from .inventory import PLAYER_PORT, FleetHost, FleetInventory, player_id
 from .ssh_exec import run_remote
 
 SETUP_TIMEOUT = 1200.0
@@ -111,7 +111,10 @@ def require_track_ref(inventory: FleetInventory, track_ref: str | None) -> str |
 
 
 def require_safe_student_access(inventory: FleetInventory) -> None:
-    """A profile that gives the student libvirt gives them root on their host in
+    """Refuse, before anything is provisioned, a profile that a fleet cannot serve safely or
+    at all. The player has to be on the one port that a fleet opens.
+
+    A profile that gives the student libvirt gives them root on their host in
     practice: refuse unless every host has its own root key (per_host_ssh_key),
     so that root on one lab opens no other.
 
@@ -123,6 +126,9 @@ def require_safe_student_access(inventory: FleetInventory) -> None:
     if from_git(inventory):
         return
     prof = player_profile(inventory)
+    if prof.port != PLAYER_PORT:
+        raise ConfigError(f"lab profile {prof.name} has the player on port {prof.port}: a fleet opens "
+                          f"{PLAYER_PORT} only, so students could not reach it")
     if prof.student_libvirt and inventory.provider and not per_host_ssh_key(inventory.provider):
         raise ConfigError(
             f"lab profile {prof.name} gives students libvirt (root-equivalent on their host): "

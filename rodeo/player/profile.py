@@ -26,6 +26,27 @@ its ``rodeo-plan.yaml`` (``rodeo/data/examples/<profile>/player.yaml``)::
     variables:                            # track variable: ??secrets.yaml key
       HARVESTER_PASSWORD: ??harvester_admin_password
 
+A track that spans several machines, or a host whose port 443 is taken, also has
+(all optional)::
+
+    lab_host: manager                     # what the track calls this host (default kvm-host)
+    port: 8443                            # the port the student opens (default 443)
+    track_scripts: true                   # run the track's own track_scripts/setup-* and cleanup-*
+    env_file: /etc/profile.d/lab.sh       # KEY=value lines for this host's scripts
+    environment: {KEY: value}             # the same, written here. Never a password
+    machines:                             # the track's other machines, reached over SSH
+      production:
+        scripts: root@10.0.1.12           # its chapter scripts, with root's key
+        student: root@10.0.1.12           # its terminal and editor tabs, with the student's key
+        env_file: /etc/profile.d/lab.sh   # on that machine
+        environment: {KEY: value}
+    uis:
+      - key: harbor
+        upstream: 10.0.1.12:443
+        upstream_host: harbor.lab.local   # the name its ingress knows it by
+        tab_host: harbor.production       # <machine> or <site>.<machine> in the track's tabs
+        tab_port: 443
+
 Instructions come from the track or, without one, from ``guide_url``; with
 neither the player shows the UIs, a terminal and the credentials, with the
 guide folded. ``load(name)`` for a profile with no ``player.yaml`` is an
@@ -40,15 +61,21 @@ and the credentials, and the player is still the only public listener.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
+
+from .track import DEFAULT_HOST
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "data" / "examples"
 DEFAULT_PROFILE = "virt-rodeo"
 FILE = "player.yaml"
 MAX_UIS = 8
 MAX_CREDENTIALS = 8
+PUBLIC_PORT = 443
+# On loopback: the player, and the student's terminal and files.
+PLAYER_PORT = 8680
+STUDENT_PORT = 7682
 
 _KEY_RE = re.compile(r"^[a-z][a-z0-9]{0,14}$")
 _UPSTREAM_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}:\d{1,5}$")
@@ -57,6 +84,12 @@ _FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 _RESERVED = {"player", "www", "terminal"}
 _COMMAND_RE = re.compile(r"^[a-z][a-z0-9-]{1,39}$")
 _TEXT_RE = re.compile(r"^[^\x00-\x1f<>]{1,80}$")
+# As the player has them.
+_MACHINE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*$")
+_ADDRESS_RE = re.compile(r"^([a-z_][a-z0-9_-]{0,31}@)?[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")
+_ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$")
+_TAB_HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]*$")
 
 
 class ProfileError(ValueError):
@@ -71,6 +104,18 @@ class PlayerUI:
     tab_port: int   # the track tab's port, e.g. 8443
     scheme: str = "https"  # how the product serves it: https (self-signed is fine) or http
     lobby: bool = True     # False: not probed, so the lobby does not wait for it
+    upstream_host: str = ""  # the name it answers to on the lab network, when only to that
+    tab_host: str = ""     # <machine> or <site>.<machine> in the track; "" = the lab host
+
+
+@dataclass(frozen=True)
+class PlayerMachine:
+    """Another machine of the lab. The player reaches it over SSH."""
+
+    scripts: str = ""      # [user@]address for the track's scripts, with root's key
+    student: str = ""      # [user@]address for terminal and editor tabs, with the student's key
+    env_file: str = ""     # a file on that machine: KEY=value for its scripts
+    environment: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -99,6 +144,12 @@ class PlayerProfile:
     # root): a sudoers rule for exactly these. Needs student_libvirt, which is
     # already root-equivalent, so it adds no exposure.
     student_rodeo_commands: tuple[str, ...] = ()
+    lab_host: str = DEFAULT_HOST  # what the track calls the host the player runs on
+    port: int = PUBLIC_PORT       # where the student opens the lab
+    track_scripts: bool = False   # the track's own setup and cleanup, not only the chapters'
+    env_file: str = ""            # for the lab host's scripts
+    environment: dict[str, str] = field(default_factory=dict)
+    machines: dict[str, PlayerMachine] = field(default_factory=dict)
 
     def ui(self, key: str) -> PlayerUI | None:
         return next((u for u in self.uis if u.key == key), None)
@@ -109,12 +160,7 @@ class PlayerProfile:
         if unknown:
             raise ProfileError(f"no UI {sorted(unknown)[0]!r} in profile {self.name} "
                                f"(it has: {', '.join(u.key for u in self.uis)})")
-        uis = tuple(PlayerUI(u.key, u.label, overrides.get(u.key, u.upstream), u.tab_port, u.scheme,
-                             u.lobby)
-                    for u in self.uis)
-        out = PlayerProfile(self.name, self.title, self.track_repo, uis, self.kubeconfig,
-                            self.student_ssh_key, dict(self.variables), self.guide_url, self.credentials,
-                            self.student_libvirt, self.student_vm_access, self.student_rodeo_commands)
+        out = replace(self, uis=tuple(replace(u, upstream=overrides.get(u.key, u.upstream)) for u in self.uis))
         out.validate()
         return out
 
@@ -145,6 +191,7 @@ class PlayerProfile:
                 raise ProfileError(f"{where}: credentials need a label, a user and password: ??<secrets key>")
         if len(self.uis) > MAX_UIS:
             raise ProfileError(f"{where}: uis takes at most {MAX_UIS} entries")
+        self._validate_machines(where)
         keys, ports = set(), set()
         for u in self.uis:
             if not key_ok(u.key):
@@ -156,10 +203,17 @@ class PlayerProfile:
                 raise ProfileError(f"{where}: UI {u.key} scheme must be https or http, got {u.scheme!r}")
             if not 1 <= u.tab_port <= 65535:
                 raise ProfileError(f"{where}: tab_port {u.tab_port} is not a port")
-            if u.key in keys or u.tab_port in ports:
+            if u.upstream_host and not _HOST_RE.match(u.upstream_host):
+                raise ProfileError(f"{where}: UI {u.key} upstream_host must be a host name, got {u.upstream_host!r}")
+            machine = u.tab_host.rpartition(".")[2]
+            if u.tab_host and (not _TAB_HOST_RE.match(u.tab_host) or machine not in {self.lab_host, *self.machines}):
+                raise ProfileError(f"{where}: UI {u.key} tab_host must be <machine> or <site>.<machine>, with a "
+                                   f"machine of this lab ({', '.join([self.lab_host, *self.machines])}), "
+                                   f"got {u.tab_host!r}")
+            if u.key in keys or (u.tab_host, u.tab_port) in ports:
                 raise ProfileError(f"{where}: UI keys and tab ports must be unique ({u.key}, {u.tab_port})")
             keys.add(u.key)
-            ports.add(u.tab_port)
+            ports.add((u.tab_host, u.tab_port))
         if self.kubeconfig and not _FILE_RE.match(self.kubeconfig):
             raise ProfileError(f"{where}: kubeconfig is a file name under ~/.rodeo, got {self.kubeconfig!r}")
         if self.student_ssh_key and not self.student_ssh_key.startswith("/"):
@@ -167,6 +221,35 @@ class PlayerProfile:
         for var, secret in self.variables.items():
             if not _VAR_RE.match(var) or not _FILE_RE.match(secret):
                 raise ProfileError(f"{where}: variables maps TRACK_VAR: secrets_key, got {var!r}: {secret!r}")
+
+
+    def _validate_machines(self, where: str) -> None:
+        if not _MACHINE_RE.match(self.lab_host):
+            raise ProfileError(f"{where}: lab_host must be a name of letters, digits and dashes, got {self.lab_host!r}")
+        if not 1 <= self.port <= 65535 or self.port in (PLAYER_PORT, STUDENT_PORT):
+            raise ProfileError(f"{where}: port {self.port} is not a port the player can use")
+        _env_ok(where, self.env_file, self.environment)
+        for name, m in self.machines.items():
+            at = f"{where}: machines.{name}"
+            if not _MACHINE_RE.match(name):
+                raise ProfileError(f"{at}: a name has letters, digits and dashes")
+            if name == self.lab_host:
+                raise ProfileError(f"{at}: this is the lab host itself (lab_host)")
+            for what, address in (("scripts", m.scripts), ("student", m.student)):
+                if address and not _ADDRESS_RE.match(address):
+                    raise ProfileError(f"{at}: {what} must be [user@]address, got {address!r}")
+            _env_ok(at, m.env_file, m.environment)
+
+
+def _env_ok(where: str, env_file: str, environment: dict[str, str]) -> None:
+    if env_file and not env_file.startswith("/"):
+        raise ProfileError(f"{where}: env_file must be an absolute path, got {env_file!r}")
+    for key, value in environment.items():
+        if not _ENV_RE.match(key):
+            raise ProfileError(f"{where}: environment: bad name {key!r}")
+        if value.startswith("??"):
+            raise ProfileError(f"{where}: environment.{key}: no ??secrets here, every user of the lab host can "
+                               "read them. Use variables, or env_file")
 
 
 def key_ok(key: str) -> bool:
@@ -183,9 +266,41 @@ def _secret_ref(name: str, var: str, value: Any) -> str:
     return text[2:]
 
 
+def _environment(where: str, raw: Any) -> dict[str, str]:
+    if not isinstance(raw or {}, dict):
+        raise ProfileError(f"{where}: environment must be a mapping")
+    out = {}
+    for key, value in (raw or {}).items():
+        # YAML reads yes and 1.10 as something else, and a script would get that.
+        if not isinstance(value, str) and (isinstance(value, bool) or not isinstance(value, int)):
+            raise ProfileError(f"{where}: environment.{key} must be text: put it in quotes")
+        out[str(key)] = str(value)
+    return out
+
+
+def _machines(name: str, raw: Any) -> dict[str, PlayerMachine]:
+    if not isinstance(raw or {}, dict):
+        raise ProfileError(f"{name}/{FILE}: machines must be a mapping")
+    out = {}
+    for key, m in (raw or {}).items():
+        where = f"{name}/{FILE}: machines.{key}"
+        if not isinstance(m, dict):
+            raise ProfileError(f"{where} must be a mapping")
+        unknown = set(m) - {"scripts", "student", "env_file", "environment"}
+        if unknown:
+            raise ProfileError(f"{where}: unknown key {sorted(map(str, unknown))[0]!r}")
+        out[str(key)] = PlayerMachine(str(m.get("scripts") or ""), str(m.get("student") or ""),
+                                      str(m.get("env_file") or ""), _environment(where, m.get("environment")))
+    return out
+
+
 def parse(name: str, raw: Any) -> PlayerProfile:
     if not isinstance(raw, dict):
         raise ProfileError(f"{name}/{FILE} must be a mapping")
+    lab_host = str(raw.get("lab_host") or DEFAULT_HOST)
+    public = raw.get("port", PUBLIC_PORT)
+    if isinstance(public, bool) or not isinstance(public, int):
+        raise ProfileError(f"{name}/{FILE}: port must be a number")
     uis = []
     for u in raw.get("uis") or []:
         if not isinstance(u, dict):
@@ -194,9 +309,11 @@ def parse(name: str, raw: Any) -> PlayerProfile:
             port = int(u.get("tab_port"))
         except (TypeError, ValueError) as exc:
             raise ProfileError(f"{name}/{FILE}: tab_port must be a number") from exc
+        tab_host = str(u.get("tab_host") or "")
         uis.append(PlayerUI(str(u.get("key") or ""), str(u.get("label") or u.get("key") or ""),
                             str(u.get("upstream") or ""), port, str(u.get("scheme") or "https"),
-                            bool(u.get("lobby", True))))
+                            bool(u.get("lobby", True)), str(u.get("upstream_host") or ""),
+                            "" if tab_host == lab_host else tab_host))
     creds = []
     for i, c in enumerate(raw.get("credentials") or []):
         if not isinstance(c, dict):
@@ -219,6 +336,12 @@ def parse(name: str, raw: Any) -> PlayerProfile:
         student_libvirt=bool(raw.get("student_libvirt", False)),
         student_vm_access=tuple(str(x) for x in (raw.get("student_vm_access") or [])),
         student_rodeo_commands=tuple(str(x) for x in (raw.get("student_rodeo_commands") or [])),
+        lab_host=lab_host,
+        port=public,
+        track_scripts=bool(raw.get("track_scripts", False)),
+        env_file=str(raw.get("env_file") or ""),
+        environment=_environment(f"{name}/{FILE}", raw.get("environment")),
+        machines=_machines(name, raw.get("machines")),
     )
     profile.validate()
     return profile

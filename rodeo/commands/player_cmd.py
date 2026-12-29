@@ -140,6 +140,7 @@ def setup_cmd(track_ref: str, profile_name: str | None, track_repo: str | None,
 def link_cmd(config_path: str, rotate: bool) -> None:
     """Print this lab's access link (root)."""
     from ..player import auth
+    from ..player.setup import origin
 
     if os.geteuid() != 0:
         raise click.ClickException("run with sudo: the link is a secret only root can read")
@@ -151,7 +152,7 @@ def link_cmd(config_path: str, rotate: bool) -> None:
     a = auth.rotate(cfg["auth_file"]) if rotate else auth.load(cfg["auth_file"])
     if rotate:
         subprocess.run(["systemctl", "restart", "rodeo-player"], check=False)
-    click.echo(f"https://{name}/enter?t={a.token}")
+    click.echo(f"{origin(name, cfg.get('front', {}).get('public_port', 443))}/enter?t={a.token}")
 
 
 @player_cmd.command("test")

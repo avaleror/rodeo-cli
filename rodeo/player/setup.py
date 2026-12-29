@@ -56,9 +56,9 @@ from typing import Any
 from ..gitsha import SHA_RE
 from ..fleet.portal import STUDENT_SETUP_SCRIPT, STUDENT_USER
 from .fromstory import build_track, has_story
-from .profile import PlayerProfile, has_profile
+from .profile import PLAYER_PORT, PUBLIC_PORT, STUDENT_PORT, PlayerProfile, PlayerUI, has_profile
 from .profile import load as load_profile
-from .track import CHAPTER_DIR, CHECK_TIMEOUT, check_timeout_ok
+from .track import CHAPTER_DIR, CHECK_TIMEOUT, DEFAULT_HOST, check_timeout_ok
 
 # The player: https://github.com/SUSE-Technical-Marketing/suse-rodeo-player. One program,
 # pinned here. The checksum is the one in the release's SHA256SUMS.
@@ -94,8 +94,6 @@ CA_ROOT = FRONT_DATA / "pki" / "authorities" / "local" / "root.crt"
 # keeps its own root-only copy, so it does not depend on which one it was.
 PLAYER_KUBECONFIG = VAR / "lab-kubeconfig"
 STUDENT_GROUP = "rodeo-student"
-PLAYER_PORT = 8680
-STUDENT_PORT = 7682   # the student's terminal and files
 
 _NAME_RE = re.compile(r"^(?=.{1,200}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 
@@ -125,6 +123,16 @@ class SetupOptions:
         if self.chapters:
             return ""
         return self.track_repo or self.profile.track_repo
+
+    @property
+    def public_port(self) -> int:
+        """The port in the addresses the student opens: the proxy's own, when there is one."""
+        behind_proxy = self.domain and not self.tls_pem
+        return PUBLIC_PORT if behind_proxy else self.profile.port
+
+    def origin(self, name: str) -> str:
+        """https://*name*, with the port when it is not the usual one."""
+        return origin(name, self.public_port)
 
     @property
     def title(self) -> str:
@@ -164,6 +172,10 @@ class SetupOptions:
         for ui in self.profile.uis:
             out[ui.key] = f"{ui.key}-{label}.{self.domain}" if self.domain else f"{ui.key}.{self.base}"
         return out
+
+
+def origin(name: str, port: int) -> str:
+    return f"https://{name}" + ("" if port == PUBLIC_PORT else f":{port}")
 
 
 _PEM_RE = re.compile(r"-----BEGIN ([A-Z ]+)-----\n.*?\n-----END \1-----\n?", re.DOTALL)
@@ -276,11 +288,50 @@ def local_base() -> str:
 
 # ---------------------------------------------------------------- rendered files
 
+def _tab_key(ui: PlayerUI) -> str:
+    """How the player finds a tab's site: the port, after its machine unless that is the lab host."""
+    return f"{ui.tab_host}:{ui.tab_port}" if ui.tab_host else str(ui.tab_port)
+
+
+def _environment(env_file: str, environment: dict[str, str]) -> dict[str, Any]:
+    return {**({"env_file": env_file} if env_file else {}), **({"environment": environment} if environment else {})}
+
+
+def _machines_config(profile: PlayerProfile) -> dict[str, Any]:
+    """What only a track on several machines, or a host with settings of its own, needs."""
+    machines = {name: {**({"scripts": m.scripts} if m.scripts else {}), **({"student": m.student} if m.student else {}),
+                       **_environment(m.env_file, m.environment)}
+                for name, m in profile.machines.items()}
+    return {
+        **({"host": profile.lab_host} if profile.lab_host != DEFAULT_HOST else {}),
+        **({"track_scripts": True} if profile.track_scripts else {}),
+        **_environment(profile.env_file, profile.environment),
+        **({"machines": machines} if machines else {}),
+    }
+
+
+def _lab_tabs(profile: PlayerProfile) -> list[dict[str, Any]]:
+    """The tabs where the track names none: each UI, then a terminal on every machine."""
+    def on(machine: str) -> dict[str, str]:
+        return {"hostname": machine} if machine else {}
+
+    return [
+        # A <site>.<machine> only exists in a track's own addresses.
+        *({"title": ui.label, "type": "service", "port": ui.tab_port, **on(ui.tab_host)}
+          for ui in profile.uis if "." not in ui.tab_host),
+        {"title": "Terminal", "type": "terminal"},
+        *({"title": f"Terminal ({name})", "type": "terminal", **on(name)}
+          for name, m in profile.machines.items() if m.student),
+    ]
+
+
 def player_config(opts: SetupOptions) -> dict:
     """The player's config.json. Its README documents every key; it refuses one it does not know."""
     n = opts.names
     creds = f"/run/credentials/{FRONT_UNIT}"  # where systemd puts LoadCredential's copies
     student = f"http://127.0.0.1:{STUDENT_PORT}/healthz"
+    shells = {f"{name}:{part}": f"tcp://{m.student.rpartition('@')[2]}:22"
+              for name, m in opts.profile.machines.items() if m.student for part in ("terminal", "editor")}
     return {
         "track_dir": str(TRACK_DIR),
         "state_dir": str(STATE_DIR),
@@ -289,25 +340,27 @@ def player_config(opts: SetupOptions) -> dict:
         "port": PLAYER_PORT,
         "sandbox_id": opts.sandbox_id,
         "public_name": n["player"],
-        "sites": {str(ui.tab_port): {"host": n[ui.key], "upstream": f"{ui.scheme}://{ui.upstream}"}
+        "sites": {_tab_key(ui): {"host": n[ui.key], "upstream": f"{ui.scheme}://{ui.upstream}",
+                                 **({"upstream_host": ui.upstream_host} if ui.upstream_host else {})}
                   for ui in opts.profile.uis},
         "front": {
             "data_dir": str(FRONT_DATA),
             "student_port": STUDENT_PORT,
+            **({"listen": f":{opts.profile.port}"} if opts.profile.port != PUBLIC_PORT else {}),
+            **({"public_port": opts.public_port} if opts.public_port != PUBLIC_PORT else {}),
             **({"certificate": f"{creds}/cert", "key": f"{creds}/key"} if opts.tls_pem else {}),
         },
         "check_timeout": opts.check_timeout,
         # The player probes every site's upstream by itself; "" is a UI the lobby does not wait for.
-        "probes": {**{str(ui.tab_port): "" for ui in opts.profile.uis if not ui.lobby},
-                   "terminal": student, "editor": student},
+        "probes": {**{_tab_key(ui): "" for ui in opts.profile.uis if not ui.lobby},
+                   "terminal": student, "editor": student, **shells},
         "track": bool(opts.repo or opts.chapters),
         "guide_url": opts.profile.guide_url,
-        # Without a track the tabs come from here: each UI, then the terminal.
-        "lab_tabs": [*({"title": ui.label, "type": "service", "port": ui.tab_port} for ui in opts.profile.uis),
-                     {"title": "Terminal", "type": "terminal"}],
+        "lab_tabs": _lab_tabs(opts.profile),
         "credentials_file": str(CREDENTIALS_FILE),
         "auth_file": str(AUTH_FILE),
         "kubeconfig": str(PLAYER_KUBECONFIG) if opts.profile.kubeconfig else "",
+        **_machines_config(opts.profile),
     }
 
 
@@ -430,6 +483,8 @@ def install_script(opts: SetupOptions, rodeo_bin: str, lab_user: str | None = No
     writes = "\n".join(
         f"cat > {q(path)} <<'RODEO_PLAYER_EOF'\n{body}RODEO_PLAYER_EOF" for path, body in files.items()
     )
+    port = opts.profile.port
+    opening = "service=https" if port == PUBLIC_PORT else f"port={port}/tcp"
     home = f"/home/{STUDENT_USER}"
     kube = opts.profile.kubeconfig
     kube_check = (f'[ -s {PLAYER_KUBECONFIG} ] || {{ echo "{PLAYER_KUBECONFIG} missing: has rodeo up finished?" >&2; exit 2; }}'
@@ -575,7 +630,7 @@ chmod 644 {CONFIG}
 # back in front of rodeo's DNAT accept and silently breaks the lab's own
 # :8443/:30002 access (seen live 2026-11-25; rodeo's finalise re-asserts it).
 if systemctl is-active -q firewalld; then
-  firewall-cmd -q --add-service=https && firewall-cmd -q --permanent --add-service=https
+  firewall-cmd -q --add-{opening} && firewall-cmd -q --permanent --add-{opening}
 fi
 systemctl daemon-reload
 UNITS="rodeo-player rodeo-player-student rodeo-player-front"
@@ -596,7 +651,7 @@ answers() {{
 }}
 answers -f http://127.0.0.1:{PLAYER_PORT}/healthz
 answers -f http://127.0.0.1:{STUDENT_PORT}/healthz
-answers --resolve {q(opts.names["player"])}:443:127.0.0.1 https://{opts.names["player"]}/
+answers --resolve {q(opts.names["player"])}:{port}:127.0.0.1 {origin(opts.names["player"], port)}/
 echo PLAYER_UP
 """
 
@@ -753,7 +808,7 @@ def install_tls(bundle: str, tls_dir: Path = TLS_DIR) -> None:
         path.chmod(0o600)
 
 
-def install_local_track(lab: Path) -> list[str]:
+def install_local_track(lab: Path, host: str = DEFAULT_HOST) -> list[str]:
     """Write *lab*'s own chapters into the track directory, root-only; return the chapters.
 
     The track directory holds the solve scripts, so it is 0700 before anything is written
@@ -762,7 +817,7 @@ def install_local_track(lab: Path) -> list[str]:
     """
     TRACK_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     TRACK_DIR.chmod(0o700)
-    return build_track(lab, TRACK_DIR, lab_plan(lab))
+    return build_track(lab, TRACK_DIR, lab_plan(lab), host)
 
 
 def lab_plan(lab: Path) -> dict | None:
@@ -804,7 +859,7 @@ def run_setup(opts: SetupOptions, *, sudo_user: str | None) -> dict:
     # Before the units start: the player refuses to run without it.
     VAR.mkdir(mode=0o700, parents=True, exist_ok=True)
     if opts.chapters:
-        install_local_track(Path(opts.chapters))
+        install_local_track(Path(opts.chapters), opts.profile.lab_host)
     kube = opts.profile.kubeconfig
     if kube:
         src = lab_kubeconfig(sudo_user, name=kube)
@@ -831,10 +886,10 @@ def run_setup(opts: SetupOptions, *, sudo_user: str | None) -> dict:
         set_variables(variables)
     n = opts.names
     return {
-        "access_url": f"https://{n['player']}/enter?t={access.token}",
-        "player": f"https://{n['player']}/",
+        "access_url": f"{opts.origin(n['player'])}/enter?t={access.token}",
+        "player": f"{opts.origin(n['player'])}/",
         "profile": opts.profile.name,
-        "uis": [{"key": ui.key, "label": ui.label, "url": f"https://{n[ui.key]}/"} for ui in opts.profile.uis],
+        "uis": [{"key": ui.key, "label": ui.label, "url": f"{opts.origin(n[ui.key])}/"} for ui in opts.profile.uis],
         "ca_root": "" if opts.tls_pem else str(CA_ROOT),
         "variables_seeded": list(variables),
         "chapters": chapter_count(TRACK_DIR),

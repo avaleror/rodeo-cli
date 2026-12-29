@@ -275,3 +275,65 @@ def test_the_bundled_expectations_are_ones_the_player_accepts():
     first = yaml.safe_load(path.read_text())["first_check"]
     assert first["01-the-arrival-welcome"] == "pass" and first["03-the-flash-crash-first-vm"] == "fail"
     assert set(first.values()) <= {"pass", "fail", "any"}
+
+
+MULTI = {
+    "title": "Rancher Prime Rodeo", "lab_host": "manager", "port": 8443, "track_scripts": True,
+    "env_file": "/etc/profile.d/lab.sh", "environment": {"REGION": "eu", "COUNT": 3},
+    "machines": {"ops": {"scripts": "root@10.0.1.11"},
+                 "production": {"scripts": "root@10.0.1.12", "student": "root@10.0.1.12",
+                                "env_file": "/etc/lab.sh", "environment": {"KUBECONFIG": "/etc/k3s.yaml"}}},
+    "uis": [{"key": "rancher", "upstream": "10.0.1.10:443", "tab_port": 443, "tab_host": "rancher.manager"},
+            {"key": "harbor", "upstream": "10.0.1.12:443", "tab_port": 443, "tab_host": "harbor.production",
+             "upstream_host": "harbor.lab.local", "lobby": False},
+            {"key": "app", "upstream": "10.0.1.12:8080", "tab_port": 443, "tab_host": "production", "scheme": "http"},
+            {"key": "local", "upstream": "127.0.0.1:9000", "tab_port": 9000, "tab_host": "manager"}],
+}
+BASE = "1-2-3-4.sslip.io"
+
+
+def test_a_lab_with_several_machines():
+    opts = s.SetupOptions(base=BASE, track_ref="", profile=p.parse("t", MULTI))
+    opts.validate()
+    cfg = s.player_config(opts)
+    assert cfg["host"] == "manager" and cfg["track_scripts"] is True
+    assert cfg["env_file"] == "/etc/profile.d/lab.sh" and cfg["environment"] == {"REGION": "eu", "COUNT": "3"}
+    assert cfg["machines"] == {
+        "ops": {"scripts": "root@10.0.1.11"},
+        "production": {"scripts": "root@10.0.1.12", "student": "root@10.0.1.12", "env_file": "/etc/lab.sh",
+                       "environment": {"KUBECONFIG": "/etc/k3s.yaml"}}}
+    assert cfg["sites"] == {
+        "rancher.manager:443": {"host": f"rancher.{BASE}", "upstream": "https://10.0.1.10:443"},
+        "harbor.production:443": {"host": f"harbor.{BASE}", "upstream": "https://10.0.1.12:443",
+                                  "upstream_host": "harbor.lab.local"},
+        "production:443": {"host": f"app.{BASE}", "upstream": "http://10.0.1.12:8080"},
+        "9000": {"host": f"local.{BASE}", "upstream": "https://127.0.0.1:9000"}}
+    assert cfg["probes"]["harbor.production:443"] == ""
+    assert cfg["probes"]["production:terminal"] == cfg["probes"]["production:editor"] == "tcp://10.0.1.12:22"
+    assert "ops:terminal" not in cfg["probes"]
+    assert [(t["title"], t.get("hostname")) for t in cfg["lab_tabs"]] == [
+        ("app", "production"), ("local", None), ("Terminal", None), ("Terminal (production)", "production")]
+    # Pointing one elsewhere keeps the rest.
+    moved = opts.profile.with_upstreams({"harbor": "10.0.1.13:443"})
+    assert moved.ui("harbor").upstream_host == "harbor.lab.local" and moved.machines == opts.profile.machines
+
+
+@pytest.mark.parametrize("change,match", [
+    ({"lab_host": "a.b"}, "lab_host"),
+    ({"port": 0}, "port"), ({"port": 8680}, "port"), ({"port": "8443"}, "number"), ({"port": True}, "number"),
+    ({"env_file": "lab.sh"}, "absolute"),
+    ({"environment": {"A B": "x"}}, "bad name"),
+    ({"environment": {"A": "??rancher_admin_password"}}, "no \\?\\?secrets"),
+    ({"environment": {"A": True}}, "quotes"), ({"environment": {"A": 1.10}}, "quotes"),
+    ({"environment": ["A=1"]}, "mapping"),
+    ({"machines": ["ops"]}, "mapping"), ({"machines": {"ops": "root@10.0.1.11"}}, "mapping"),
+    ({"machines": {"ops": {"script": "root@10.0.1.11"}}}, "unknown key 'script'"),
+    ({"machines": {"ops": {"scripts": "-oProxyCommand=x"}}}, "address"),
+    ({"machines": {"ops": {"env_file": "x"}}}, "machines.ops: env_file"),
+    ({"machines": {"kvm-host": {}}}, "lab host itself"), ({"machines": {"a.b": {}}}, "letters"),
+    ({"uis": [{"key": "a", "upstream": "1.2.3.4:443", "tab_port": 443, "tab_host": "a.nowhere"}]}, "tab_host"),
+    ({"uis": [{"key": "a", "upstream": "1.2.3.4:443", "tab_port": 443, "upstream_host": "A:1"}]}, "upstream_host"),
+])
+def test_bad_machines_and_ports_are_refused(change, match):
+    with pytest.raises(p.ProfileError, match=match):
+        p.parse("t", {**EDGE, **change})

@@ -133,6 +133,17 @@ def test_a_libvirt_profile_needs_one_root_key_per_host(tmp_path, monkeypatch):
     fpl.require_safe_student_access(inv)  # fine now
 
 
+def test_a_fleet_refuses_a_port_it_does_not_open(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from rodeo.player import profile as pp
+
+    real = pp.load
+    monkeypatch.setattr(pp, "load", lambda name=None, examples=pp.EXAMPLES: replace(real(name, examples), port=8443))
+    with pytest.raises(ConfigError, match="on port 8443: a fleet opens 443 only"):
+        fpl.fleet_player_setup(_inv(tmp_path, player=True), track_ref=SHA)
+
+
 def replace_libvirt(prof):
     from dataclasses import replace
     return replace(prof, student_libvirt=True)

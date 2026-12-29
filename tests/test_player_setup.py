@@ -725,3 +725,36 @@ def test_setup_prefers_a_named_profile_over_the_one_the_lab_carries(tmp_path, mo
     lab = _lab(tmp_path, plan="name: ride\ntype: rancher\n")
     (lab / "player.yaml").write_text("title: Ride along\n")
     assert _run_setup_opts(monkeypatch, lab, "--profile", "rancher").profile.name == "rancher"
+
+
+def test_the_lab_can_be_on_another_port():
+    from rodeo.player.profile import parse
+
+    prof = parse("t", {"title": "T", "port": 8443, "uis": [
+        {"key": "rancher", "upstream": "192.168.122.10:443", "tab_port": 443}]})
+    opts = s.SetupOptions(base="1-2-3-4.sslip.io", track_ref="", profile=prof)
+    front = s.player_config(opts)["front"]
+    assert front["listen"] == ":8443" and front["public_port"] == 8443
+    assert opts.origin(opts.names["rancher"]) == "https://rancher.1-2-3-4.sslip.io:8443"
+    script = s.install_script(opts, "/usr/local/bin/rodeo")
+    assert "--add-port=8443/tcp" in script and "--add-service=https" not in script
+    assert "1-2-3-4.sslip.io:8443:127.0.0.1 https://1-2-3-4.sslip.io:8443/" in script
+    assert subprocess.run(["bash", "-n"], input=script, text=True).returncode == 0
+    # A proxy has its own port, whatever the player listens on behind it.
+    proxied = s.SetupOptions(base="player.zone.example", track_ref="", profile=prof, domain="zone.example")
+    front = s.player_config(proxied)["front"]
+    assert front["listen"] == ":8443" and "public_port" not in front
+    assert proxied.origin("player.zone.example") == "https://player.zone.example"
+
+
+@pytest.mark.parametrize("front,port", [({}, ""), ({"public_port": 8443}, ":8443")])
+def test_the_link_has_the_labs_port(front, port, tmp_path, monkeypatch):
+    from rodeo.commands import player_cmd
+    from rodeo.player import auth
+
+    token = auth.ensure(tmp_path / "auth.json").token
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"public_name": "lab.example", "auth_file": str(tmp_path / "auth.json"), "front": front}))
+    monkeypatch.setattr(player_cmd.os, "geteuid", lambda: 0)
+    res = CliRunner().invoke(player_cmd.player_cmd, ["link", "--config", str(config)])
+    assert res.output.strip() == f"https://lab.example{port}/enter?t={token}"

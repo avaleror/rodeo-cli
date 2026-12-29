@@ -18,6 +18,7 @@ import socket
 import subprocess
 import time
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -67,6 +68,19 @@ def _profile(name: str) -> s.SetupOptions:
     return s.SetupOptions(base=BASE, track_ref=SHA if profile.track_repo else "", profile=profile)
 
 
+# A track on three machines, on a host where something else has port 443.
+MACHINES = {
+    "title": "Three machines", "lab_host": "manager", "port": 8443, "track_scripts": True,
+    "env_file": "/etc/profile.d/lab.sh", "environment": {"REGION": "eu"},
+    "machines": {"ops": {"scripts": "root@10.0.1.11"},
+                 "production": {"scripts": "root@10.0.1.12", "student": "root@10.0.1.12",
+                                "env_file": "/etc/lab.sh", "environment": {"KUBECONFIG": "/etc/k3s.yaml"}}},
+    "uis": [{"key": "harbor", "upstream": "10.0.1.12:443", "tab_port": 443, "tab_host": "harbor.production",
+             "upstream_host": "harbor.lab.local"},
+            {"key": "app", "upstream": "10.0.1.12:8080", "tab_port": 80, "tab_host": "production", "scheme": "http"}],
+}
+
+
 def _shapes() -> dict[str, s.SetupOptions]:
     """Every shipped profile, and the options that change the file."""
     uis = [{"key": "rancher", "upstream": "192.168.122.10:30002", "tab_port": 30002},
@@ -77,6 +91,7 @@ def _shapes() -> dict[str, s.SetupOptions]:
         "own certificate": s.SetupOptions(base=s.domain_base("k7q2mx9a", "rodeocli.com"), track_ref=SHA,
                                           domain="rodeocli.com", tls_pem=PEM),
         "http and no lobby": s.SetupOptions(base=BASE, track_ref="", profile=parse("t", {"title": "T", "uis": uis})),
+        "several machines": s.SetupOptions(base=BASE, track_ref="", profile=parse("t", MACHINES)),
         "every option": s.SetupOptions(base=BASE, track_ref=SHA, sandbox_id="lab1", check_timeout=600),
     }
 
@@ -111,17 +126,13 @@ def test_the_units_start_commands_the_player_has(player):
         assert res.returncode == 0, f"{line[1]}: {res.stderr}"
 
 
-def test_the_lab_is_what_we_configured(player, tmp_path, monkeypatch):
-    """The link, the tabs and the logins, asked of a running player."""
-    opts = _profile("virt-workshop")
-    cfg = _install(s.player_config(opts), tmp_path, player, monkeypatch)
+@contextmanager
+def _running(cfg: dict, opts: s.SetupOptions, player: Path, tmp_path: Path):
+    """A started player, and get(path, cookie) -> status, cookie, body."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         cfg["port"] = sock.getsockname()[1]
     s.CONFIG.write_text(json.dumps(cfg))
-    token = auth.ensure(cfg["auth_file"]).token
-    logins = [{"label": "SUSE Rancher Prime", "user": "admin", "password": "r-pw"}]
-    s.write_credentials(logins, Path(cfg["credentials_file"]))
 
     def get(path: str, cookie: str = "") -> tuple[int, str, bytes]:
         conn = http.client.HTTPConnection("127.0.0.1", cfg["port"], timeout=10)
@@ -143,6 +154,20 @@ def test_the_lab_is_what_we_configured(player, tmp_path, monkeypatch):
             except OSError:
                 assert running.poll() is None, log.read_text()
                 time.sleep(0.1)
+        yield get
+    finally:
+        running.kill()
+        running.wait()
+
+
+def test_the_lab_is_what_we_configured(player, tmp_path, monkeypatch):
+    """The link, the tabs and the logins, asked of a running player."""
+    opts = _profile("virt-workshop")
+    cfg = _install(s.player_config(opts), tmp_path, player, monkeypatch)
+    token = auth.ensure(cfg["auth_file"]).token
+    logins = [{"label": "SUSE Rancher Prime", "user": "admin", "password": "r-pw"}]
+    s.write_credentials(logins, Path(cfg["credentials_file"]))
+    with _running(cfg, opts, player, tmp_path) as get:
         assert get("/api/state")[0] == 401
         assert get("/enter?t=wrong")[0] == 401
         status, cookie, _ = get(f"/enter?t={token}")
@@ -153,6 +178,28 @@ def test_the_lab_is_what_we_configured(player, tmp_path, monkeypatch):
         assert tabs.pop("Terminal")
         assert tabs == {ui.label: f"https://{opts.names[ui.key]}/" for ui in opts.profile.uis}
         assert json.loads(get("/api/credentials", cookie)[2]) == {"credentials": logins}
-    finally:
-        running.kill()
-        running.wait()
+
+
+def test_a_track_finds_its_other_machines(player, tmp_path, monkeypatch):
+    opts = s.SetupOptions(base=BASE, track_ref=SHA, track_repo="https://example.com/t.git",
+                          profile=parse("t", MACHINES))
+    cfg = _install(s.player_config(opts), tmp_path, player, monkeypatch)
+    chapter = Path(cfg["track_dir"]) / "01-hello"
+    # A machine or script name the player does not know stops it here.
+    for name in ("setup-manager", "check-ops", "check-production"):
+        (chapter / name).write_text("exit 0\n")
+    (chapter / "assignment.md").write_text("""---
+title: Hello
+tabs:
+- {title: Harbor, type: website, url: "https://harbor.production.${_SANDBOX_ID}.instruqt.io/x"}
+- {title: App, type: service, hostname: production, port: 80}
+- {title: Shell, type: terminal, hostname: production}
+---
+Hello
+""")
+    token = auth.ensure(cfg["auth_file"]).token
+    with _running(cfg, opts, player, tmp_path) as get:
+        cookie = get(f"/enter?t={token}")[1]
+        tabs = {t["title"]: t["url"] for t in json.loads(get("/api/state", cookie)[2])["tabs"]}
+    assert tabs["Harbor"] == f"https://harbor.{BASE}:8443/x" and tabs["App"] == f"https://app.{BASE}:8443/"
+    assert "10.0.1.12" in tabs["Shell"]

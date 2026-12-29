@@ -89,9 +89,10 @@ with no task headings is shown as a single step, so older tracks still work.
 The front matter's `teaser` and `difficulty` fill the cover.
 
 A script or tab names its machine: `check-kvm-host`, or a tab's `hostname:
-kvm-host`. rodeo sets up the lab host only, which is `kvm-host`. A track that names
-another machine is an error when the player starts, because a check that never runs
-would count as passed.
+kvm-host`. The lab host is `kvm-host` unless the profile says otherwise. A track with
+other machines needs a profile that lists them, see
+[A track on several machines](#a-track-on-several-machines). A name that is not there is
+an error when the player starts, because a check that never runs would count as passed.
 
 ## A lab that carries its own chapters
 
@@ -481,6 +482,62 @@ telco also keep their web guide as a button), `virt-workshop`,
 Both resolve `??<key>` the way `rodeo up` did: the host's `~/.rodeo/secrets.yaml`
 (the deploying user's over root's) and, over it, the lab's own
 `.rodeo-secrets.yaml` (suse-telco keeps `mgmt_root_password` there).
+
+### A track on several machines
+
+The player runs on one machine, the lab host, and reaches the others over SSH. This is a
+Rancher track on three machines, where Rancher's own ingress already has port 443 of the
+lab host. All these keys are optional:
+
+```yaml
+title: Rancher Prime Rodeo
+lab_host: manager                         # what the track calls this host (default kvm-host)
+port: 8443                                # where the student opens the lab (default 443)
+track_scripts: true                       # also run track_scripts/setup-* and cleanup-*
+env_file: /etc/profile.d/lab.sh           # variables for this host's scripts
+machines:
+  ops:
+    scripts: root@10.0.1.11
+  production:
+    scripts: root@10.0.1.12               # its chapter scripts, with root's key
+    student: root@10.0.1.12               # its terminal and editor tabs, with the student's key
+    env_file: /etc/profile.d/lab.sh       # a file on production
+    environment:                          # wins over the file
+      KUBECONFIG: /etc/rancher/rke2/rke2.yaml
+student_vm_access: [10.0.1.12]            # puts the student's key there
+uis:
+  - key: rancher
+    label: SUSE Rancher Prime
+    upstream: 10.43.0.20:443
+    tab_host: rancher.manager
+    tab_port: 443
+  - key: harbor
+    label: Harbor
+    upstream: 10.0.1.12:443
+    upstream_host: harbor.lab.local
+    tab_host: harbor.production
+    tab_port: 443
+```
+
+- **machines**: a chapter's scripts run one machine after another, in alphabetical order,
+  and stop at the first that fails. Root's key on the lab host must already open every
+  `scripts` address: rodeo does not put it there. Leave out `student` for a machine the
+  student gets no terminal on.
+- **env_file** and **environment**: what the track expects its platform to set. The file
+  has `KEY=value` or `export KEY=value` lines, and is read again for every script. When
+  it is missing, that machine's scripts fail. Every user of the lab host can read
+  `environment`, so no password goes there. Scripts also get `_SANDBOX_ID`. The guide
+  shows none of these: that is what `variables` and `agent variable set` are for.
+- **port**: rodeo opens it in the host's own firewall, not in the cloud's. A fleet only
+  opens 443 and refuses another one. Behind a proxy (`--behind-proxy`) the player listens
+  on it, and the student's addresses keep the proxy's own port.
+- **tab_host**: whose page a UI is. A tab with `hostname: production` and a port is
+  `production`. A website tab with
+  `https://harbor.production.${_SANDBOX_DNS}` is `harbor.production`, port 443.
+- **upstream_host**: the name of a UI whose ingress only answers to that one.
+- **track_scripts**: the track's own setup runs once, before the first chapter. Turn it on
+  when it does not repeat what `rodeo up` did. `rodeo down` does not run its cleanup:
+  `sudo suse-rodeo-player cleanup` does.
 
 `rodeo fleet dns` and `rodeo fleet player-setup` read the profile from
 `lab.profile` in `workshop.yaml`. On one host, pass it yourself:

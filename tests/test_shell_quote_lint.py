@@ -89,6 +89,12 @@ ALLOWED: dict[tuple[str, str], str] = {
         "script fragments built in remote_up; up is assembled from shlex.quote'd parts",
     ("providers/remote_up.py", "base"):
         "_log_base() flattens it to [A-Za-z0-9._-]; it names a file inside a quoted path",
+    ("providers/remote_up.py", "deployed_lab_test_sh('d')"):
+        "a fixed test on \"$d\", built from module constants",
+    ("labinabox_host.py", "remote_lab_json_sh(plan)"):
+        "a fragment built from shlex.quote; plan is checked against _PLAN_RE",
+    ("labinabox_host.py", "_setup_lab(parallel)"):
+        "the quoted setup_lab.py path, --keep and an int() --parallel",
     ("engine/rancher/cluster_setup.py", "self.nodeport"): "int() in RancherPhase.__init__",
     ("engine/rancher/cluster_setup.py", "disable_traefik"): "one of two literals",
     ("engine/rancher/cluster_setup.py", "patch"): "json.dumps of an int port, single-quoted",

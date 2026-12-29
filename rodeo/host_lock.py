@@ -276,18 +276,18 @@ def refuse_deploy(record: dict[str, Any], lab: Lab, owner: str,
 def deployed_elsewhere(entry: dict[str, Any], lab: Lab) -> str | None:
     """The directory a lab-in-a-box copy was deployed from, when it is not *lab*'s and still
     has the lab.json that its destroy needs: only a clean there removes those VMs."""
-    from .engine.labinabox_phase import LAB_JSON_RELPATH
+    from .labinabox_host import deployed_lab_files
 
     where = entry.get("dir")
     if lab.kind != LAB_IN_A_BOX or not where or where == lab.dir:
         return None
     try:
-        os.stat(Path(where) / LAB_JSON_RELPATH)
+        found = deployed_lab_files(Path(where))
     except PermissionError:
         return where  # e.g. under /root, before sudo: cannot check, so it counts as there
     except OSError:
         return None
-    return where
+    return where if found else None
 
 
 def refuse_elsewhere(lab: Lab, where: str | None) -> None:

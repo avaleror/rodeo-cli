@@ -456,26 +456,105 @@ def remote_ssh(spec: dict, identity: str) -> list[str]:
     ]
 
 
+# lab-in-a-box names a lab after its definition file (base name without the
+# extension): its registry entry and the file of its generated secrets carry
+# that name. So each lab's file is <plan>.json — one shared name would make
+# every rodeo lab on a host the same lab to lab-in-a-box. LEGACY_LAB_JSON is
+# the name rodeo used before: a lab deployed under it keeps it until
+# `rodeo clean`, since lab-in-a-box knows that lab by it.
+LAB_STATE_DIR = Path(".labinabox")
+LAB_JSON_DIR = LAB_STATE_DIR / "lab"
+LEGACY_LAB_JSON = "lab.json"
+# lab-in-a-box saves a definition it had to migrate beside the original, as
+# <file>.system_modified.<format>: not a lab of its own.
+_MIGRATED_MARK = ".system_modified."
+
+
+def lab_file_name(plan: str) -> str:
+    """This lab's definition file name, which is the name lab-in-a-box knows the lab by."""
+    if not _PLAN_RE.match(plan):
+        raise ConfigError(f"plan name '{plan}' can't be used as a lab-in-a-box lab file name")
+    return f"{plan}.json"
+
+
+def lab_json_relpath(base: Path, plan: str) -> Path:
+    """Where the lab in directory *base* keeps its lab.json, relative to *base*:
+    LAB_JSON_DIR/<plan>.json, or the legacy file when the lab was deployed from it."""
+    legacy = LAB_STATE_DIR / LEGACY_LAB_JSON
+    try:
+        deployed_legacy = (Path(base) / legacy).is_file()
+    except OSError:
+        deployed_legacy = False
+    return legacy if deployed_legacy else LAB_JSON_DIR / lab_file_name(plan)
+
+
+def local_lab_json(cfg: dict) -> Path:
+    """The lab.json of the lab *cfg* was loaded from (see lab_json_relpath)."""
+    base = Path(cfg.get("config_dir") or cfg.get("plan_dir") or ".")
+    return base / lab_json_relpath(base, cfg.get("name", "rodeo"))
+
+
+def deployed_lab_files(base: Path) -> list[Path]:
+    """Every lab.json a deploy left in lab directory *base* (either layout).
+
+    Raises PermissionError when *base* can't be looked into.
+    """
+    base = Path(base)
+    try:
+        found = [base / LAB_JSON_DIR / name for name in sorted(os.listdir(base / LAB_JSON_DIR))
+                 if name.endswith(".json") and _MIGRATED_MARK not in name]
+    except (FileNotFoundError, NotADirectoryError):
+        found = []
+    legacy = base / LAB_STATE_DIR / LEGACY_LAB_JSON
+    try:
+        os.stat(legacy)
+    except (FileNotFoundError, NotADirectoryError):
+        return found
+    return found + [legacy]
+
+
+def deployed_lab_test_sh(var: str) -> str:
+    """Shell test: does the lab directory in ``$var`` hold a deployed lab.json (either layout)?"""
+    return (f'{{ [ -e "${var}/{LAB_STATE_DIR / LEGACY_LAB_JSON}" ] || '
+            f'ls "${var}/{LAB_JSON_DIR}" 2>/dev/null | grep -vF {q(_MIGRATED_MARK)} | grep -q \'\\.json$\'; }}')
+
+
+def remote_lab_json_sh(plan: str) -> str:
+    """Shell that sets ``$f`` to this lab's definition on the remote host: <plan>.json,
+    or the legacy file when the lab was deployed from it."""
+    d = remote_lab_dir(plan)
+    legacy = q(f"{d}/{LEGACY_LAB_JSON}")
+    return f"f={q(d + '/' + lab_file_name(plan))}; if [ -e {legacy} ]; then f={legacy}; fi; "
+
+
 def remote_upload_command(plan: str) -> str:
     """Store lab.json (read from stdin — never in argv) privately, plus the owner marker."""
     d = remote_lab_dir(plan)
-    return (f"umask 077 && mkdir -p {q(d)} && cat > {q(d + '/lab.json.tmp')}"
-            f" && mv {q(d + '/lab.json.tmp')} {q(d + '/lab.json')}"
+    return (f"{remote_lab_json_sh(plan)}umask 077 && mkdir -p {q(d)} && cat > \"$f.tmp\""
+            " && mv \"$f.tmp\" \"$f\""
             f" && printf '%s\\n' {shlex.quote(owner_marker(plan))} > {q(d + '/owner')}")
 
 
-def setup_command(lab_json: str, parallel: int | None = None) -> str:
+def _setup_lab(parallel: int | None) -> str:
     cmd = f"{q(LIAB_BIN / 'setup_lab.py')} --keep"
-    if parallel:
-        cmd += f" --parallel={int(parallel)}"
-    return f"{cmd} {q(lab_json)}"
+    return cmd + (f" --parallel={int(parallel)}" if parallel else "")
+
+
+def setup_command(lab_json: str, parallel: int | None = None) -> str:
+    return f"{_setup_lab(parallel)} {q(lab_json)}"
+
+
+def remote_setup_command(plan: str, parallel: int | None = None) -> str:
+    """setup_lab.py for this lab's definition on the remote host."""
+    return f'{remote_lab_json_sh(plan)}{_setup_lab(parallel)} "$f"'
 
 
 def remote_destroy_command(plan: str) -> str:
     """destroy_lab.py for this lab only — refuses unless the owner marker matches."""
     d = remote_lab_dir(plan)
-    return (f"test \"$(cat {q(d + '/owner')} 2>/dev/null)\" = {shlex.quote(owner_marker(plan))}"
-            f" && {q(LIAB_BIN / 'destroy_lab.py')} {q(d + '/lab.json')} && rm -rf {q(d)}")
+    return (f"{remote_lab_json_sh(plan)}"
+            f"test \"$(cat {q(d + '/owner')} 2>/dev/null)\" = {shlex.quote(owner_marker(plan))}"
+            f" && {q(LIAB_BIN / 'destroy_lab.py')} \"$f\" && rm -rf {q(d)}")
 
 
 def addons_used(lab: dict) -> set[str]:
@@ -659,10 +738,9 @@ def power_argv(cfg: dict, action: str, fqdns: list[str], identity: str | None = 
     spec = target(cfg)
     tool = str(LIAB_BIN / "vm_power.py")
     if spec["host"]:
-        lab_json = f"{remote_lab_dir(cfg.get('name', 'rodeo'))}/lab.json"
-        return remote_ssh(spec, identity or "") + [" ".join([tool, lab_json, action, *fqdns])]
-    base = Path(cfg.get("config_dir") or cfg.get("plan_dir") or ".")
-    return [tool, str(base / ".labinabox" / "lab.json"), action, *fqdns]
+        find = remote_lab_json_sh(cfg.get("name", "rodeo"))
+        return remote_ssh(spec, identity or "") + [find + " ".join([tool, '"$f"', action, *fqdns])]
+    return [tool, str(local_lab_json(cfg)), action, *fqdns]
 
 
 def cloud_power(cfg: dict, action: str, vm_names: list[str]) -> dict[str, str]:

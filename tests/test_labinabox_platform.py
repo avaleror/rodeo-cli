@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 import stat
 import subprocess
@@ -418,7 +419,7 @@ def test_stream_labinabox_writes_private_lab_json_and_runs_setup(tmp_path, monke
     list(phase.stream_labinabox(runner))
 
     assert runner._last_rc == 0
-    path = Path(cfg["config_dir"]) / phase.LAB_JSON_RELPATH
+    path = host.local_lab_json(cfg)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     lab = json.loads(path.read_text())
     assert lab["common"]["ROOT_PWD_HASH"] == "$6$salt$hash"
@@ -470,7 +471,7 @@ def test_stream_labinabox_leaves_unresolved_secrets_to_lab_in_a_box(tmp_path, mo
     monkeypatch.setattr(phase.subprocess, "run", lambda *a, **k: _Completed())
     lines = [e.line for e in phase.stream_labinabox(runner) if isinstance(e, LogLine)]
     assert any("left to lab-in-a-box" in line and "smlm.smlm_image_admin_pass" in line for line in lines)
-    path = Path(cfg["config_dir"]) / phase.LAB_JSON_RELPATH
+    path = host.local_lab_json(cfg)
     assert json.loads(path.read_text())["smlm"]["smlm_image_admin_pass"] == "??smlm_image_admin_pass"
     assert runner.streamed == [[str(host.LIAB_BIN / "setup_lab.py"), "--keep", "--parallel=4", str(path)]]
 
@@ -589,8 +590,8 @@ def test_clean_runs_destroy_lab_for_deployed_lab(tmp_path, monkeypatch):
 
     cfg = _smlm_cfg(tmp_path, FULL_SECRETS)
     lab, _ = build_lab_json(cfg)
-    lab_json = Path(cfg["config_dir"]) / phase.LAB_JSON_RELPATH
-    lab_json.parent.mkdir()
+    lab_json = host.local_lab_json(cfg)
+    lab_json.parent.mkdir(parents=True)
     lab_json.write_text(json.dumps(lab))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -830,14 +831,54 @@ def test_effective_mode(tmp_path, monkeypatch):
 
 def test_remote_commands_keep_secrets_off_argv_and_check_ownership():
     upload = host.remote_upload_command("smlm-2")
-    assert "umask 077" in upload and "cat > .rodeo-labs/smlm-2/lab.json.tmp" in upload
+    find = ("f=.rodeo-labs/smlm-2/smlm-2.json; "
+            "if [ -e .rodeo-labs/smlm-2/lab.json ]; then f=.rodeo-labs/smlm-2/lab.json; fi; ")
+    assert upload.startswith(find + "umask 077") and 'cat > "$f.tmp" && mv "$f.tmp" "$f"' in upload
     assert "'rodeo lab smlm-2' > .rodeo-labs/smlm-2/owner" in upload
     destroy = host.remote_destroy_command("smlm-2")
-    assert destroy.startswith('test "$(cat .rodeo-labs/smlm-2/owner 2>/dev/null)" = \'rodeo lab smlm-2\' && ')
-    assert "destroy_lab.py .rodeo-labs/smlm-2/lab.json" in destroy
+    assert destroy.startswith(find + 'test "$(cat .rodeo-labs/smlm-2/owner 2>/dev/null)" = \'rodeo lab smlm-2\' && ')
+    assert 'destroy_lab.py "$f" && rm -rf .rodeo-labs/smlm-2' in destroy
+    assert host.remote_setup_command("smlm-2", 4) == find + f"{host.LIAB_BIN / 'setup_lab.py'} --keep --parallel=4 \"$f\""
     with pytest.raises(ConfigError):
         host.remote_lab_dir("../etc")
     assert host.setup_command("x/lab.json", 4).endswith("setup_lab.py --keep --parallel=4 x/lab.json")
+
+
+def test_each_lab_has_its_own_lab_json_name(tmp_path):
+    """lab-in-a-box names a lab after its definition file: two plans must not share one."""
+    one, two = (host.lab_json_relpath(tmp_path, plan) for plan in ("smlm-1", "smlm-2"))
+    assert one == Path(".labinabox/lab/smlm-1.json") and two == Path(".labinabox/lab/smlm-2.json")
+    assert host.local_lab_json({"plan_dir": str(tmp_path), "name": "smlm-1"}) == tmp_path / one
+    with pytest.raises(ConfigError):
+        host.lab_file_name("../etc")
+
+
+def test_a_lab_deployed_as_lab_json_keeps_that_file(tmp_path):
+    """An earlier rodeo's lab.json is the name lab-in-a-box knows that lab by, until clean."""
+    assert host.deployed_lab_files(tmp_path) == []
+    legacy = tmp_path / ".labinabox" / "lab.json"
+    legacy.parent.mkdir()
+    legacy.write_text("{}")
+    assert host.lab_json_relpath(tmp_path, "smlm-1") == Path(".labinabox/lab.json")
+    assert host.deployed_lab_files(tmp_path) == [legacy]
+    legacy.unlink()
+    new = tmp_path / host.lab_json_relpath(tmp_path, "smlm-1")
+    new.parent.mkdir()
+    new.write_text("{}")
+    (new.parent / "notes.txt").write_text("")
+    (new.parent / "smlm-1.json.system_modified.json").write_text("{}")
+    assert host.deployed_lab_files(tmp_path) == [new]
+
+
+@pytest.mark.parametrize("relpath, expected", [
+    (None, False), (".labinabox/lab.json", True), (".labinabox/lab/smlm-1.json", True),
+    (".labinabox/nodes.json", False), (".labinabox/lab/smlm-1.json.system_modified.json", False)])
+def test_deployed_lab_test_sh_sees_both_layouts(tmp_path, relpath, expected):
+    if relpath:
+        (tmp_path / relpath).parent.mkdir(parents=True)
+        (tmp_path / relpath).write_text("{}")
+    script = f"d={shlex.quote(str(tmp_path))}; {host.deployed_lab_test_sh('d')}"
+    assert (subprocess.run(["sh", "-c", script]).returncode == 0) is expected
 
 
 def test_addons_used():
@@ -906,10 +947,10 @@ def test_remote_host_setup_runs_over_ssh(tmp_path, monkeypatch):
     list(phase.stream_labinabox(runner))
     assert runner._last_rc == 0
     (cmd, data), = uploads                                  # one upload, no key pushes
-    assert cmd[-2] == "root@automation.example.lab" and "cat > .rodeo-labs/" in cmd[-1]
+    assert cmd[-2] == "root@automation.example.lab" and cmd[-1] == host.remote_upload_command(cfg["name"])
     assert "Universal123" in data and "Universal123" not in " ".join(cmd)   # secrets via stdin only
     assert runner.streamed[-1][-2] == "root@automation.example.lab"
-    assert runner.streamed[-1][-1].endswith(f"--keep --parallel=4 .rodeo-labs/{cfg['name']}/lab.json")
+    assert runner.streamed[-1][-1] == host.remote_setup_command(cfg["name"], 4)
 
 
 def test_rodeo_ssh_jumps_through_remote_host(tmp_path):
@@ -1508,11 +1549,12 @@ def test_power_argv_local_and_remote(tmp_path):
     cfg = _cloud_cfg(tmp_path)
     local = host.power_argv(cfg, "status", ["vm1.rodeo.lab"])
     assert local == [str(host.LIAB_BIN / "vm_power.py"),
-                     str(Path(cfg["plan_dir"]) / ".labinabox" / "lab.json"), "status", "vm1.rodeo.lab"]
+                     str(Path(cfg["plan_dir"]) / ".labinabox" / "lab" / "cloudlab.json"), "status", "vm1.rodeo.lab"]
     cfg["lab_in_a_box"]["target"] = {"host": "auto1"}
     remote = host.power_argv(cfg, "stop", ["vm1.rodeo.lab"], identity="/k")
     assert remote[-2] == "root@auto1"
-    assert remote[-1] == f"{host.LIAB_BIN / 'vm_power.py'} .rodeo-labs/cloudlab/lab.json stop vm1.rodeo.lab"
+    assert remote[-1] == (host.remote_lab_json_sh("cloudlab")
+                          + f"{host.LIAB_BIN / 'vm_power.py'} \"$f\" stop vm1.rodeo.lab")
     with pytest.raises(ConfigError):
         host.power_argv(cfg, "reboot", [])
 
@@ -1817,8 +1859,8 @@ def test_local_lab_clean_lists_its_lab_json_vms_to_remove(tmp_path, monkeypatch)
     cfg.setdefault("storage", {"image_dir": str(tmp_path / "images")})
     lab, _ = build_lab_json(cfg)
     assert lab["nodes"]
-    lab_json = Path(cfg["config_dir"]) / phase.LAB_JSON_RELPATH
-    lab_json.parent.mkdir()
+    lab_json = host.local_lab_json(cfg)
+    lab_json.parent.mkdir(parents=True)
     lab_json.write_text(json.dumps(lab))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()

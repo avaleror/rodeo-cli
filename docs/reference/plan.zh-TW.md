@@ -891,7 +891,7 @@ lab-in-a-box 對這個 plan 來說太舊，就會停止並列出相關欄位。
 
 **用雲端帳號中的 VM 取代 nested KVM：**使用 `lab_in_a_box.cloud` 時，
 lab-in-a-box 會透過它自己的運算
-後端，在雲端帳號中建立每個節點：aws、gcp、hetzner、alibaba、scaleway、upcloud、ovhcloud、exoscale。此時
+後端，在雲端帳號中建立每個節點：aws、gcp、hetzner、alibaba、scaleway、upcloud、ovhcloud、exoscale，以及 harvester（你自己的叢集，見下文）。此時
 rodeo 主機只負責執行 lab-in-a-box，所以不需要 KVM（筆電或一台小型
 VM 就夠了）：
 
@@ -926,6 +926,41 @@ IP/MAC：由 provider 指派。rodeo 會在部署後讀回這些位址，
 
 省略 `settings`，就會使用 lab-in-a-box 主機上已經存在的帳號，
 例如用 `setup_credentials.py` 建立的加密帳號。
+
+**在現有 Harvester 上建立 VM：**`cloudtype: harvester` 會在已經存在的 Harvester
+（SUSE Virtualization）叢集上，把每個節點建立為獨立的 VM。rodeo 主機不需要 KVM，但需要
+`kubectl` 與 `virtctl`，而且必須能連到 VM 所在的網路：
+
+```yaml
+lab_in_a_box:
+  iso_image: my-image                   # VirtualMachineImage 的名稱
+  cloud:
+    cloudtype: harvester
+    settings:
+      HARVESTER_KUBECONFIG: /etc/lab-harvester/kubeconfig   # rodeo 主機上的絕對路徑
+      HARVESTER_NETWORK: default/vlan40                     # 現有的 VM 網路
+      HARVESTER_NAMESPACE: default                          # VM 與映像所在（選填）
+  sections:
+    common: {mydns: 192.0.2.53}         # 預設：gateway
+```
+
+- **位址：**Harvester 不會分配位址。`definition.yaml` 的 `network` 就是真實的網路，
+  每個節點都需要其中一個未使用的 `ip`。rodeo 不會檢查位址是否已被使用。`instance: N`
+  會把 lab 移到另一個子網路，因此會被拒絕。
+- **映像：**請先匯入 Harvester，並放在 VM 的 namespace 中。比對的是映像物件本身的名稱，不是
+  顯示名稱：`iso_image`（或節點的 `SOURCE_IMAGE`）去掉副檔名、改為小寫，其他字元換成 `-`。
+  在 Harvester UI 建立的映像會得到隨機名稱（`image-x7k2p`）：請使用該名稱。
+- **連接埠：**`exposed_services` 在這裡不會開放任何東西。VM 的每個連接埠在其網路上都可以連到。
+
+- **每台 rodeo 主機一個 Harvester：**lab-in-a-box 從 `/etc/lab_creation.cfg` 讀取這些設定，
+  而主機上的所有 lab 共用該檔案。若 lab 使用不同的 kubeconfig 或 namespace，rodeo 會拒絕，
+  因為先前的 lab 將無法再清除。
+- **現有的 lab-in-a-box**（`target`）使用它自己的 `HARVESTER_` 設定：請省略 `settings`。
+- **在現有 VM 上再次部署**（`--force`，或失敗後再執行 `rodeo up`）會保留 VM，但最後會出現
+  "refreshing the DNS records of kept node ... failed"：lab-in-a-box 1.99.0 在 Harvester 上
+  不支援此操作。請先執行 `rodeo clean`。
+
+`rodeo up` 會先檢查工具、登入、網路與映像是否就緒。
 
 `rodeo status`/`start`/`stop`/`restart` 在每個 provider 上都會詢問 lab-in-a-box 的 `vm_power.py`。
 

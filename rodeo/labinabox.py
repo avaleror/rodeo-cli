@@ -309,6 +309,19 @@ def _open_cloud_ports(cloudtype: str, nodes: dict[str, dict], services: list[dic
     return warnings
 
 
+def _require_fixed_addresses(cfg: dict, nodes: dict[str, dict]) -> None:
+    """A Harvester lab is on a network that others use too: never let an address be guessed."""
+    from .instances import instance_number
+
+    if instance_number(cfg):
+        raise ConfigError("instance: moves a lab to another subnet, which the network of a Harvester lab "
+                          "does not have. Give each lab its own definition.yaml instead")
+    missing = sorted(name for name, node in nodes.items() if not node.get("myip"))
+    if missing:
+        raise ConfigError(f"a Harvester lab needs an ip: for every node in definition.yaml, "
+                          f"missing for {', '.join(missing)}")
+
+
 def _image_source(images: list[dict], name: str | None) -> dict[str, str]:
     """SOURCE_IMAGE / SOURCE_SHA256 for base image `name`, if the plan lists it.
 
@@ -479,18 +492,26 @@ def build_lab_json(cfg: dict, *, skip_unsupported: bool = False) -> tuple[dict, 
         # phase adds the ROOT_PWD_HASH cloud-init/Ignition nodes need).
         common["VM_ROOT_PASS"] = overlay["root_password"]
 
+    from .labinabox_host import HARVESTER
     from .labinabox_host import cloud as _cloud
 
     cloud_spec = _cloud(cfg)
     if cloud_spec:
         # Cloud VMs: the provider assigns addresses and networks; SOURCE_IMAGE is
-        # a provider image (AMI, ...) and nothing is downloaded locally.
+        # a provider image (AMI, ...) and nothing is downloaded locally. Harvester
+        # assigns nothing: its VMs need the definition's own addresses.
+        static = cloud_spec["cloudtype"] == HARVESTER
+        if static:
+            _require_fixed_addresses(cfg, nodes)
         for entry in nodes.values():
-            for key in ("myip", "mymac", "BRIDGE"):
+            for key in ("BRIDGE",) if static else ("myip", "mymac", "BRIDGE"):
                 entry.pop(key, None)
-        for key in ("mygw", "mydns", "mymask"):
+        for key in () if static else ("mygw", "mydns", "mymask"):
             common.pop(key, None)
-        common["cloud_account"] = cloud_spec["account"]
+        if cloud_spec["cloudtype"] == HARVESTER:
+            common["backend"] = HARVESTER
+        else:
+            common["cloud_account"] = cloud_spec["account"]
         warnings += _open_cloud_ports(cloud_spec["cloudtype"], nodes,
                                       (inv.get("_raw_topology") or {}).get("exposed_services") or [])
     else:

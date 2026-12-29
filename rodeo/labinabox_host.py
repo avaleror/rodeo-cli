@@ -161,11 +161,12 @@ def install_command(checkout: Path, python_bin: str) -> list[str]:
     ]
 
 
-def render_lab_creation_cfg(remote_host: str, root_pubkey: str) -> str:
+def render_lab_creation_cfg(remote_host: str, root_pubkey: str, harvester: dict[str, str] | None = None) -> str:
     """/etc/lab_creation.cfg for a colocated hypervisor + automation node.
 
     Holds no credentials: VMs get the host root key (ROOT_SSH_KEY); SCC and
     addon secrets travel in lab.json, resolved from ~/.rodeo/secrets.yaml.
+    `harvester`: the HARVESTER_* settings (a path to a kubeconfig, not its content).
     """
     return "\n".join([
         _CFG_MARKER,
@@ -176,8 +177,32 @@ def render_lab_creation_cfg(remote_host: str, root_pubkey: str) -> str:
         # No BIND here: lab-in-a-box also writes each VM's name into /etc/hosts
         # (incl. cloud VMs, whose IP is only known once they exist).
         "LAB_HOSTS_FILE=/etc/hosts",
+        *(f"{key}={shlex.quote(value)}" for key, value in (harvester or {}).items()),
         "",
     ])
+
+
+def harvester_settings(cfg_text: str) -> dict[str, str]:
+    """The HARVESTER_* settings in a lab_creation.cfg that rodeo wrote."""
+    pairs = (line.split("=", 1) for line in cfg_text.splitlines() if line.startswith("HARVESTER_"))
+    return {key: "".join(shlex.split(value)) for key, value in pairs}
+
+
+def harvester_conflict(settings: dict[str, str], configured: dict[str, str]) -> str:
+    """Why a lab with `settings` cannot use this host's `configured` Harvester ("": it can).
+
+    lab-in-a-box reads one Harvester per host, from lab_creation.cfg. Pointed at another
+    one, it finds none of the earlier labs' VMs, and destroys nothing without an error.
+    """
+    def place(s: dict[str, str]) -> tuple[str, str]:
+        return s.get("HARVESTER_KUBECONFIG", ""), s.get("HARVESTER_NAMESPACE") or "default"
+
+    if not configured or place(settings) == place(configured):
+        return ""
+    (want, want_ns), (have, have_ns) = place(settings), place(configured)
+    return (f"this lab is on the Harvester of {want} (namespace {want_ns}), and lab-in-a-box on this host is "
+            f"set to {have} (namespace {have_ns}). It can use one per host: clean the labs on that one, then "
+            f"remove the HARVESTER_ lines from {LAB_CREATION_CFG}, or use another rodeo host")
 
 
 def cfg_is_rodeo_managed(text: str) -> bool:
@@ -655,10 +680,16 @@ def lab_memory_mib(lab: dict) -> int:
 # lab-in-a-box creates every node in that account instead of on a KVM host, so
 # rodeo's host needs no nested KVM: it only runs lab-in-a-box. Omit `settings`
 # to use an account file that already exists on the lab-in-a-box host.
+#
+# cloudtype harvester is an existing Harvester cluster instead of a cloud. Its VMs
+# join a network that is already there, so they keep the definition's addresses. It
+# has no account: lab-in-a-box takes its settings from lab_creation.cfg only.
 
-CLOUD_TYPES = ("aws", "gcp", "hetzner", "alibaba", "scaleway", "upcloud", "ovhcloud", "exoscale")
+HARVESTER = "harvester"
+CLOUD_TYPES = ("aws", "gcp", "hetzner", "alibaba", "scaleway", "upcloud", "ovhcloud", "exoscale", HARVESTER)
 # CLIs lab-in-a-box drives for these backends (the others talk REST directly).
-CLOUD_CLIS = {"aws": "aws", "gcp": "gcloud", "alibaba": "aliyun", "exoscale": "exo"}
+CLOUD_CLIS = {"aws": ("aws",), "gcp": ("gcloud",), "alibaba": ("aliyun",), "exoscale": ("exo",),
+              HARVESTER: ("kubectl", "virtctl")}
 CREDENTIALS_DIR = Path("/etc/lab_creation/credentials")
 _CREDS_MARKER = "# Managed by rodeo (lab-in-a-box platform) — removed by `rodeo clean`."
 _ACCOUNT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -677,12 +708,27 @@ def cloud(cfg: dict) -> dict | None:
     settings = spec.get("settings") or {}
     if cloudtype not in CLOUD_TYPES:
         raise ConfigError(f"lab_in_a_box.cloud.cloudtype '{cloudtype}': one of {', '.join(CLOUD_TYPES)}")
-    if not _ACCOUNT_RE.match(account):
+    if cloudtype == HARVESTER:
+        account = ""
+    elif not _ACCOUNT_RE.match(account):
         raise ConfigError(f"lab_in_a_box.cloud.account '{account}' is not a plain name")
     if not isinstance(settings, dict) or not all(_SETTING_RE.match(str(k)) for k in settings):
         raise ConfigError("lab_in_a_box.cloud.settings must map UPPER_CASE backend keys to values")
+    if cloudtype == HARVESTER and settings:
+        _check_harvester_settings(settings)
     return {"cloudtype": cloudtype, "account": account,
             "settings": {str(k): str(v) for k, v in settings.items()}}
+
+
+def _check_harvester_settings(settings: dict) -> None:
+    missing = [k for k in ("HARVESTER_KUBECONFIG", "HARVESTER_NETWORK") if not settings.get(k)]
+    if missing:
+        # Without a network lab-in-a-box uses the pod network, where nothing reaches the VMs.
+        raise ConfigError(f"lab_in_a_box.cloud.settings: cloudtype harvester needs {' and '.join(missing)}")
+    kubeconfig = str(settings["HARVESTER_KUBECONFIG"])
+    if not kubeconfig.startswith(("/", "??")):
+        raise ConfigError(f"lab_in_a_box.cloud.settings.HARVESTER_KUBECONFIG '{kubeconfig}' must be an "
+                          "absolute path: rodeo and lab-in-a-box run as root")
 
 
 def cloud_secret_keys(plan: dict) -> set[str]:
@@ -743,6 +789,12 @@ def power_argv(cfg: dict, action: str, fqdns: list[str], identity: str | None = 
     return [tool, str(local_lab_json(cfg)), action, *fqdns]
 
 
+def _last_json_object(text: str) -> str:
+    """vm_power.py's answer without what the tools it runs print before it (virtctl does)."""
+    start = text.rfind("\n{")
+    return text[start + 1:]
+
+
 def cloud_power(cfg: dict, action: str, vm_names: list[str]) -> dict[str, str]:
     """{vm short name: state} for a cloud lab, via lab-in-a-box's vm_power.py."""
     identity = None
@@ -754,8 +806,10 @@ def cloud_power(cfg: dict, action: str, vm_names: list[str]) -> dict[str, str]:
     fqdns = [(vms.get(n) or {}).get("domain") or n for n in vm_names]
     r = subprocess.run(power_argv(cfg, action, fqdns, identity), capture_output=True, text=True, timeout=600)
     try:
-        states = json.loads(r.stdout)
+        states = json.loads(_last_json_object(r.stdout))
     except ValueError:
         detail = (r.stderr or r.stdout).strip()[:200] or f"exit {r.returncode}"
         return {n: f"error: {detail}" for n in vm_names}
-    return {n: str(states.get(f, "unknown")) for n, f in zip(vm_names, fqdns)}
+    # Harvester says "Stopped" where the clouds say "stopped".
+    found = {n: str(states.get(f, "unknown")) for n, f in zip(vm_names, fqdns)}
+    return {n: state[:1].lower() + state[1:] for n, state in found.items()}

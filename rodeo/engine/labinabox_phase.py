@@ -246,8 +246,7 @@ def _stream_managed_host(runner: "DeployRunner", lab: dict) -> Iterator["DeployE
 
     cfg = runner.cfg
     cloud_spec = host.cloud(cfg)
-    tools = _AUTOMATION_TOOLS + ((host.CLOUD_CLIS[cloud_spec["cloudtype"]],)
-                                 if cloud_spec and cloud_spec["cloudtype"] in host.CLOUD_CLIS else ())
+    tools = _AUTOMATION_TOOLS + (host.CLOUD_CLIS.get(cloud_spec["cloudtype"], ()) if cloud_spec else ())
     if not cloud_spec:
         tools += _HYPERVISOR_TOOLS
     elif cloud_spec["cloudtype"] == "aws":
@@ -319,7 +318,8 @@ def _stream_managed_host(runner: "DeployRunner", lab: dict) -> Iterator["DeployE
     inv = build_inventory(cfg)
     net = inv.get("libvirt_network", {})
     gateway = net.get("gateway") or cfg.get("network", {}).get("gateway", "192.168.122.1")
-    if host.LAB_CREATION_CFG.exists() and not host.cfg_is_rodeo_managed(host.LAB_CREATION_CFG.read_text()):
+    current = host.LAB_CREATION_CFG.read_text() if host.LAB_CREATION_CFG.exists() else ""
+    if current and not host.cfg_is_rodeo_managed(current):
         yield LogLine(
             f"  ✗  {host.LAB_CREATION_CFG} exists and was not written by rodeo — this host "
             "already runs lab-in-a-box on its own. Use it as is (lab_in_a_box.target.mode: "
@@ -327,11 +327,28 @@ def _stream_managed_host(runner: "DeployRunner", lab: dict) -> Iterator["DeployE
         )
         runner._last_rc = 1
         return
+    # Kept for every lab: an earlier one on Harvester still needs it for status and clean.
+    harvester = host.harvester_settings(current)
+    on_harvester = bool(cloud_spec) and cloud_spec["cloudtype"] == host.HARVESTER
+    if on_harvester:
+        problem = (host.harvester_conflict(cloud_spec["settings"], harvester) if cloud_spec["settings"]
+                   else "lab_in_a_box.cloud.settings: cloudtype harvester needs its settings when rodeo manages "
+                        "lab-in-a-box on this host")
+        if problem:
+            yield LogLine(f"  ✗  {problem}")
+            runner._last_rc = 1
+            return
+        harvester = cloud_spec["settings"]
     fd = os.open(host.LAB_CREATION_CFG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as fh:
-        fh.write(host.render_lab_creation_cfg(gateway, pubkey))
+        # On Harvester the gateway is a real router, not this host.
+        fh.write(host.render_lab_creation_cfg("localhost" if on_harvester else gateway, pubkey, harvester))
     host.NAMED_ZONE_DIR.mkdir(parents=True, exist_ok=True)
 
+    if on_harvester:
+        yield LogLine(f"  ✓  Harvester of {harvester['HARVESTER_KUBECONFIG']}: VMs are created there")
+        runner._last_rc = 0
+        return
     if cloud_spec:
         # Cloud VMs: no local network, DNS, firewall or hosts block to set up —
         # only the account lab-in-a-box creates them in.
@@ -445,8 +462,9 @@ def _stream_existing_host(runner: "DeployRunner", tgt: dict, lab: dict) -> Itera
     if cloud_spec:
         # Cloud VMs: capacity is the cloud account's business; credentials are that host's.
         if cloud_spec["settings"]:
-            yield LogLine(f"  ⚠  lab_in_a_box.cloud.settings ignored: the existing lab-in-a-box uses its own "
-                          f"'{cloud_spec['account']}' account file")
+            own = (f"HARVESTER_ settings in {host.LAB_CREATION_CFG}" if cloud_spec["cloudtype"] == host.HARVESTER
+                   else f"'{cloud_spec['account']}' account file")
+            yield LogLine(f"  ⚠  lab_in_a_box.cloud.settings ignored: the existing lab-in-a-box uses its own {own}")
         runner._last_rc = 0
         return
 

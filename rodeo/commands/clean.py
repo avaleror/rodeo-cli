@@ -286,6 +286,13 @@ def _destroy_labinabox_lab(cfg: dict) -> bool:
     if not lab_json.is_file():
         console.print("  [dim]skip[/dim]     lab-in-a-box destroy (no deployed lab.json)")
         return bool(host.cloud(cfg)) or _labinabox_vms_gone(cfg)
+    spec = host.cloud(cfg)
+    if spec and spec["cloudtype"] == host.HARVESTER and host.effective_mode(cfg) == "managed":
+        text = host.LAB_CREATION_CFG.read_text() if host.LAB_CREATION_CFG.exists() else ""
+        problem = host.harvester_conflict(spec["settings"], host.harvester_settings(text))
+        if problem:
+            console.print(f"  [yellow]⚠[/yellow]  lab-in-a-box destroy skipped: {escape(problem)}")
+            return False
     if not destroy.is_file():
         console.print(f"  [yellow]⚠[/yellow]  lab-in-a-box destroy skipped: {destroy} is missing")
         return False
@@ -297,15 +304,15 @@ def _destroy_labinabox_lab(cfg: dict) -> bool:
     if host.effective_mode(cfg) == "existing":
         return True  # someone else's lab-in-a-box host: its network/firewall/hosts aren't ours
 
-    spec = host.cloud(cfg)
     if spec:
         # Cloud VMs (destroy_lab.py deleted them): drop rodeo's credentials file —
         # one per lab, see lab_in_a_box.cloud.account — and the learned addresses.
         from ..engine.labinabox_phase import NODES_RELPATH
 
-        creds = host.credentials_path(spec["account"])
-        if spec["settings"] and host.credentials_are_rodeo_managed(creds):
-            creds.unlink()
+        if spec["account"] and spec["settings"]:
+            creds = host.credentials_path(spec["account"])
+            if host.credentials_are_rodeo_managed(creds):
+                creds.unlink()
         (Path(cfg.get("config_dir") or cfg.get("plan_dir") or ".") / NODES_RELPATH).unlink(missing_ok=True)
         lab_json.unlink()
         return True

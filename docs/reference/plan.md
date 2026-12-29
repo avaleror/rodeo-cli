@@ -945,7 +945,8 @@ lab-in-a-box is too old for the plan.
 
 **VMs in a cloud account instead of nested KVM:** with `lab_in_a_box.cloud`,
 lab-in-a-box creates every node in a cloud account through its own compute
-backends: aws, gcp, hetzner, alibaba, scaleway, upcloud, ovhcloud, exoscale. The
+backends: aws, gcp, hetzner, alibaba, scaleway, upcloud, ovhcloud, exoscale, and harvester
+(your own cluster, see below). The
 rodeo host then only runs lab-in-a-box, so it needs no KVM (a laptop or a small
 VM will do):
 
@@ -980,6 +981,43 @@ so `rodeo ssh <vm>` and the success screen use them.
 
 Leave out `settings` to use an account that already exists on the lab-in-a-box
 host, e.g. an encrypted one made with `setup_credentials.py`.
+
+**VMs on an existing Harvester:** `cloudtype: harvester` creates every node as a VM of
+its own on a Harvester (SUSE Virtualization) cluster that is already there. The rodeo
+host needs no KVM, but it does need `kubectl` and `virtctl`, and it must be able to
+reach the VMs' network:
+
+```yaml
+lab_in_a_box:
+  iso_image: my-image                   # the name of a VirtualMachineImage
+  cloud:
+    cloudtype: harvester
+    settings:
+      HARVESTER_KUBECONFIG: /etc/lab-harvester/kubeconfig   # absolute path, on the rodeo host
+      HARVESTER_NETWORK: default/vlan40                     # an existing VM network
+      HARVESTER_NAMESPACE: default                          # for the VMs and images (optional)
+  sections:
+    common: {mydns: 192.0.2.53}         # default: the gateway
+```
+
+- **Addresses:** Harvester does not hand these out. `network` in `definition.yaml` is the
+  real network, and every node needs a free `ip` in it. rodeo does not check that an
+  address is free. `instance: N` is refused, since it moves a lab to another subnet.
+- **Images:** import them in Harvester first, in the VMs' namespace. The image object's
+  own name counts, not the display name: `iso_image` (or a node's `SOURCE_IMAGE`)
+  without its extension, in lower case, with `-` for other characters. An image made in the
+  Harvester UI gets a random name (`image-x7k2p`): use that one.
+- **Ports:** `exposed_services` opens nothing here. Every port of a VM is reachable on its network.
+
+- **One Harvester per rodeo host:** lab-in-a-box reads the settings from
+  `/etc/lab_creation.cfg`, which all labs on the host share. rodeo refuses a lab with
+  another kubeconfig or namespace, because the earlier labs could no longer be cleaned.
+- **An existing lab-in-a-box** (`target`) uses its own `HARVESTER_` settings: leave out `settings`.
+- **Deploying again over existing VMs** (`--force`, or `rodeo up` after a failure) keeps the
+  VMs but ends with "refreshing the DNS records of kept node ... failed": lab-in-a-box
+  1.99.0 cannot do that on Harvester. Run `rodeo clean` first.
+
+`rodeo up` first checks that the tools, the login, the network and the images are there.
 
 `rodeo status`/`start`/`stop`/`restart` ask lab-in-a-box's `vm_power.py`, on every
 provider.

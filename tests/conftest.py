@@ -141,7 +141,29 @@ def markdown_source(tmp_path_factory) -> Path:
     return make_markdown(tmp_path_factory.mktemp("markdown"))
 
 
-SCHEMA_SNAPSHOT = Path(__file__).parent / "fixtures" / "labinabox_schema" / "schema.json"
+CONTRACT_ENV = "RODEO_LABINABOX_CONTRACT"
+
+
+def _schema_snapshot() -> Path:
+    """The lab-in-a-box schema the tests check rodeo's lab.json against: generated from the
+    checkout RODEO_LABINABOX_CONTRACT names (CI: the latest release), else the stored snapshot."""
+    stored = Path(__file__).parent / "fixtures" / "labinabox_schema" / "schema.json"
+    checkout = os.environ.get(CONTRACT_ENV)
+    if not checkout:
+        return stored
+    import importlib.util
+    import json
+    import tempfile
+
+    spec = importlib.util.spec_from_file_location("labinabox_schema_regenerate", stored.with_name("regenerate.py"))
+    regenerate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(regenerate)
+    out = Path(tempfile.mkdtemp(prefix="rodeo-liab-contract-")) / "schema.json"
+    out.write_text(json.dumps(regenerate.snapshot(Path(checkout).resolve())))
+    return out
+
+
+SCHEMA_SNAPSHOT = _schema_snapshot()
 
 
 def make_labinabox(root: Path) -> Path:

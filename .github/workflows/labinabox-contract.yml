@@ -1,0 +1,37 @@
+name: lab-in-a-box contract
+
+# rodeo deploys lab-in-a-box's latest release by default, so a new release can break rodeo
+# without any change here. This runs the tests that check rodeo's lab.json against
+# lab-in-a-box's schema with the schema read from that release itself (tests/conftest.py,
+# RODEO_LABINABOX_CONTRACT) rather than from the stored snapshot: on every change, and once
+# a week so that a release is noticed even when nothing changes here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    name: lab.json against the latest lab-in-a-box release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Fetch the latest lab-in-a-box release
+        run: |
+          repo="$(python -c 'from rodeo import labinabox_host as h; print(h.LIAB_REPO)')"
+          tag="$(python -c 'from rodeo import labinabox_host as h; print(h.resolve_ref(h.LIAB_REPO, h.LIAB_LATEST))')"
+          echo "lab-in-a-box $tag"
+          git clone --quiet --depth 1 --branch "$tag" "$repo" "$RUNNER_TEMP/lab-in-a-box"
+          echo "RODEO_LABINABOX_CONTRACT=$RUNNER_TEMP/lab-in-a-box" >> "$GITHUB_ENV"
+      - name: Test rodeo against that release's schema
+        run: pytest tests/test_labinabox_platform.py tests/test_labinabox.py tests/test_builder.py tests/test_labimport.py -q

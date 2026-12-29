@@ -22,6 +22,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.conftest import SCHEMA_SNAPSHOT
+
 REQUIRED = bool(os.environ.get("RB_E2E_REQUIRED"))
 if REQUIRED:
     from playwright import sync_api
@@ -683,7 +685,7 @@ def test_lab_panel_lists_the_labs_nodes_and_what_rodeo_does_not_drive(page, tmp_
     assert drive.nth(0).text_content().startswith("Harvester nodes (h1.lab)")
     from rodeo.labinabox import unknown_fields
 
-    snapshot = json.loads((REPO / "tests" / "fixtures" / "labinabox_schema" / "schema.json").read_text())
+    snapshot = json.loads(SCHEMA_SNAPSHOT.read_text())
     want = unknown_fields(json.loads(lab.read_text()), snapshot)
     assert "pxe" in want
     sync_api.expect(page.locator("#enginePanel .lab-unknown li")).to_have_text(want)

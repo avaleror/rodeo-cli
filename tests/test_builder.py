@@ -14,7 +14,7 @@ import yaml
 
 from rodeo.builder import discovery, storywork
 from rodeo.builder.api import Api
-from tests.conftest import make_labinabox
+from tests.conftest import SCHEMA_SNAPSHOT, make_labinabox
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -648,7 +648,7 @@ def test_a_language_branch_that_fails_is_reported_and_the_source_kept(tmp_path):
 def test_the_catalogue_carries_the_checkouts_schema(labinabox_checkout):
     import json as _json
 
-    snapshot = _json.loads((Path(__file__).parent / "fixtures" / "labinabox_schema" / "schema.json").read_text())
+    snapshot = _json.loads(SCHEMA_SNAPSHOT.read_text())
     out = discovery.labinabox(labinabox_checkout)
     assert out["schema_error"] == "" and out["schema"]["nodes"] == snapshot["nodes"]
     assert out["schema"]["addons"] == {"smlm": snapshot["addons"]["smlm"],

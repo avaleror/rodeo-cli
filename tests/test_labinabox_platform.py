@@ -21,6 +21,7 @@ from rodeo.labinabox import available_addons, build_lab_json, unresolved_placeho
 from rodeo.labseed import PROFILE_EXAMPLE, example_dir, seed_lab
 from rodeo.preflight import _resource_needs
 from rodeo.profiles import get_profile
+from tests.conftest import SCHEMA_SNAPSHOT
 
 # Write paths need a trusted lab; trust itself is tested in test_config.py.
 pytestmark = pytest.mark.usefixtures("trusted_labs")
@@ -30,7 +31,7 @@ load_config = partial(_load_config, secrets="all")
 
 SMLM = example_dir("smlm-workshop")
 SHA = "a" * 64
-_SCHEMA = json.loads((Path(__file__).parent / "fixtures" / "labinabox_schema" / "schema.json").read_text())
+_SCHEMA = json.loads(SCHEMA_SNAPSHOT.read_text())
 
 
 def _smlm_cfg(tmp_path: Path, secrets: dict | None = None) -> dict:

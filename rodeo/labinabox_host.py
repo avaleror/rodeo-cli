@@ -559,7 +559,9 @@ def remote_destroy_command(plan: str) -> str:
 
 def addons_used(lab: dict) -> set[str]:
     """Addon names lab.json asks for: node addons, kcluster addons, addon sections."""
-    names = {k for k in lab if k not in ("nodes", "common", "kclusters")}
+    from .labinabox import LAB_OWN_KEYS
+
+    names = {k for k in lab if k not in LAB_OWN_KEYS}
     for node in (lab.get("nodes") or {}).values():
         for entry in node.get("addons") or []:
             names.update(entry if isinstance(entry, dict) else [entry])
@@ -586,6 +588,14 @@ def schema_from_outputs(outputs: dict[str, str]) -> dict:
         "addons": {name: [f["name"] for f in json.loads(out)["fields"]]
                    for name, out in outputs.items() if name != "_base"},
     }
+
+
+def schema_versions_from_outputs(outputs: dict[str, str]) -> dict[str, str]:
+    """The versions of the schemas in schema_commands' output, as a lab.json records
+    them: {"lab": "M.m", "addon:<name>": "M.m"}. A schema that states none is left out."""
+    found = {"lab" if name == "_base" else f"addon:{name}": json.loads(out).get("schema_version")
+             for name, out in outputs.items()}
+    return {name: str(version) for name, version in sorted(found.items()) if version}
 
 
 # Free memory on every hypervisor an existing lab-in-a-box drives: KVM_HOSTS, else

@@ -887,6 +887,65 @@ def test_addons_used():
     assert host.addons_used(lab) == {"smlm", "client_registration", "rancher", "longhorn"}
 
 
+def test_schema_versions_are_the_labs_own_key_not_an_addon():
+    from rodeo.labinabox import unknown_fields
+
+    lab = {"nodes": {}, "common": {}, "schema_versions": {"lab": "7.4"}}
+    assert host.addons_used(lab) == set()
+    assert unknown_fields(lab, _SCHEMA) == []
+
+
+def test_schema_versions_from_outputs():
+    outputs = {"_base": json.dumps({"schema_version": "7.4", "sections": {}}),
+               "rancher": json.dumps({"schema_version": "2.3", "fields": []}),
+               "old": json.dumps({"schema_version": "", "fields": []})}
+    assert host.schema_versions_from_outputs(outputs) == {"lab": "7.4", "addon:rancher": "2.3"}
+
+
+def _lab_schema_run(versions):
+    """A subprocess.run that answers lab_schema with *versions* ({"_base" or add-on: version})."""
+    def run(cmd, **kw):
+        if cmd[0] != str(host.LIAB_BIN / "lab_schema"):
+            return _Completed()
+        name = "_base" if cmd[1] == "--base" else Path(cmd[1]).name.removeprefix("install_")
+        return _Completed(stdout=json.dumps({"schema_version": versions[name]}))
+    return run
+
+
+def test_stream_labinabox_records_the_installed_schema_versions(tmp_path, monkeypatch):
+    cfg = _smlm_cfg(tmp_path, FULL_SECRETS)
+    runner = _Runner(cfg, tmp_path)
+    lab, _ = build_lab_json(cfg)
+    versions = {name: "3.1" for name in host.addons_used(lab)} | {"_base": "7.4"}
+    monkeypatch.setattr(phase.subprocess, "run", _lab_schema_run(versions))
+    list(phase.stream_labinabox(runner))
+    written = json.loads(host.local_lab_json(cfg).read_text())["schema_versions"]
+    assert written == {"lab": "7.4"} | {f"addon:{name}": "3.1" for name in host.addons_used(lab)}
+
+
+def test_stream_labinabox_keeps_the_versions_a_lab_came_with(tmp_path, monkeypatch):
+    def edit(plan):
+        plan["lab_in_a_box"]["lab"]["schema_versions"] = {"lab": "5.0"}
+
+    cfg = _smlm_plan_cfg(tmp_path, edit)
+    runner = _Runner(cfg, tmp_path)
+    lab, _ = build_lab_json(cfg)
+    versions = {name: "3.1" for name in host.addons_used(lab)} | {"_base": "7.4"}
+    monkeypatch.setattr(phase.subprocess, "run", _lab_schema_run(versions))
+    list(phase.stream_labinabox(runner))
+    written = json.loads(host.local_lab_json(cfg).read_text())["schema_versions"]
+    assert written["lab"] == "5.0" and set(written) == {"lab"} | {f"addon:{n}" for n in host.addons_used(lab)}
+
+
+def test_stream_labinabox_goes_on_without_versions_it_cannot_read(tmp_path, monkeypatch):
+    cfg = _smlm_cfg(tmp_path, FULL_SECRETS)
+    runner = _Runner(cfg, tmp_path)
+    monkeypatch.setattr(phase.subprocess, "run", lambda *a, **k: _Completed())
+    lines = [e.line for e in phase.stream_labinabox(runner) if isinstance(e, LogLine)]
+    assert runner._last_rc == 0 and any("schema versions not recorded" in line for line in lines)
+    assert "schema_versions" not in json.loads(host.local_lab_json(cfg).read_text())
+
+
 def test_existing_local_host_is_left_alone(tmp_path, host_sandbox):
     root, calls = host_sandbox
     host.LAB_CREATION_CFG.write_text("REMOTE_HOST=nuc1\n")
@@ -935,17 +994,22 @@ def test_remote_host_setup_runs_over_ssh(tmp_path, monkeypatch):
     (keys / "id_ed25519").write_text("PRIVATE")
     (keys / "id_ed25519.pub").write_text("ssh-ed25519 AAAArodeo\n")
     runner = _Runner(cfg, tmp_path)
-    uploads = []
+    uploads, schema = [], []
 
     def fake_run(cmd, **kw):
         if cmd[:2] == ["openssl", "passwd"]:
             return _Completed(stdout="$6$h\n")
+        if "lab_schema" in cmd[-1]:
+            schema.append(cmd)
+            return _Completed(stdout=json.dumps({"schema_version": "7.4"}))
         uploads.append((cmd, kw.get("input")))
         return _Completed()
 
     monkeypatch.setattr(phase.subprocess, "run", fake_run)
     list(phase.stream_labinabox(runner))
     assert runner._last_rc == 0
+    assert schema and all(c[-2] == "root@automation.example.lab" for c in schema)   # that host's schema
+    assert json.loads(host.local_lab_json(cfg).read_text())["schema_versions"]["lab"] == "7.4"
     (cmd, data), = uploads                                  # one upload, no key pushes
     assert cmd[-2] == "root@automation.example.lab" and cmd[-1] == host.remote_upload_command(cfg["name"])
     assert "Universal123" in data and "Universal123" not in " ".join(cmd)   # secrets via stdin only

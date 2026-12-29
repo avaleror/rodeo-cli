@@ -30,7 +30,7 @@ from .. import labinabox_host as host
 from .. import workshop
 from ..config import ConfigError
 from ..inventory import build_inventory
-from ..labinabox import build_lab_json, effective_overlay, unresolved_placeholders
+from ..labinabox import LAB_VERSIONS_KEY, build_lab_json, effective_overlay, unresolved_placeholders
 
 if TYPE_CHECKING:
     from .runner import DeployEvent, DeployRunner
@@ -468,11 +468,9 @@ def _stream_existing_host(runner: "DeployRunner", tgt: dict, lab: dict) -> Itera
     runner._last_rc = 0
 
 
-def _check_fields(runner: "DeployRunner", remote: dict | None, lab: dict) -> Iterator["DeployEvent"]:
-    """Refuse a lab.json the installed lab-in-a-box doesn't understand, before building anything."""
-    from ..labinabox import unknown_fields
-    from .runner import LogLine
-
+def _installed_schema(remote: dict | None, lab: dict) -> dict[str, str]:
+    """lab_schema's output for the base lab and each add-on *lab* uses, from the installed
+    lab-in-a-box (on *remote*, when given). Raises RuntimeError naming the schema it lacks."""
     outputs = {}
     for name, cmd in host.schema_commands(host.addons_used(lab)).items():
         if remote:
@@ -484,10 +482,22 @@ def _check_fields(runner: "DeployRunner", remote: dict | None, lab: dict) -> Ite
         r = subprocess.run(argv, capture_output=True, text=True)
         if r.returncode != 0:
             what = "base lab schema" if name == "_base" else f"addon '{name}'"
-            yield LogLine(f"  ✗  the installed lab-in-a-box has no {what} ({r.stderr.strip()[:160]})")
-            runner._last_rc = 1
-            return
+            raise RuntimeError(f"the installed lab-in-a-box has no {what} ({r.stderr.strip()[:160]})")
         outputs[name] = r.stdout
+    return outputs
+
+
+def _check_fields(runner: "DeployRunner", remote: dict | None, lab: dict) -> Iterator["DeployEvent"]:
+    """Refuse a lab.json the installed lab-in-a-box doesn't understand, before building anything."""
+    from ..labinabox import unknown_fields
+    from .runner import LogLine
+
+    try:
+        outputs = _installed_schema(remote, lab)
+    except RuntimeError as exc:
+        yield LogLine(f"  ✗  {exc}")
+        runner._last_rc = 1
+        return
     try:
         unknown = unknown_fields(lab, host.schema_from_outputs(outputs))
     except (ValueError, KeyError) as exc:
@@ -533,11 +543,23 @@ def stream_labinabox(runner: "DeployRunner") -> Iterator["DeployEvent"]:
             return
         lab["common"]["ROOT_PWD_HASH"] = r.stdout.strip()
 
+    tgt = host.target(cfg)
+    # rodeo renders the lab in the form the installed lab-in-a-box reads (the host phase
+    # refused any field it doesn't know), so it records those schema versions. A schema
+    # the file doesn't record is version 1.0 to lab-in-a-box, which then migrates it on
+    # every run. Versions a lab came with (lab_in_a_box.lab) are kept: they say what
+    # form its own sections are in.
+    try:
+        installed = host.schema_versions_from_outputs(_installed_schema(tgt if tgt["host"] else None, lab))
+        lab[LAB_VERSIONS_KEY] = {**installed, **(lab.get(LAB_VERSIONS_KEY) or {})}
+    except (RuntimeError, ValueError, OSError) as exc:
+        yield LogLine(f"  ⚠  schema versions not recorded in lab.json ({exc}): "
+                      "lab-in-a-box reads what is missing as version 1.0")
+
     # lab.json carries resolved secrets: owner-only, inside the lab dir, never in git.
     path = write_lab_file(lab_dir(runner), lab_json_relpath(runner), json.dumps(lab, indent=2) + "\n", 0o600)
 
     parallel = effective_overlay(cfg).get("parallel")
-    tgt = host.target(cfg)
     if tgt["host"]:
         yield from _stream_remote_setup(runner, tgt, path, parallel)
         return

@@ -31,6 +31,7 @@ from typing import Any, Callable
 
 import yaml
 
+from .labinabox import LAB_OWN_KEYS
 from .profile_install import ProfileFile
 
 LIAB_REPO = "https://github.com/SUSE-Technical-Marketing/lab-in-a-box"
@@ -42,7 +43,6 @@ PLATFORM_DEFINITION = Path(__file__).parent / "data" / "platforms" / "lab-in-a-b
 SECRET_KEY_RE = re.compile(r"(^|_)(pass|password|passwd|pwd|pwd_hash|token|regcode|secret|secret_key|private_key|api_keys?)$",
                            re.IGNORECASE)
 _SECRET_REF_RE = re.compile(r"^\?\?([A-Za-z0-9_]+)$")
-_LAB_OWN_KEYS = {"common", "nodes", "kclusters", "schema_versions"}
 _IP_RE = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)")
 
 
@@ -166,7 +166,7 @@ def with_node_refs(lab: dict, before: dict | None = None) -> tuple[dict, list[st
     prev = before if isinstance(before, dict) else {}
     out: dict[str, Any] = {}
     for key, value in lab.items():
-        if key not in _LAB_OWN_KEYS:
+        if key not in LAB_OWN_KEYS:
             out[key] = walk(value, prev.get(key), key)
         elif key in ("nodes", "kclusters") and isinstance(value, dict):
             entries = {}

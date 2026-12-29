@@ -59,6 +59,13 @@ LIAB_ADDONS = frozenset({
     "nv-demo-helm", "nv_testing", "rancher", "struts_demo", "suma", "wordpress",
 })
 
+# Top-level keys of a lab.json that are the lab's own; every other one is an
+# add-on's section. LAB_VERSIONS_KEY records the schema versions the file is
+# written for ({"lab": "M.m", "addon:<name>": "M.m"}): lab-in-a-box reads a
+# schema the file doesn't record as version 1.0 and migrates it from there.
+LAB_VERSIONS_KEY = "schema_versions"
+LAB_OWN_KEYS = frozenset({"common", "nodes", "kclusters", LAB_VERSIONS_KEY})
+
 # Node flavors that form the management Kubernetes cluster in rodeo profiles.
 _MGMT_FLAVORS = frozenset({"rancher"})
 
@@ -255,7 +262,7 @@ def unknown_fields(lab: dict, schema: dict) -> list[str]:
     for name, cluster in lab.get("kclusters", {}).items():
         unknown += [f"kclusters.{name}.{k}" for k in cluster if k not in schema.get("kclusters", [])]
     for key, section in lab.items():
-        if key in ("nodes", "common", "kclusters"):
+        if key in LAB_OWN_KEYS:
             continue
         if key not in addons:
             unknown.append(key)

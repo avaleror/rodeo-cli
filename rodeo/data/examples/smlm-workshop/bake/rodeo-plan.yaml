@@ -76,9 +76,9 @@ lab_in_a_box:
   sections:
     smlm:
       smlm_deployment: podman
-      smlm_scc_regcode: "??scc_regcode"
-      smlm_scc_user: "??scc_mirror_user"
-      smlm_scc_password: "??scc_mirror_password"
+      scc_regcode: "??scc_regcode"
+      scc_user: "??scc_mirror_user"
+      scc_password: "??scc_mirror_password"
       smlm_admin_user: admin
       smlm_admin_pass: "??smlm_image_admin_pass"
       smlm_email: admin@rodeo.lab

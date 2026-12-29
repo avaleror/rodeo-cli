@@ -997,7 +997,7 @@ def test_scratch_variant_builds_smlm_on_sles15sp7(tmp_path):
     section = lab["smlm"]
     assert "smlm_preinstalled" not in section and "smlm_image_admin_pass" not in section
     assert "smlm_byos" not in section
-    assert section["smlm_scc_regcode"] == "REG" and section["smlm_scc_password"] == "p"
+    assert section["scc_regcode"] == "REG" and section["scc_password"] == "p"
     assert "centos7-x86_64" in section["smlm_channels"]
     assert section["smlm_activation_keys"][0]["smlm_activation_key"] == "sles15sp5"   # kept from base
     assert not any(n.get("SOURCE_IMAGE") == "smlm-workshop-server.qcow2" for n in lab["nodes"].values())

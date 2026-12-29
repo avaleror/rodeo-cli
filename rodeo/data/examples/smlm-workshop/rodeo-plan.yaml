@@ -82,9 +82,9 @@ lab_in_a_box:
         smlm:
           smlm_preinstalled: null
           smlm_image_admin_pass: null
-          smlm_scc_regcode: "??scc_regcode"
-          smlm_scc_user: "??scc_mirror_user"
-          smlm_scc_password: "??scc_mirror_password"
+          scc_regcode: "??scc_regcode"
+          scc_user: "??scc_mirror_user"
+          scc_password: "??scc_mirror_password"
           smlm_email: admin@rodeo.lab
           smlm_org: chamaleonair
           smlm_ssl_country: CH

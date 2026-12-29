@@ -13,7 +13,8 @@ import click
 from rich.console import Console
 
 from ..config import load_config
-from ..labinabox import build_lab_json
+from .. import labinabox_host as host
+from ..labinabox import addon_candidates, build_lab_json
 from ._options import config_options
 
 # Warnings and status go to stderr so stdout stays pipeable JSON.
@@ -62,7 +63,10 @@ def export_cmd(
 
     # Write path: build_lab_json puts SCC and addon secrets into the lab JSON.
     cfg = load_config(config_path, params=params, paramfile=paramfile, config_dir=config_dir, secrets="all")
-    lab, warnings = build_lab_json(cfg, skip_unsupported=skip_unsupported)
+    # With lab-in-a-box installed here, it says which of the plan's components are its cluster add-ons.
+    candidates = addon_candidates(cfg) if host.is_installed() else []
+    lab, warnings = build_lab_json(cfg, skip_unsupported=skip_unsupported,
+                                   cluster_addons=host.cluster_addons(candidates) if candidates else None)
 
     for warning in warnings:
         console.print(f"[yellow]⚠  {warning}[/yellow]")

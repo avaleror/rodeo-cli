@@ -7,13 +7,15 @@ drives setup_k3s/setup_rke2 and install_<addon> dispatch.
 from __future__ import annotations
 
 import json
+import subprocess
 
 import pytest
 from click.testing import CliRunner
 
+from rodeo import labinabox_host as host
 from rodeo.cli import cli
 from rodeo.config import ConfigError, load_config
-from rodeo.labinabox import _reverse_zone, build_lab_json
+from rodeo.labinabox import _reverse_zone, addon_candidates, build_lab_json
 
 # Write paths need a trusted lab; trust itself is tested in test_config.py.
 pytestmark = pytest.mark.usefixtures("trusted_labs")
@@ -162,3 +164,96 @@ def test_export_cmd_fails_cleanly_on_pxe_profile(tmp_path, monkeypatch):
     result = CliRunner().invoke(cli, ["export"])
     assert result.exit_code == 1
     assert "PXE" in result.output
+
+
+# ── cluster add-ons come from the installed lab-in-a-box ────────────────────
+
+def _capabilities(*targets: str) -> str:
+    return json.dumps({"addon": "x", "fields": [], "capabilities": {"targets": list(targets)}})
+
+
+def test_addon_candidates_are_the_plans_cluster_components(tmp_path):
+    assert "rancher" in addon_candidates(_rancher_cfg(tmp_path))
+    # The plan lists its add-ons itself: nothing to ask lab-in-a-box.
+    assert addon_candidates(_rancher_cfg(tmp_path, "lab_in_a_box:\n  addons: [longhorn]\n")) == []
+
+
+def test_build_lab_json_takes_the_cluster_addons_it_is_given(tmp_path):
+    cfg = _rancher_cfg(tmp_path)
+    with_rancher, _ = build_lab_json(cfg, cluster_addons={"rancher", "longhorn"})
+    assert with_rancher["kclusters"]["mgmt"]["addons"] == ["rancher"]
+    without, _ = build_lab_json(cfg, cluster_addons=set())
+    assert "addons" not in without["kclusters"]["mgmt"] and "rancher" not in without
+
+
+def test_cluster_addons_from_outputs_keeps_cluster_targets_only():
+    outputs = {
+        "rancher": _capabilities("container"),
+        "smlm": _capabilities("container", "vm", "baremetal"),
+        "rodeo_cli": _capabilities("vm", "baremetal"),
+        "old": json.dumps({"fields": []}),
+        "broken": "not json",
+    }
+    assert host.cluster_addons_from_outputs(outputs) == {"rancher", "smlm"}
+
+
+def test_cluster_addons_asks_each_candidate_here_or_over_ssh(monkeypatch):
+    calls: list[list[str]] = []
+
+    def fake_run(argv, **kw):
+        calls.append(list(argv))
+        text = " ".join(argv)
+        if "install_gone" in text:
+            raise FileNotFoundError(argv[0])
+        if "install_mgmt" in text:
+            return subprocess.CompletedProcess(argv, 127, "", "not found")
+        return subprocess.CompletedProcess(argv, 0, _capabilities("container"), "")
+
+    monkeypatch.setattr(host.subprocess, "run", fake_run)
+    assert host.cluster_addons(["rancher", "mgmt", "gone"]) == {"rancher"}
+    assert [str(host.LIAB_BIN / "install_rancher"), "--schema", "json"] in calls
+
+    calls.clear()
+    assert host.cluster_addons(["rancher"], ssh=["ssh", "lab@host"]) == {"rancher"}
+    assert calls == [["ssh", "lab@host", f"{host.LIAB_BIN / 'install_rancher'} --schema json"]]
+
+
+def test_export_asks_an_installed_lab_in_a_box(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "rodeo-plan.yaml").write_text("type: rancher\nname: demo\n")
+    asked: list[list[str]] = []
+    monkeypatch.setattr(host, "is_installed", lambda: True)
+    monkeypatch.setattr(host, "cluster_addons", lambda names, ssh=None: asked.append(list(names)) or set())
+
+    result = CliRunner().invoke(cli, ["export", "--format", "lab-in-a-box"])
+
+    assert result.exit_code == 0, result.output
+    assert asked and "rancher" in asked[0]
+    assert "addons" not in json.loads(result.stdout)["kclusters"]["mgmt"]
+
+
+def test_export_without_lab_in_a_box_uses_the_builtin_names(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "rodeo-plan.yaml").write_text("type: rancher\nname: demo\n")
+    monkeypatch.setattr(host, "is_installed", lambda: False)
+    monkeypatch.setattr(host, "cluster_addons", lambda *a, **k: pytest.fail("nothing to ask"))
+
+    result = CliRunner().invoke(cli, ["export", "--format", "lab-in-a-box"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["kclusters"]["mgmt"]["addons"] == ["rancher"]
+
+
+def test_phase_render_asks_the_remote_host_over_ssh(tmp_path, monkeypatch):
+    from rodeo.engine import labinabox_phase as phase
+
+    seen: list = []
+    monkeypatch.setattr(phase.host, "remote_ssh", lambda remote, identity: ["ssh", remote["host"]])
+    monkeypatch.setattr(phase.host, "cluster_addons", lambda names, ssh=None: seen.append(ssh) or {"rancher"})
+    cfg = _rancher_cfg(tmp_path)
+
+    local, _ = phase._render(cfg, None)
+    remote, _ = phase._render(cfg, {"host": "kvm.example", "user": "lab"})
+
+    assert seen == [None, ["ssh", "kvm.example"]]
+    assert local["kclusters"]["mgmt"]["addons"] == remote["kclusters"]["mgmt"]["addons"] == ["rancher"]

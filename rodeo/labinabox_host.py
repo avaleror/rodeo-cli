@@ -22,6 +22,7 @@ import re
 import shlex
 import subprocess
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 from .config import ConfigError
@@ -586,6 +587,48 @@ def schema_from_outputs(outputs: dict[str, str]) -> dict:
         "addons": {name: [f["name"] for f in json.loads(out)["fields"]]
                    for name, out in outputs.items() if name != "_base"},
     }
+
+
+CLUSTER_TARGET = "container"
+
+
+def capabilities_commands(addons: Iterable[str]) -> dict[str, str]:
+    """Shell commands printing each add-on's own schema, capabilities included (install_<addon> --schema json)."""
+    return {addon: f"{q(LIAB_BIN / ('install_' + addon))} --schema json" for addon in sorted(set(addons))}
+
+
+def cluster_addons_from_outputs(outputs: dict[str, str]) -> set[str]:
+    """Add-ons whose capabilities, in capabilities_commands' output, say they run on a Kubernetes cluster."""
+    found = set()
+    for name, out in outputs.items():
+        try:
+            targets = json.loads(out)["capabilities"]["targets"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        if isinstance(targets, list) and CLUSTER_TARGET in targets:
+            found.add(name)
+    return found
+
+
+def cluster_addons(candidates: Iterable[str], ssh: list[str] | None = None) -> set[str]:
+    """Which of `candidates` the installed lab-in-a-box — here, or behind the `ssh` argv — runs on a cluster.
+
+    A candidate it has no add-on for is left out.
+    """
+    outputs = {}
+    for name, cmd in capabilities_commands(candidates).items():
+        try:
+            r = subprocess.run([*ssh, cmd] if ssh else shlex.split(cmd), capture_output=True, text=True)
+        except OSError:
+            continue
+        if r.returncode == 0:
+            outputs[name] = r.stdout
+    return cluster_addons_from_outputs(outputs)
+
+
+def is_installed() -> bool:
+    """Whether lab-in-a-box is installed on this machine."""
+    return (LIAB_BIN / "lab_schema").is_file()
 
 
 # Free memory on every hypervisor an existing lab-in-a-box drives: KVM_HOSTS, else

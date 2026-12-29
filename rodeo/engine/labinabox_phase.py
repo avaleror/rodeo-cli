@@ -30,7 +30,7 @@ from .. import labinabox_host as host
 from .. import workshop
 from ..config import ConfigError
 from ..inventory import build_inventory
-from ..labinabox import build_lab_json, effective_overlay, unresolved_placeholders
+from ..labinabox import addon_candidates, build_lab_json, effective_overlay, unresolved_placeholders
 
 if TYPE_CHECKING:
     from .runner import DeployEvent, DeployRunner
@@ -103,6 +103,19 @@ def _run_setup(runner: "DeployRunner", cmd: list[str]) -> Iterator["DeployEvent"
             yield LogLine(f"     {line}")
 
 
+def _render(cfg: dict, remote: dict | None) -> tuple[dict, list[str]]:
+    """build_lab_json, with the cluster add-ons the installed lab-in-a-box — here or on `remote` — has."""
+    candidates = addon_candidates(cfg)
+    if not candidates:
+        return build_lab_json(cfg)
+    ssh = None
+    if remote:
+        from ..ssh_key import ensure_rodeo_ssh_key
+
+        ssh = host.remote_ssh(remote, str(ensure_rodeo_ssh_key()))
+    return build_lab_json(cfg, cluster_addons=host.cluster_addons(candidates, ssh))
+
+
 def stream_labinabox_host(runner: "DeployRunner") -> Iterator["DeployEvent"]:
     from .runner import LogLine
 
@@ -134,6 +147,8 @@ def stream_labinabox_host(runner: "DeployRunner") -> Iterator["DeployEvent"]:
         yield from _stream_existing_host(runner, tgt, lab)
     if runner._last_rc != 0:
         return
+    # lab-in-a-box is installed now: it says which of the plan's components are its cluster add-ons.
+    lab, _ = _render(cfg, tgt if tgt["host"] else None)
     yield from _check_fields(runner, tgt if tgt["host"] else None, lab)
     if runner._last_rc != 0:
         return
@@ -510,7 +525,8 @@ def stream_labinabox(runner: "DeployRunner") -> Iterator["DeployEvent"]:
 
     cfg = runner.cfg
     try:
-        lab, _ = build_lab_json(cfg)
+        tgt = host.target(cfg)
+        lab, _ = _render(cfg, tgt if tgt["host"] else None)
     except ConfigError as exc:
         yield LogLine(f"  ✗  {exc}")
         runner._last_rc = 1
@@ -537,7 +553,6 @@ def stream_labinabox(runner: "DeployRunner") -> Iterator["DeployEvent"]:
     path = write_lab_file(lab_dir(runner), lab_json_relpath(runner), json.dumps(lab, indent=2) + "\n", 0o600)
 
     parallel = effective_overlay(cfg).get("parallel")
-    tgt = host.target(cfg)
     if tgt["host"]:
         yield from _stream_remote_setup(runner, tgt, path, parallel)
         return

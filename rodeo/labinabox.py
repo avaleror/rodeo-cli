@@ -45,19 +45,22 @@ from __future__ import annotations
 import copy
 import ipaddress
 import re
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
 from .config import ConfigError
 from .inventory import build_inventory
 
-# install_<addon> scripts rodeo can infer from a definition's components when
-# the plan doesn't list addons explicitly. A checkout's full list comes from
-# available_addons().
+# Components taken for cluster add-ons only where no installed lab-in-a-box can be asked
+# (`rodeo export` on a machine without one, and before the host phase has installed it).
+# A deploy asks the installed lab-in-a-box instead: labinabox_host.cluster_addons().
 LIAB_ADDONS = frozenset({
     "argocd", "insecure_app", "jenkins", "longhorn", "mariadb", "neuvector",
     "nv-demo-helm", "nv_testing", "rancher", "struts_demo", "suma", "wordpress",
 })
+
+_ADDON_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 
 # Node flavors that form the management Kubernetes cluster in rodeo profiles.
 _MGMT_FLAVORS = frozenset({"rancher"})
@@ -179,6 +182,19 @@ def stored_lab(cfg: dict) -> dict | None:
     if not isinstance(lab, dict) or not isinstance(lab.get("nodes"), dict):
         raise ConfigError("lab_in_a_box.lab must be a lab-in-a-box lab with a nodes: map")
     return lab
+
+
+def addon_candidates(cfg: dict) -> list[str]:
+    """Components build_lab_json turns into cluster add-ons when lab-in-a-box has an add-on of that name.
+
+    None when the plan lists its add-ons (lab_in_a_box.addons) or holds a whole lab (lab_in_a_box.lab).
+    """
+    if effective_overlay(cfg).get("addons") is not None or stored_lab(cfg):
+        return []
+    return [
+        c["name"] for c in build_inventory(cfg).get("components", [])
+        if not c.get("on_host") and _ADDON_NAME_RE.match(str(c.get("name") or ""))
+    ]
 
 
 def _free_ip(cidr: str, wanted: str | None, taken: set) -> str:
@@ -364,12 +380,16 @@ def _sizing(resources: dict, flavor: str) -> dict[str, str]:
     return out
 
 
-def build_lab_json(cfg: dict, *, skip_unsupported: bool = False) -> tuple[dict, list[str]]:
+def build_lab_json(cfg: dict, *, skip_unsupported: bool = False,
+                   cluster_addons: Collection[str] | None = None) -> tuple[dict, list[str]]:
     """Render the loaded plan config into a lab-in-a-box lab definition.
 
     Returns (lab, warnings). Raises ConfigError when the topology contains
     nodes lab-in-a-box cannot deploy (PXE-booted Harvester nodes), unless
     skip_unsupported is set — then they are dropped and reported as warnings.
+
+    cluster_addons names the add-ons the installed lab-in-a-box runs on a cluster
+    (labinabox_host.cluster_addons); without it the built-in LIAB_ADDONS stand in.
     """
     inv = build_inventory(cfg)
     overlay = effective_overlay(cfg)
@@ -513,9 +533,10 @@ def build_lab_json(cfg: dict, *, skip_unsupported: bool = False) -> tuple[dict, 
         if overlay.get("addons") is not None:
             addons = list(overlay["addons"])
         else:
+            known = LIAB_ADDONS if cluster_addons is None else cluster_addons
             addons = [
                 c["name"] for c in inv.get("components", [])
-                if not c.get("on_host") and c.get("name") in LIAB_ADDONS
+                if not c.get("on_host") and c.get("name") in known
             ]
         kcluster: dict[str, Any] = {
             "clu_type": clu_type,

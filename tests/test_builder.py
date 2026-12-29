@@ -209,6 +209,77 @@ def test_labinabox_addons_fail_loudly(tmp_path):
     assert discovery.labinabox(missing="offline today")["error"] == "offline today"
 
 
+# ── lab-in-a-box's own commands, on a release that has them ─────────────────
+
+def _public_labinabox(tmp_path: Path, catalogue: dict, examples: list | None = None) -> Path:
+    """A checkout that answers `lab_schema --catalogue json` and `setup_lab.py --list-examples --json`,
+    and whose lab-builder API module fails when imported."""
+    checkout = _fake_labinabox(tmp_path, "raise SystemExit('the lab-builder API must not be imported')\n")
+    scripts = checkout / "scripts"
+    scripts.mkdir()
+    (scripts / "lab_schema").write_text(
+        "import json, sys\n"
+        "if sys.argv[1:] != ['--catalogue', 'json']:\n"
+        "    sys.exit('ERROR: file not found')\n"
+        "print(json.dumps({!r}))\n".format(catalogue))
+    (scripts / "setup_lab.py").write_text(
+        "import json, sys\n"
+        "assert sys.argv[1:] == ['--list-examples', '--json']\n"
+        "print(json.dumps({!r}))\n".format(examples or []))
+    return checkout
+
+
+_CATALOGUE = {
+    "catalogue_version": "1.0", "schema_version": "7.4",
+    "sections": {"common": ["lab_name"], "nodes": ["myip"], "disabled_nodes": ["myip"],
+                 "kclusters": ["clu_type"], "pxe": ["pxe_bridge"]},
+    "components": [
+        {"name": "smlm", "kind": "addon", "description": "", "schema_version": "2.1",
+         "targets": ["container", "vm"], "fields": ["smlm_version"]},
+        {"name": "pxe", "kind": "infrastructure", "description": "", "targets": [], "fields": ["pxe_bridge"]},
+        {"name": "rke2", "kind": "kcluster", "description": "", "targets": [], "fields": []},
+    ],
+}
+
+
+def test_labinabox_is_read_with_its_own_commands_when_it_has_them(tmp_path):
+    lab_file = tmp_path / "one.yaml"
+    lab_file.write_text("nodes:\n  n1.example.lab: {addons: [smlm]}\n")
+    (tmp_path / "broken.json").write_text("[]")
+    entry = {"name": "one.yaml", "title": "one", "description": "", "source": "shipped", "nodes": 1,
+             "kclusters": 0, "addons": ["smlm"]}
+    checkout = _public_labinabox(tmp_path, _CATALOGUE, [
+        {**entry, "path": str(lab_file)}, {**entry, "name": "broken.json", "path": str(tmp_path / "broken.json")}])
+
+    assert discovery.labinabox_addons(checkout) == [
+        {"name": "smlm", "kind": "addon", "targets": ["container", "vm"]},
+        {"name": "pxe", "kind": "infrastructure", "targets": []},
+        {"name": "rke2", "kind": "kcluster", "targets": []}]
+    assert discovery.labinabox_schema(checkout) == {
+        "common": ["lab_name"], "nodes": ["myip"], "kclusters": ["clu_type"],
+        "addons": {"disabled_nodes": ["myip"], "pxe": ["pxe_bridge"], "smlm": ["smlm_version"]}}
+    # An example whose file holds no lab is left out, as the lab-builder API's is.
+    assert discovery.labinabox_examples(checkout) == [
+        {**entry, "lab": {"nodes": {"n1.example.lab": {"addons": ["smlm"]}}}}]
+    data = discovery.labinabox(checkout)
+    assert data["error"] == "" and data["schema_error"] == ""
+    assert [k["name"] for k in data["kclusters"]] == ["rke2"]
+
+
+@pytest.mark.parametrize("catalogue", [{**_CATALOGUE, "catalogue_version": "2.0"}, {"components": []}, "text"])
+def test_a_catalogue_this_code_does_not_read_is_no_catalogue(tmp_path, catalogue):
+    assert discovery.labinabox_catalogue(_public_labinabox(tmp_path, catalogue)) is None
+
+
+def test_a_release_without_the_catalogue_command_is_read_through_its_api(tmp_path, labinabox_checkout):
+    assert discovery.labinabox_catalogue(labinabox_checkout) is None
+    old = make_labinabox(tmp_path / "liab")
+    (old / "scripts").mkdir()
+    (old / "scripts" / "lab_schema").write_text("import sys\nsys.exit('ERROR: file not found: --catalogue')\n")
+    assert discovery.labinabox_catalogue(old) is None
+    assert [a["name"] for a in discovery.labinabox(old)["addons"]] == ["smlm", "client_registration"]
+
+
 # ── api ─────────────────────────────────────────────────────────────────────
 
 def test_api_dispatch(labinabox_checkout):

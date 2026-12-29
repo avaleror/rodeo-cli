@@ -606,18 +606,59 @@ def _addon_interpreter(checkout: Path) -> str:
     return ""
 
 
-def _run_liab(script: str, checkout: Path) -> tuple["subprocess.CompletedProcess[str]", str]:
-    """Run *script* (given the checkout's path) in a separate interpreter; returns the result and
-    the interpreter name the add-on scripts' first line asks for ("" when none), which points at
-    this Python for the run when it is not on PATH."""
+def _run_python(args: list[str], checkout: Path) -> tuple["subprocess.CompletedProcess[str]", str]:
+    """Run this Python with *args* in a separate process; returns the result and the interpreter
+    name the checkout's add-on scripts' first line asks for ("" when none), which points at this
+    Python for the run when it is not on PATH."""
     env = {**os.environ}
     with tempfile.TemporaryDirectory(prefix="rodeo-liab-python-") as shim:
         wanted = _addon_interpreter(checkout)
         if wanted and not shutil.which(wanted):
             os.symlink(sys.executable, os.path.join(shim, wanted))
             env["PATH"] = shim + os.pathsep + env.get("PATH", "")
-        r = subprocess.run([sys.executable, "-c", script, str(checkout)], capture_output=True, text=True, env=env)
+        r = subprocess.run([sys.executable, *args], capture_output=True, text=True, env=env)
     return r, wanted
+
+
+def _run_liab(script: str, checkout: Path) -> tuple["subprocess.CompletedProcess[str]", str]:
+    """Run *script* (given the checkout's path) with :func:`_run_python`: the way into the
+    lab-builder API of a release that has no command for what is asked."""
+    return _run_python(["-c", script, str(checkout)], checkout)
+
+
+CATALOGUE_MAJOR = "1"
+
+
+def labinabox_catalogue(checkout: Path) -> dict[str, Any] | None:
+    """What the checkout's own ``lab_schema --catalogue json`` prints (``sections``, the base
+    sections' field names; ``components``, each with name, kind, targets and field names), or
+    None on a release without that command or with a catalogue version this code does not read."""
+    command = checkout / "scripts" / "lab_schema"
+    if not command.is_file():
+        return None
+    r, _ = _run_python([str(command), "--catalogue", "json"], checkout)
+    try:
+        data = json.loads(r.stdout) if r.returncode == 0 else None
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or str(data.get("catalogue_version", "")).split(".")[0] != CATALOGUE_MAJOR:
+        return None
+    return data
+
+
+def _listed_examples(checkout: Path) -> list[dict[str, Any]]:
+    """The checkout's examples from its own ``setup_lab.py --list-examples --json``, each with the
+    lab definition read from the file it names. Raises RuntimeError when the command fails."""
+    r, _ = _run_python([str(checkout / "scripts" / "setup_lab.py"), "--list-examples", "--json"], checkout)
+    if r.returncode != 0:
+        raise RuntimeError("lab-in-a-box examples from {}: {}".format(checkout, r.stderr.strip()[-300:]))
+    out = []
+    for entry in json.loads(r.stdout):
+        lab = yaml.safe_load(Path(entry["path"]).read_text())
+        if isinstance(lab, dict) and isinstance(lab.get("nodes"), dict):
+            out.append({k: entry.get(k) for k in ("name", "title", "description", "nodes", "kclusters", "addons")}
+                       | {"source": entry.get("source") or "", "lab": lab})
+    return out
 
 
 def labinabox_examples(checkout: Path) -> list[dict[str, Any]]:
@@ -627,7 +668,11 @@ def labinabox_examples(checkout: Path) -> list[dict[str, Any]]:
 
     ``source`` is ``"shipped"`` for the release's own examples and ``"operator"`` for the host's
     (``EXAMPLE_LABS_DIR``); it is ``""`` on a release that does not report it, which counts as not
-    shipped. [] when the checkout offers none. Raises RuntimeError when it can't answer."""
+    shipped. [] when the checkout offers none. Raises RuntimeError when it can't answer.
+
+    Read with the release's own commands when it has :func:`labinabox_catalogue`."""
+    if labinabox_catalogue(checkout) is not None:
+        return _listed_examples(checkout)
     r, _ = _run_liab(_LIAB_EXAMPLES, checkout)
     if r.returncode != 0:
         raise RuntimeError("lab-in-a-box examples from {}: {}".format(checkout, r.stderr.strip()[-300:]))
@@ -636,7 +681,16 @@ def labinabox_examples(checkout: Path) -> list[dict[str, Any]]:
 
 def labinabox_schema(checkout: Path) -> dict[str, Any]:
     """The schema of a lab-in-a-box checkout, from its own lab-builder API, in the shape
-    :func:`rodeo.labinabox.unknown_fields` takes. Raises RuntimeError when the checkout can't answer."""
+    :func:`rodeo.labinabox.unknown_fields` takes. Raises RuntimeError when the checkout can't answer.
+
+    Read from :func:`labinabox_catalogue` when the release has it."""
+    catalogue = labinabox_catalogue(checkout)
+    if catalogue is not None:
+        sections = catalogue["sections"]
+        core = ("common", "nodes", "kclusters")
+        return {**{name: sections.get(name, []) for name in core},
+                "addons": {name: fields for name, fields in sections.items() if name not in core}
+                | {c["name"]: c["fields"] for c in catalogue["components"] if c["kind"] == "addon"}}
     r, _ = _run_liab(_LIAB_SCHEMA, checkout)
     if r.returncode != 0:
         raise RuntimeError("lab-in-a-box schema from {}: {}".format(checkout, r.stderr.strip()[-300:]))
@@ -653,11 +707,18 @@ def labinabox_addons(checkout: Path) -> list[dict[str, Any]]:
     leaves out the ones it can't run, so when the interpreter their first line names
     is not on PATH, that name points at this Python for the run. Raises RuntimeError
     when the checkout can't answer or reports no add-ons.
+
+    Read from :func:`labinabox_catalogue` when the release has it.
     """
-    r, wanted = _run_liab(_LIAB_COMPONENTS, checkout)
-    if r.returncode != 0:
-        raise RuntimeError("lab-in-a-box add-ons from {}: {}".format(checkout, r.stderr.strip()[-300:]))
-    items = json.loads(r.stdout)
+    catalogue = labinabox_catalogue(checkout)
+    if catalogue is not None:
+        wanted = _addon_interpreter(checkout)
+        items = [{"name": c["name"], "kind": c["kind"], "targets": c["targets"]} for c in catalogue["components"]]
+    else:
+        r, wanted = _run_liab(_LIAB_COMPONENTS, checkout)
+        if r.returncode != 0:
+            raise RuntimeError("lab-in-a-box add-ons from {}: {}".format(checkout, r.stderr.strip()[-300:]))
+        items = json.loads(r.stdout)
     if not any(item["kind"] == "addon" for item in items):
         raise RuntimeError("lab-in-a-box add-ons from {}: none reported (its add-on scripts could not "
                            "be run{})".format(checkout, " with " + wanted if wanted else ""))

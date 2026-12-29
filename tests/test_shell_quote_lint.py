@@ -93,8 +93,10 @@ ALLOWED: dict[tuple[str, str], str] = {
         "a fixed test on \"$d\", built from module constants",
     ("labinabox_host.py", "remote_lab_json_sh(plan)"):
         "a fragment built from shlex.quote; plan is checked against _PLAN_RE",
-    ("labinabox_host.py", "_setup_lab(parallel)"):
-        "the quoted setup_lab.py path, --keep and an int() --parallel",
+    ("labinabox_host.py", "_setup_lab(parallel, report)"):
+        "env with shlex.quote'd values, the quoted setup_lab.py path, --keep and an int() --parallel",
+    ("labinabox_host.py", "_setup_lab(parallel, remote_report_path(plan))"):
+        "env with shlex.quote'd values, the quoted setup_lab.py path, --keep and an int() --parallel",
     ("engine/rancher/cluster_setup.py", "self.nodeport"): "int() in RancherPhase.__init__",
     ("engine/rancher/cluster_setup.py", "disable_traefik"): "one of two literals",
     ("engine/rancher/cluster_setup.py", "patch"): "json.dumps of an int port, single-quoted",

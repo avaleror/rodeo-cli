@@ -399,6 +399,66 @@ def test_setup_lab_is_asked_to_keep_generated_secret_values_out_of_its_output():
     assert shlex.split(host.setup_command("x/lab.json"))[:3] == _SETUP_LAB
 
 
+def _without_report(streamed):
+    """Streamed commands without the report file rodeo names for setup_lab.py (a fresh temp path each run)."""
+    return [[arg for arg in cmd if not arg.startswith("LAB_REPORT_FILE=")] for cmd in streamed]
+
+
+_REPORT = {"report_version": "1.0", "failed": True, "pending": False,
+           "nodes": [{"name": "smlm.rodeo.lab", "status": "created", "address": "203.0.113.5"},
+                     {"name": "client.rodeo.lab", "status": "FAILED", "address": ""}],
+           "clusters": [{"name": "mgmt", "status": "ok"}],
+           "addons": [{"scope": "node:smlm.rodeo.lab", "name": "smlm", "status": "FAILED (exit 2)"}],
+           "warnings": ["a heads-up"], "errors": ["provisioning 'client.rodeo.lab' failed"],
+           "secrets_file": "/var/lib/lab_creation/secrets/running_labs/smlm.yaml", "secret_labels": ["smlm admin"]}
+
+
+def test_run_report_is_read_only_in_a_version_rodeo_knows():
+    assert host.parse_report(json.dumps(_REPORT)) == _REPORT
+    assert host.parse_report(json.dumps({**_REPORT, "report_version": "1.7"}))["report_version"] == "1.7"
+    for text in (None, "", "not json", "[]", json.dumps({**_REPORT, "report_version": "2.0"}), json.dumps({})):
+        assert host.parse_report(text) is None
+
+
+def test_run_report_gives_failures_and_addresses():
+    assert host.report_failures(_REPORT) == [
+        "node client.rodeo.lab: FAILED", "add-on smlm: FAILED (exit 2)", "provisioning 'client.rodeo.lab' failed"]
+    assert host.report_ips(_REPORT, ["smlm.rodeo.lab", "client.rodeo.lab", "other.rodeo.lab"]) == {"smlm": "203.0.113.5"}
+
+
+def test_setup_command_names_the_report_file():
+    argv = shlex.split(host.setup_command("x/lab.json", report="/tmp/r/report.json"))
+    assert argv[:4] == ["env", "LAB_SUMMARY_SECRETS=labels", "LAB_REPORT_FILE=/tmp/r/report.json",
+                        str(host.LIAB_BIN / "setup_lab.py")]
+
+
+def _setup_events(tmp_path, report, rc):
+    """LogLines of phase._run_setup for a setup_lab.py that exits *rc* and leaves *report* (text or None)."""
+    runner = _Runner({}, tmp_path, rc=rc)
+    gen = phase._run_setup(runner, ["setup_lab.py"], lambda: report)
+    lines = []
+    try:
+        while True:
+            event = next(gen)
+            if isinstance(event, LogLine):
+                lines.append(event.line)
+    except StopIteration as stop:
+        return lines, stop.value
+
+
+def test_a_failed_setup_is_summarised_from_its_report(tmp_path):
+    lines, report = _setup_events(tmp_path, json.dumps(_REPORT), 1)
+    assert report == _REPORT
+    assert any("node client.rodeo.lab: FAILED" in line for line in lines)
+    assert any("add-on smlm: FAILED (exit 2)" in line for line in lines)
+
+
+def test_a_setup_without_a_report_falls_back_to_its_output(tmp_path):
+    lines, report = _setup_events(tmp_path, None, 1)
+    assert report is None and any("setup_lab.py failed (exit 1)" in line for line in lines)
+    assert _setup_events(tmp_path, json.dumps(_REPORT), 0)[0] == _setup_events(tmp_path, None, 0)[0]
+
+
 class _Completed:
     def __init__(self, returncode=0, stdout="", stderr=""):
         self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
@@ -432,7 +492,7 @@ def test_stream_labinabox_writes_private_lab_json_and_runs_setup(tmp_path, monke
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     lab = json.loads(path.read_text())
     assert lab["common"]["ROOT_PWD_HASH"] == "$6$salt$hash"
-    assert runner.streamed == [_SETUP_LAB + ["--keep", "--parallel=4", str(path)]]
+    assert _without_report(runner.streamed) == [_SETUP_LAB + ["--keep", "--parallel=4", str(path)]]
     ssh_calls = [c for c in calls if c[0] == "ssh"]
     assert len(ssh_calls) == 8 and ssh_calls[0][-2] == "root@192.168.122.20"
     assert "ssh-ed25519 AAAArodeo rodeo-managed" in ssh_calls[0][-1]
@@ -466,12 +526,12 @@ def test_failed_setup_ends_with_its_summary():
         yield from (LogLine(line) for line in _SETUP_FAILED_OUTPUT)
 
     runner._stream_subprocess = stream
-    lines = [e.line for e in phase._run_setup(runner, ["setup_lab.py"])]
+    lines = [e.line for e in phase._run_setup(runner, ["setup_lab.py"], lambda: None)]
     assert lines[len(_SETUP_FAILED_OUTPUT)] == "  ✗  setup_lab.py failed (exit 1):"
     assert lines[-1] == "       FAILED (rc=1)    smlm (smlm.rodeo.lab)"
     runner.rc = 0
     runner._stream_subprocess = _Runner._stream_subprocess.__get__(runner)
-    assert [e.line for e in phase._run_setup(runner, ["setup_lab.py"])] == ["ok"]
+    assert [e.line for e in phase._run_setup(runner, ["setup_lab.py"], lambda: None)] == ["ok"]
 
 
 def test_stream_labinabox_leaves_unresolved_secrets_to_lab_in_a_box(tmp_path, monkeypatch):
@@ -482,7 +542,7 @@ def test_stream_labinabox_leaves_unresolved_secrets_to_lab_in_a_box(tmp_path, mo
     assert any("left to lab-in-a-box" in line and "smlm.smlm_image_admin_pass" in line for line in lines)
     path = host.local_lab_json(cfg)
     assert json.loads(path.read_text())["smlm"]["smlm_image_admin_pass"] == "??smlm_image_admin_pass"
-    assert runner.streamed == [_SETUP_LAB + ["--keep", "--parallel=4", str(path)]]
+    assert _without_report(runner.streamed) == [_SETUP_LAB + ["--keep", "--parallel=4", str(path)]]
 
 
 @pytest.fixture
@@ -847,7 +907,10 @@ def test_remote_commands_keep_secrets_off_argv_and_check_ownership():
     destroy = host.remote_destroy_command("smlm-2")
     assert destroy.startswith(find + 'test "$(cat .rodeo-labs/smlm-2/owner 2>/dev/null)" = \'rodeo lab smlm-2\' && ')
     assert 'destroy_lab.py "$f" && rm -rf .rodeo-labs/smlm-2' in destroy
-    assert host.remote_setup_command("smlm-2", 4) == find + f"{' '.join(_SETUP_LAB)} --keep --parallel=4 \"$f\""
+    assert host.remote_setup_command("smlm-2", 4) == (
+        find + "rm -f .rodeo-labs/smlm-2/report.json; "
+        f"env LAB_SUMMARY_SECRETS=labels LAB_REPORT_FILE=.rodeo-labs/smlm-2/report.json {host.LIAB_BIN / 'setup_lab.py'}"
+        ' --keep --parallel=4 "$f"')
     with pytest.raises(ConfigError):
         host.remote_lab_dir("../etc")
     assert host.setup_command("x/lab.json", 4).endswith("setup_lab.py --keep --parallel=4 x/lab.json")
@@ -949,6 +1012,9 @@ def test_remote_host_setup_runs_over_ssh(tmp_path, monkeypatch):
     def fake_run(cmd, **kw):
         if cmd[:2] == ["openssl", "passwd"]:
             return _Completed(stdout="$6$h\n")
+        if cmd[-1].startswith("cat "):                      # the run report: this host wrote none
+            assert cmd[-1] == "cat .rodeo-labs/" + cfg["name"] + "/report.json"
+            return _Completed(returncode=1)
         uploads.append((cmd, kw.get("input")))
         return _Completed()
 

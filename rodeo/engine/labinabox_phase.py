@@ -20,17 +20,19 @@ import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 from collections import deque
 from pathlib import Path
 
 from ..labfs import clear_lab_path, write_lab_file
-from typing import TYPE_CHECKING, Iterator
+from typing import TYPE_CHECKING, Callable, Generator, Iterator
 
 from .. import labinabox_host as host
 from .. import workshop
 from ..config import ConfigError
 from ..inventory import build_inventory
 from ..labinabox import build_lab_json, effective_overlay, unresolved_placeholders
+from ..shellquote import q
 
 if TYPE_CHECKING:
     from .runner import DeployEvent, DeployRunner
@@ -87,8 +89,11 @@ def failure_summary(lines: list[str]) -> list[str]:
     return picked[-_SUMMARY_MAX:]
 
 
-def _run_setup(runner: "DeployRunner", cmd: list[str]) -> Iterator["DeployEvent"]:
-    """Stream setup_lab.py; when it fails, repeat its summary after the output."""
+def _run_setup(runner: "DeployRunner", cmd: list[str],
+               read_report: Callable[[], str | None]) -> Generator["DeployEvent", None, dict | None]:
+    """Stream setup_lab.py and return its run report (host.parse_report; None when it
+    wrote none). When it fails, repeat what failed after the output: from the report,
+    else from the summary in its output."""
     from .runner import LogLine
 
     tail: deque[str] = deque(maxlen=_SETUP_TAIL)
@@ -96,11 +101,20 @@ def _run_setup(runner: "DeployRunner", cmd: list[str]) -> Iterator["DeployEvent"
         if isinstance(event, LogLine):
             tail.append(event.line)
         yield event
+    report = host.parse_report(read_report())
     if runner._last_rc != 0:
-        summary = failure_summary(list(tail))
+        summary = host.report_failures(report)[-_SUMMARY_MAX:] if report else failure_summary(list(tail))
         yield LogLine(f"  ✗  setup_lab.py failed (exit {runner._last_rc})" + (":" if summary else ""))
         for line in summary:
             yield LogLine(f"     {line}")
+    return report
+
+
+def _read_text(path: Path) -> str | None:
+    try:
+        return path.read_text()
+    except OSError:
+        return None
 
 
 def stream_labinabox_host(runner: "DeployRunner") -> Iterator["DeployEvent"]:
@@ -542,14 +556,24 @@ def stream_labinabox(runner: "DeployRunner") -> Iterator["DeployEvent"]:
         yield from _stream_remote_setup(runner, tgt, path, parallel)
         return
     yield LogLine(f"Running lab-in-a-box setup_lab.py for {len(lab.get('nodes', {}))} node(s)...")
-    yield from _run_setup(runner, shlex.split(host.setup_command(str(path), parallel)))
+    # The report goes to a directory of this process alone, not into the lab directory,
+    # which its owner can write to while setup_lab.py runs as root.
+    with tempfile.TemporaryDirectory(prefix="rodeo-liab-report-") as tmp:
+        report_path = Path(tmp) / host.REPORT_NAME
+        report = yield from _run_setup(
+            runner, shlex.split(host.setup_command(str(path), parallel, str(report_path))),
+            lambda: _read_text(report_path))
     if runner._last_rc != 0:
         return
 
     if host.cloud(cfg):
-        # Cloud VMs got their addresses at creation; lab-in-a-box wrote them into
-        # LAB_HOSTS_FILE. Keep them for rodeo ssh / the success screen.
-        ips = host.hosts_file_ips(ETC_HOSTS.read_text() if ETC_HOSTS.exists() else "", list(lab["nodes"]))
+        # Cloud VMs got their addresses at creation: the run report has them, and a
+        # lab-in-a-box that writes none put them into LAB_HOSTS_FILE. Keep them for
+        # rodeo ssh / the success screen.
+        if report:
+            ips = host.report_ips(report, list(lab["nodes"]))
+        else:
+            ips = host.hosts_file_ips(ETC_HOSTS.read_text() if ETC_HOSTS.exists() else "", list(lab["nodes"]))
         write_lab_file(lab_dir(runner), NODES_RELPATH, json.dumps(ips, indent=1) + "\n", 0o644)
         missing = sorted({f.split(".")[0] for f in lab["nodes"]} - set(ips))
         yield LogLine(f"  ✓  cloud VM addresses: {', '.join(f'{k} {v}' for k, v in sorted(ips.items())) or 'none'}")
@@ -604,4 +628,9 @@ def _stream_remote_setup(runner: "DeployRunner", tgt: dict, path: Path, parallel
         runner._last_rc = 1
         return
     yield LogLine(f"Running lab-in-a-box setup_lab.py on {tgt['host']} ({host.remote_lab_dir(plan)})...")
-    yield from _run_setup(runner, ssh + [host.remote_setup_command(plan, parallel)])
+
+    def read_report() -> str | None:
+        r = subprocess.run(ssh + ["cat " + q(host.remote_report_path(plan))], capture_output=True, text=True)
+        return r.stdout if r.returncode == 0 else None
+
+    yield from _run_setup(runner, ssh + [host.remote_setup_command(plan, parallel)], read_report)

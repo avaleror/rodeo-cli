@@ -542,19 +542,63 @@ def remote_upload_command(plan: str) -> str:
 SETUP_ENV = {"LAB_SUMMARY_SECRETS": "labels"}
 
 
-def _setup_lab(parallel: int | None) -> str:
-    env_q = " ".join(f"{name}={q(value)}" for name, value in SETUP_ENV.items())
+# setup_lab.py writes what its LAB SUMMARY reports to $LAB_REPORT_FILE, as JSON
+# (report_version 1.x): rodeo reads the outcome there instead of out of the text.
+REPORT_ENV = "LAB_REPORT_FILE"
+REPORT_NAME = "report.json"
+
+
+def _setup_lab(parallel: int | None, report: str | None = None) -> str:
+    env = {**SETUP_ENV, **({REPORT_ENV: report} if report else {})}
+    env_q = " ".join(f"{name}={q(value)}" for name, value in env.items())
     cmd = f"env {env_q} {q(LIAB_BIN / 'setup_lab.py')} --keep"
     return cmd + (f" --parallel={int(parallel)}" if parallel else "")
 
 
-def setup_command(lab_json: str, parallel: int | None = None) -> str:
-    return f"{_setup_lab(parallel)} {q(lab_json)}"
+def setup_command(lab_json: str, parallel: int | None = None, report: str | None = None) -> str:
+    """setup_lab.py for *lab_json*; *report* is where it writes its run report."""
+    return f"{_setup_lab(parallel, report)} {q(lab_json)}"
+
+
+def remote_report_path(plan: str) -> str:
+    """Where setup_lab.py writes its run report on the remote host, beside the lab's definition."""
+    return f"{remote_lab_dir(plan)}/{REPORT_NAME}"
 
 
 def remote_setup_command(plan: str, parallel: int | None = None) -> str:
-    """setup_lab.py for this lab's definition on the remote host."""
-    return f'{remote_lab_json_sh(plan)}{_setup_lab(parallel)} "$f"'
+    """setup_lab.py for this lab's definition on the remote host; an earlier run's report goes first."""
+    report_q = q(remote_report_path(plan))
+    return f'{remote_lab_json_sh(plan)}rm -f {report_q}; {_setup_lab(parallel, remote_report_path(plan))} "$f"'
+
+
+def parse_report(text: str | None) -> dict | None:
+    """setup_lab.py's run report, or None when there is none rodeo can read: no file (a
+    lab-in-a-box that doesn't write one yet, or a run that stopped before its summary),
+    not JSON, or a report_version other than 1.x."""
+    try:
+        data = json.loads(text or "")
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or str(data.get("report_version", "")).split(".")[0] != "1":
+        return None
+    return data
+
+
+def report_failures(report: dict) -> list[str]:
+    """What failed in a run, from its report: nodes, clusters and add-ons, then the errors."""
+    def failed(items: list, label: str) -> list[str]:
+        return [f"{label} {item.get('name')}: {item.get('status')}" for item in items
+                if str(item.get("status", "")).startswith("FAILED")]
+
+    return (failed(report.get("nodes") or [], "node") + failed(report.get("clusters") or [], "cluster")
+            + failed(report.get("addons") or [], "add-on") + [str(e) for e in report.get("errors") or []])
+
+
+def report_ips(report: dict, fqdns: list[str]) -> dict[str, str]:
+    """{short name: ip} for lab nodes, from the addresses a run report gives."""
+    wanted = {f: f.split(".")[0] for f in fqdns}
+    return {wanted[node["name"]]: node["address"] for node in report.get("nodes") or []
+            if node.get("name") in wanted and node.get("address")}
 
 
 def remote_destroy_command(plan: str) -> str:

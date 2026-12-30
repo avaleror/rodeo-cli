@@ -405,6 +405,10 @@ def run_preflight(cfg: dict, root: Path, phases_to_run: list[str] | None = None)
                        "lab's VPC (an empty one will do): without it the VMs land in the VPC's default "
                        "group and rodeo cannot reach them", False))
 
+    from .harvestercli import preflight_checks
+
+    checks.extend(preflight_checks(cfg))
+
     for tool in CORE_TOOLS:
         checks.append((tool, shutil.which(tool) is not None, f"{tool} not found in PATH", False))
     for mod in CORE_PY_MODULES:

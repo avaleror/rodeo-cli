@@ -208,6 +208,12 @@ def _apply_aws_suse_edge(cfg: dict[str, Any]) -> list[str]:
 
 def _apply_baremetal(cfg: dict[str, Any], facts: dict[str, Any]) -> list[str]:
     notes: list[str] = []
+    overlay = cfg.get("lab_in_a_box")
+    if cfg.get("type") == "lab-in-a-box" and isinstance(overlay, dict):
+        from .labinabox import effective_overlay
+
+        if effective_overlay(cfg).get("cloud"):
+            return notes  # the VMs' disks are in the cloud account, not on this host
     free = facts.get("disk_free_gib")
     if free is None:
         return notes

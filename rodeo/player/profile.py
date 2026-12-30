@@ -19,6 +19,8 @@ its ``rodeo-plan.yaml`` (``rodeo/data/examples/<profile>/player.yaml``)::
     student_libvirt: false                # student may use virsh (qemu:///system); root-equivalent
     student_vm_access: [192.168.122.9]    # lab VMs where the student's own key logs in as root
     student_rodeo_commands: [eject-iso]   # rodeo subcommands the student may run as root (sudo)
+    root_tabs: true                       # terminals and editors are root's; false: the student's
+    troubleshoot: false                   # root terminals and the scripts' output, behind a button
     credentials:                          # shown to the student in the player
       - label: SUSE Virtualization
         user: admin
@@ -146,6 +148,16 @@ class PlayerProfile:
     # root): a sudoers rule for exactly these. Needs student_libvirt, which is
     # already root-equivalent, so it adds no exposure.
     student_rodeo_commands: tuple[str, ...] = ()
+    # Terminal and editor tabs work as root. A lab built around the
+    # student account (its home, its SSH key) has False.
+    root_tabs: bool = True
+    # Whoever has the lab link gets root and reads what the scripts print, passwords too.
+    troubleshoot: bool = False
+
+    @property
+    def gives_root(self) -> bool:
+        """The student can become root on the lab host, and read root's SSH key there."""
+        return self.student_libvirt or self.root_tabs or self.troubleshoot
     lab_host: str = DEFAULT_HOST  # what the track calls the host the player runs on
     port: int = PUBLIC_PORT       # where the student opens the lab
     track_scripts: bool = False   # the track's own setup and cleanup, not only the chapters'
@@ -289,6 +301,13 @@ def _secret_ref(name: str, var: str, value: Any) -> str:
     return text[2:]
 
 
+def _switch(name: str, raw: dict, key: str, default: bool) -> bool:
+    value = raw.get(key, default)
+    if not isinstance(value, bool):  # "false" in quotes would count as true
+        raise ProfileError(f"{name}/{FILE}: {key} must be true or false")
+    return value
+
+
 def _environment(where: str, raw: Any) -> dict[str, str]:
     if not isinstance(raw or {}, dict):
         raise ProfileError(f"{where}: environment must be a mapping")
@@ -362,6 +381,8 @@ def parse(name: str, raw: Any) -> PlayerProfile:
         student_libvirt=bool(raw.get("student_libvirt", False)),
         student_vm_access=tuple(str(x) for x in (raw.get("student_vm_access") or [])),
         student_rodeo_commands=tuple(str(x) for x in (raw.get("student_rodeo_commands") or [])),
+        root_tabs=_switch(name, raw, "root_tabs", True),
+        troubleshoot=_switch(name, raw, "troubleshoot", False),
         lab_host=lab_host,
         port=public,
         track_scripts=bool(raw.get("track_scripts", False)),

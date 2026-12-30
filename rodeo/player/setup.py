@@ -64,8 +64,8 @@ from .track import CHAPTER_DIR, CHECK_TIMEOUT, DEFAULT_HOST, check_timeout_ok
 # The player: https://github.com/SUSE-Technical-Marketing/suse-rodeo-player. One program,
 # pinned here. The checksum is the one in the release's SHA256SUMS.
 PLAYER_REPO = "https://github.com/SUSE-Technical-Marketing/suse-rodeo-player"
-PLAYER_VERSION = "0.2.1"
-PLAYER_SHA256 = "b7fa32a23c202ffd806e9ddb34045e9c28b2b960545f3bf9a7225f11306c22f9"  # linux_amd64
+PLAYER_VERSION = "0.2.2"
+PLAYER_SHA256 = "9da9334efe36dacec61d9cc17e875f8417578580ac6f6788b8bccc4debe8f9a9"  # linux_amd64
 PLAYER_URL = f"{PLAYER_REPO}/releases/download/v{PLAYER_VERSION}/suse-rodeo-player_{PLAYER_VERSION}_linux_amd64"
 PLAYER_BIN = Path("/usr/local/bin/suse-rodeo-player")
 
@@ -363,6 +363,8 @@ def player_config(opts: SetupOptions) -> dict:
         "credentials_file": str(CREDENTIALS_FILE),
         "auth_file": str(AUTH_FILE),
         "kubeconfig": str(PLAYER_KUBECONFIG) if opts.profile.kubeconfig else "",
+        "root_tabs": opts.profile.root_tabs,
+        "troubleshoot": opts.profile.troubleshoot,
         **_machines_config(opts.profile),
     }
 
@@ -378,7 +380,8 @@ After=network-online.target
 # the host: everything read-only except root's home (kubectl cache, ssh
 # known_hosts) and the player's own state; no capabilities, so uid 0 only
 # reaches what root owns. Every chapter script was run under exactly these
-# settings on a live lab (2026-11-25).
+# settings on a live lab (2026-11-25). Root's terminal and editor tabs are not
+# held to them: the player has systemd run those.
 ExecStart={PLAYER_BIN} serve --config {CONFIG}
 Restart=on-failure
 ProtectSystem=strict

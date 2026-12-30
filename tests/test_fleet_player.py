@@ -98,7 +98,16 @@ def test_a_lab_from_git_is_read_on_its_host_rather_than_from_a_bundled_profile(t
                source="https://github.com/me/my-rodeo.git")
     assert fpl.from_git(inv) is True
     assert fpl.require_track_ref(inv, None) is None
-    fpl.require_safe_student_access(inv)
+
+
+def test_a_lab_from_git_needs_one_root_key_per_host(tmp_path):
+    """Nobody here knows whether its terminals are root's: unless it says so, they are."""
+    from dataclasses import replace
+
+    inv = _inv(tmp_path, player=True, profile="smlm-workshop", source="https://github.com/me/my-rodeo.git")
+    with pytest.raises(ConfigError, match="per_host_ssh_key"):
+        fpl.require_safe_student_access(inv)
+    fpl.require_safe_student_access(replace(inv, provider={**inv.provider, "per_host_ssh_key": True}))
 
 
 def test_a_lab_seeded_from_a_profile_with_a_track_still_needs_the_pin(tmp_path):
@@ -147,3 +156,16 @@ def test_a_fleet_refuses_a_port_it_does_not_open(tmp_path, monkeypatch):
 def replace_libvirt(prof):
     from dataclasses import replace
     return replace(prof, student_libvirt=True)
+
+
+@pytest.mark.parametrize("profile, refused", [("harvester", True), ("virt-workshop", False)])
+def test_root_terminals_need_one_root_key_per_host(tmp_path, profile, refused):
+    from dataclasses import replace
+
+    inv = _inv(tmp_path, player=True, profile=profile)
+    if not refused:
+        fpl.require_safe_student_access(inv)
+        return
+    with pytest.raises(ConfigError, match="root on their host.*per_host_ssh_key.*root_tabs: false"):
+        fpl.require_safe_student_access(inv)
+    fpl.require_safe_student_access(replace(inv, provider={**inv.provider, "per_host_ssh_key": True}))

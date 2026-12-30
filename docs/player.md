@@ -58,7 +58,8 @@ while, so a bot cannot load the lab host by hammering `/enter`.
    or folds away; when folded, a small card shows the current step and the
    chapter's main button.
 4. **Guide**: the credentials card, one card per step, and "About this
-   chapter" at the end. Code blocks have **Copy** and **Paste in terminal**
+   chapter" at the end. Code blocks have **Copy**, and those the track
+   marks with `run`, as in ` ```bash,run `, also have **Paste in terminal**
    (it types the command at the prompt and never presses Enter). A failed
    check shows in the step where it was run, with what the check printed.
 5. **Chapter complete**, after a pass: what was done, what comes next, and the
@@ -493,7 +494,7 @@ telco also keep their web guide as a button), `virt-workshop`,
   `cmd: su - student` in its tab. `false` makes all of them the student's, for a lab
   that gives no root or whose guide counts on that account's home and SSH key
   (`virt-rodeo`, `virt-workshop`, `virt-workshop-2n`, `suse-edge`, `suse-telco`).
-- **troubleshoot**: `true` adds a **Troubleshoot** button where a setup can fail, with
+- **troubleshoot**: `true` adds a **Troubleshoot** button to the top bar, with
   root terminals and what each script printed. Whoever has the lab link then has root
   and can read the lab's passwords, so it is `false` by default.
 - **credentials**: what the student signs in with, resolved on the lab into a

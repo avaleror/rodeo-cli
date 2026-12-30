@@ -10,6 +10,9 @@ kubeconfig: harvester-kubeconfig
 # track's bare `ssh sles@<vm>` works without naming a key.
 student_ssh_key: /opt/suse-virt-workshop/lab-vm-key
 
+# Terminals and editors are the student's: the guide counts on that account's home and SSH key.
+root_tabs: false
+
 uis:
   - key: hv
     label: SUSE Virtualization (Harvester)

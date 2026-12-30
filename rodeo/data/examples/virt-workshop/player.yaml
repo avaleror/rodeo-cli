@@ -7,6 +7,9 @@ guide_url: https://avaleror.github.io/suse-virt-workshop/
 # student's default SSH key (the guide's bare `ssh sles@<vm>`).
 student_ssh_key: /opt/suse-virt-workshop/lab-vm-key
 
+# Terminals and editors are the student's: the guide counts on that account's home and SSH key.
+root_tabs: false
+
 uis:
   - key: hv
     label: SUSE Virtualization (Harvester)

@@ -44,6 +44,9 @@ credentials:
 student_libvirt: true
 student_vm_access: [192.168.122.10]
 
+# Terminals and editors are the student's: the guide counts on that account's home and SSH key.
+root_tabs: false
+
 # Track variables: ??secrets.yaml key.
 variables:
   RANCHER_PASSWORD: ??rancher_admin_password

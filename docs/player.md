@@ -26,7 +26,8 @@ its `/etc/rodeo-player/config.json`. It runs there as three services:
 
 - `rodeo-player` serves the page and runs the chapter scripts, on loopback only.
 - `rodeo-player-student` is the browser terminal and the files of the editor
-  tabs, as the unprivileged `student` user, on loopback only.
+  tabs, as the unprivileged `student` user, on loopback only. A lab uses it when its
+  profile has `root_tabs: false`; otherwise `rodeo-player` gives out root's.
 - `rodeo-player-front` is the only public listener (port 443). Every request
   goes through the player's login first, then to the player, the terminal,
   Harvester or Rancher.
@@ -172,9 +173,11 @@ Three places are read, in this order:
 | Track variables | The same, as `<NAME>_PASSWORD` |
 
 Three things are never derived: `student_libvirt`, `student_vm_access` and
-`student_rodeo_commands`. Each gives the student root on the lab host, so they
-are written in a bundled `player.yaml` and reviewed there, never read from a
-plan that arrives with a rodeo. A derived profile grants none of them.
+`student_rodeo_commands`. Each gives the `student` account more on the lab host,
+so they are written in a bundled `player.yaml` and reviewed there, never read
+from a plan that arrives with a rodeo. A derived profile grants none of them.
+**Its terminals and editors are root's**: a lab that gives no root
+needs a `player.yaml` with `root_tabs: false`.
 
 The plan is read without resolving `??` references, so a credential is carried
 as the name of its key in `secrets.yaml`, never as a value, and a password
@@ -211,8 +214,10 @@ has a button to the workshop guide when the profile names one (`guide_url`).
 Credentials (from the profile's `credentials:`) are always under
 **Credentials** in the header.
 
-The student's terminal runs as `student`: no sudo, cannot read `/root`. New
-fleets get `per_host_ssh_key: true`, so root on one lab opens no other.
+Terminals and editors are root's unless the profile has `root_tabs: false`. Then they
+run as `student`: no sudo, cannot read `/root`. New fleets get
+`per_host_ssh_key: true`, so root on one lab opens no other. **A fleet without it is
+refused when its labs give root**, because every host then has the same key in `/root`.
 
 ## One lab, test mode
 
@@ -473,6 +478,14 @@ telco also keep their web guide as a button), `virt-workshop`,
   secrets), never the student's. The guide's
   commands stay the same. Needs `student_libvirt: true`, which is already
   root-equivalent.
+- **root_tabs**: `true`, unless the profile says otherwise: terminal and editor tabs
+  work as root. A track can make one terminal the student's with
+  `cmd: su - student` in its tab. `false` makes all of them the student's, for a lab
+  that gives no root or whose guide counts on that account's home and SSH key
+  (`virt-rodeo`, `virt-workshop`, `virt-workshop-2n`, `suse-edge`, `suse-telco`).
+- **troubleshoot**: `true` adds a **Troubleshoot** button where a setup can fail, with
+  root terminals and what each script printed. Whoever has the lab link then has root
+  and can read the lab's passwords, so it is `false` by default.
 - **credentials**: what the student signs in with, resolved on the lab into a
   root-only file the player serves behind the lab login. `??<key>` only.
 - **variables**: passwords the track shows. Always `??<key>`, never the

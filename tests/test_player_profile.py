@@ -275,3 +275,21 @@ def test_the_bundled_expectations_are_ones_the_player_accepts():
     first = yaml.safe_load(path.read_text())["first_check"]
     assert first["01-the-arrival-welcome"] == "pass" and first["03-the-flash-crash-first-vm"] == "fail"
     assert set(first.values()) <= {"pass", "fail", "any"}
+
+
+def test_only_labs_built_around_the_student_keep_root_to_themselves():
+    students = {"virt-rodeo", "virt-workshop", "virt-workshop-2n", "suse-edge", "suse-telco"}
+    from rodeo.player.profile import EXAMPLES, has_profile, load, parse
+
+    names = [d.name for d in EXAMPLES.iterdir() if has_profile(d.name)]
+    assert {n for n in names if not load(n).root_tabs} == students
+    assert not any(load(n).troubleshoot for n in names)
+    assert parse("t", {"title": "T"}).root_tabs is True
+
+
+@pytest.mark.parametrize("key", ["root_tabs", "troubleshoot"])
+def test_a_switch_in_quotes_is_refused(key):
+    from rodeo.player.profile import ProfileError, parse
+
+    with pytest.raises(ProfileError, match=f"{key} must be true or false"):
+        parse("t", {"title": "T", key: "false"})

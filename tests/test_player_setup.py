@@ -113,6 +113,8 @@ def test_the_player_config_is_what_the_player_reads():
         "credentials_file": "/var/lib/rodeo-player/credentials.json",
         "auth_file": "/var/lib/rodeo-player/auth.json",
         "kubeconfig": "/var/lib/rodeo-player/lab-kubeconfig",
+        "root_tabs": False,
+        "troubleshoot": False,
     }
 
 

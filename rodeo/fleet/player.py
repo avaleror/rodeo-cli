@@ -111,23 +111,27 @@ def require_track_ref(inventory: FleetInventory, track_ref: str | None) -> str |
 
 
 def require_safe_student_access(inventory: FleetInventory) -> None:
-    """A profile that gives the student libvirt gives them root on their host in
-    practice: refuse unless every host has its own root key (per_host_ssh_key),
-    so that root on one lab opens no other.
+    """A student with root on their host (root's terminals, or libvirt) can read the key that
+    opens it: refuse unless every host has its own (per_host_ssh_key), so that root on one
+    lab opens no other.
 
     A lab from git is not described by its profile's player.yaml, and a player derived from
-    the lab never gives the student libvirt (:mod:`rodeo.player.fromplan`), so there is
-    nothing to check."""
+    the lab has root's terminals (:mod:`rodeo.player.fromplan`)."""
     from ..ssh_key import per_host_ssh_key
 
-    if from_git(inventory):
+    if not inventory.provider or per_host_ssh_key(inventory.provider):
         return
-    prof = player_profile(inventory)
-    if prof.student_libvirt and inventory.provider and not per_host_ssh_key(inventory.provider):
+    if from_git(inventory):
         raise ConfigError(
-            f"lab profile {prof.name} gives students libvirt (root-equivalent on their host): "
+            "a lab from git gives students root on their host: set provider.per_host_ssh_key: true "
+            "before provisioning, so root on one lab opens no other")
+    prof = player_profile(inventory)
+    if prof.gives_root:
+        why = "libvirt (root-equivalent on their host)" if prof.student_libvirt else "root on their host"
+        raise ConfigError(
+            f"lab profile {prof.name} gives students {why}: "
             "set provider.per_host_ssh_key: true before provisioning, so root on one lab "
-            "opens no other")
+            "opens no other" + ("" if prof.student_libvirt else ", or root_tabs: false in its player.yaml"))
 
 
 def fleet_player_setup(inventory: FleetInventory, *, track_ref: str | None = None, concurrency: int = 8,

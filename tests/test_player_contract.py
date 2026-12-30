@@ -77,6 +77,8 @@ def _shapes() -> dict[str, s.SetupOptions]:
         "own certificate": s.SetupOptions(base=s.domain_base("k7q2mx9a", "rodeocli.com"), track_ref=SHA,
                                           domain="rodeocli.com", tls_pem=PEM),
         "http and no lobby": s.SetupOptions(base=BASE, track_ref="", profile=parse("t", {"title": "T", "uis": uis})),
+        "a student's lab with troubleshooting": s.SetupOptions(base=BASE, track_ref="", profile=parse(
+            "t", {"title": "T", "root_tabs": False, "troubleshoot": True})),
         "every option": s.SetupOptions(base=BASE, track_ref=SHA, sandbox_id="lab1", check_timeout=600),
     }
 
@@ -150,7 +152,8 @@ def test_the_lab_is_what_we_configured(player, tmp_path, monkeypatch):
         state = json.loads(get("/api/state", cookie)[2])
         assert state["title"] == opts.title and state["guide_url"] == opts.profile.guide_url
         tabs = {t["title"]: t["url"] for t in state["tabs"]}
-        assert tabs.pop("Terminal")
+        # The student's: root's would be the player's own, below /api.
+        assert tabs.pop("Terminal") == "/terminal"
         assert tabs == {ui.label: f"https://{opts.names[ui.key]}/" for ui in opts.profile.uis}
         assert json.loads(get("/api/credentials", cookie)[2]) == {"credentials": logins}
     finally:

@@ -522,7 +522,7 @@ machines:
     scripts: root@10.0.1.11
   production:
     scripts: root@10.0.1.12               # its chapter scripts, with root's key
-    student: root@10.0.1.12               # its terminal and editor tabs, with the student's key
+    student: student@10.0.1.12            # its tabs with root_tabs: false, with the student's key
     env_file: /etc/profile.d/lab.sh       # a file on production
     environment:                          # wins over the file
       KUBECONFIG: /etc/rancher/rke2/rke2.yaml
@@ -545,8 +545,12 @@ uis:
 
 - **machines**: a chapter's scripts run one machine after another, in alphabetical order,
   and stop at the first that fails. Root's key on the lab host must already open every
-  `scripts` address: rodeo does not put it there. Leave out `student` for a machine the
-  student gets no terminal on.
+  `scripts` address: rodeo does not put it there. Terminal and editor tabs are root's and
+  use `scripts` too. `student` is for a lab with `root_tabs: false`: leave it out for a
+  machine the student gets no terminal on.
+- **cmd**: what a terminal starts instead of root's shell, such as `cmd: su - student`. At the
+  top it is the lab host's, below a machine that machine's. It is for a lab whose track
+  names no tabs: a track says it in its own tab.
 - **env_file** and **environment**: what the track expects its platform to set. The file
   has `KEY=value` or `export KEY=value` lines, and is read again for every script. When
   it is missing, that machine's scripts fail. Every user of the lab host can read
@@ -564,7 +568,9 @@ uis:
   `production`. A website tab with
   `https://harbor.production.${_SANDBOX_DNS}` is `harbor.production`, port 443.
 - **upstream_host**: the name of a UI whose ingress only answers to that one.
-- **track_scripts**: the track's own setup runs once, before the first chapter. Turn it on
+- **track_scripts**: the track's own setup runs once, before the first chapter. It begins
+  as soon as the player starts, which is why `rodeo player setup` starts the player last.
+  Setting the player up again restarts it and cuts off a setup that is still running. Turn it on
   when it does not repeat what `rodeo up` did. `rodeo down` does not run its cleanup:
   `sudo suse-rodeo-player cleanup` does.
 

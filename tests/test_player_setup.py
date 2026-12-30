@@ -143,7 +143,10 @@ def test_install_script_verifies_pins_and_protects_the_track():
     assert "student can read the rodeo key" in text
     assert f"install -m 640 -o root -g rodeo-student {s.PLAYER_KUBECONFIG}" in text
     assert s.player_config(_opts())["kubeconfig"] == str(s.PLAYER_KUBECONFIG)
-    assert text.rstrip().endswith("echo PLAYER_UP")
+    assert text.rstrip().endswith("echo PLAYER_INSTALLED") and "systemctl restart" not in text
+    start = s.start_script(_opts())
+    assert "systemctl restart $UNITS" in start and start.rstrip().endswith("echo PLAYER_UP")
+    assert subprocess.run(["bash", "-n"], input=start, text=True).returncode == 0
     # A firewalld reload breaks the lab's DNAT access to :8443/:30002.
     assert not any("firewall-cmd" in ln and "--reload" in ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
     assert "firewall-cmd -q --add-service=https && firewall-cmd -q --permanent --add-service=https" in text
@@ -740,7 +743,7 @@ def test_the_lab_can_be_on_another_port():
     assert opts.origin(opts.names["rancher"]) == "https://rancher.1-2-3-4.sslip.io:8443"
     script = s.install_script(opts, "/usr/local/bin/rodeo")
     assert "--add-port=8443/tcp" in script and "--add-service=https" not in script
-    assert "1-2-3-4.sslip.io:8443:127.0.0.1 https://1-2-3-4.sslip.io:8443/" in script
+    assert "1-2-3-4.sslip.io:8443:127.0.0.1 https://1-2-3-4.sslip.io:8443/" in s.start_script(opts)
     assert subprocess.run(["bash", "-n"], input=script, text=True).returncode == 0
     # A proxy has its own port, whatever the player listens on behind it.
     proxied = s.SetupOptions(base="player.zone.example", track_ref="", profile=prof, domain="zone.example")
@@ -813,6 +816,48 @@ def test_setup_changes_nothing_when_a_host_variable_is_missing(tmp_path, monkeyp
     with pytest.raises(RuntimeError, match="no value for NOPE"):
         s.run_setup(_local(profile=prof), sudo_user=None)
     assert not (tmp_path / "var").exists()
+
+
+def _fake_setup(tmp_path, monkeypatch, fails=""):
+    """run_setup without a lab host: the order of what it runs."""
+    ran = []
+    for name in ("VAR", "AUTH_FILE", "CREDENTIALS_FILE", "TRACK_DIR"):
+        monkeypatch.setattr(s, name, tmp_path / "var" / name.lower() if name != "VAR" else tmp_path / "var")
+    (tmp_path / "var" / "track_dir").mkdir(parents=True)
+
+    def run(argv, **kw):
+        step = "set" if "set" in argv else next(
+            w for w in ("STUDENT_OK", "PLAYER_INSTALLED", "PLAYER_UP") if w in argv[-1])
+        ran.append(step)
+        return subprocess.CompletedProcess(argv, int(step == fails), f"VM_ACCESS 10.0.1.12 ok\n{step}\n", "why")
+
+    monkeypatch.setattr(s.subprocess, "run", run)
+    monkeypatch.setattr(s, "write_credentials", lambda *a: None)
+    monkeypatch.setattr(s, "lab_credentials", lambda *a: [])
+    monkeypatch.setattr(s, "lab_passwords", lambda *a: {"RANCHER_PASSWORD": "r-pw"})
+    return ran
+
+
+def test_the_player_starts_last_because_the_tracks_setup_starts_with_it(tmp_path, monkeypatch):
+    from rodeo.player.profile import parse
+
+    ran = _fake_setup(tmp_path, monkeypatch)
+    opts = s.SetupOptions(base="1-2-3-4.sslip.io", track_ref="", profile=parse("t", {"title": "T"}))
+    result = s.run_setup(opts, sudo_user=None)
+    assert ran == ["STUDENT_OK", "PLAYER_INSTALLED", "set", "PLAYER_UP"]
+    assert result["vm_access"] == {"10.0.1.12": "ok"} and result["variables_seeded"] == ["RANCHER_PASSWORD"]
+
+
+@pytest.mark.parametrize("fails, says", [("PLAYER_INSTALLED", "install failed"), ("set", "variables: why"),
+                                         ("PLAYER_UP", "start failed")])
+def test_a_step_that_fails_stops_the_setup(fails, says, tmp_path, monkeypatch):
+    from rodeo.player.profile import parse
+
+    ran = _fake_setup(tmp_path, monkeypatch, fails)
+    opts = s.SetupOptions(base="1-2-3-4.sslip.io", track_ref="", profile=parse("t", {"title": "T"}))
+    with pytest.raises(RuntimeError, match=says):
+        s.run_setup(opts, sudo_user=None)
+    assert ran[-1] == fails
 
 
 # --- a folder that is a track already ---

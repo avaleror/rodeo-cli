@@ -94,6 +94,10 @@ def _shapes() -> dict[str, s.SetupOptions]:
         "a student's lab with troubleshooting": s.SetupOptions(base=BASE, track_ref="", profile=parse(
             "t", {"title": "T", "root_tabs": False, "troubleshoot": True})),
         "several machines": s.SetupOptions(base=BASE, track_ref="", profile=parse("t", MACHINES)),
+        "a student's lab on several machines": s.SetupOptions(
+            base=BASE, track_ref="", profile=parse("t", {**MACHINES, "root_tabs": False})),
+        "terminals with a command": s.SetupOptions(base=BASE, track_ref="", profile=parse(
+            "t", {**MACHINES, "cmd": "su - student", "uis": [], "machines": {"ops": {"scripts": "root@10.0.1.11", "cmd": "k9s"}}})),
         "every option": s.SetupOptions(base=BASE, track_ref=SHA, sandbox_id="lab1", check_timeout=600),
     }
 
@@ -183,9 +187,10 @@ def test_the_lab_is_what_we_configured(player, tmp_path, monkeypatch):
         assert json.loads(get("/api/credentials", cookie)[2]) == {"credentials": logins}
 
 
-def test_a_track_finds_its_other_machines(player, tmp_path, monkeypatch):
+@pytest.mark.parametrize("root_tabs", [True, False])
+def test_a_track_finds_its_other_machines(root_tabs, player, tmp_path, monkeypatch):
     opts = s.SetupOptions(base=BASE, track_ref=SHA, track_repo="https://example.com/t.git",
-                          profile=parse("t", MACHINES))
+                          profile=parse("t", {**MACHINES, "root_tabs": root_tabs}))
     cfg = _install(s.player_config(opts), tmp_path, player, monkeypatch)
     chapter = Path(cfg["track_dir"]) / "01-hello"
     # A machine or script name the player does not know stops it here.
@@ -205,7 +210,8 @@ Hello
         cookie = get(f"/enter?t={token}")[1]
         tabs = {t["title"]: t["url"] for t in json.loads(get("/api/state", cookie)[2])["tabs"]}
     assert tabs["Harbor"] == f"https://harbor.{BASE}:8443/x" and tabs["App"] == f"https://app.{BASE}:8443/"
-    assert "10.0.1.12" in tabs["Shell"]
+    # Root's shell comes from the player itself, the student's from their own service.
+    assert tabs["Shell"].startswith("/api/terminal") if root_tabs else "10.0.1.12" in tabs["Shell"]
 
 
 def test_the_guide_shows_a_value_of_another_machine(player, tmp_path, monkeypatch):

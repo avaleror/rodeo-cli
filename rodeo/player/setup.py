@@ -318,13 +318,16 @@ def _lab_tabs(profile: PlayerProfile) -> list[dict[str, Any]]:
     def on(machine: str) -> dict[str, str]:
         return {"hostname": machine} if machine else {}
 
+    def runs(cmd: str) -> dict[str, str]:
+        return {"cmd": cmd} if cmd else {}
+
     return [
         # A <site>.<machine> only exists in a track's own addresses.
         *({"title": ui.label, "type": "service", "port": ui.tab_port, **on(ui.tab_host)}
           for ui in profile.uis if "." not in ui.tab_host),
-        {"title": "Terminal", "type": "terminal"},
-        *({"title": f"Terminal ({name})", "type": "terminal", **on(name)}
-          for name, m in profile.machines.items() if m.student),
+        {"title": "Terminal", "type": "terminal", **runs(profile.cmd)},
+        *({"title": f"Terminal ({name})", "type": "terminal", **on(name), **runs(m.cmd)}
+          for name, m in profile.machines.items() if profile.shell_address(m)),
     ]
 
 
@@ -333,8 +336,9 @@ def player_config(opts: SetupOptions) -> dict:
     n = opts.names
     creds = f"/run/credentials/{FRONT_UNIT}"  # where systemd puts LoadCredential's copies
     student = f"http://127.0.0.1:{STUDENT_PORT}/healthz"
-    shells = {f"{name}:{part}": f"tcp://{m.student.rpartition('@')[2]}:22"
-              for name, m in opts.profile.machines.items() if m.student for part in ("terminal", "editor")}
+    shells = {f"{name}:{part}": f"tcp://{address.rpartition('@')[2]}:22"
+              for name, m in opts.profile.machines.items() if (address := opts.profile.shell_address(m))
+              for part in ("terminal", "editor")}
     return {
         "track_dir": str(TRACK_DIR),
         "state_dir": str(STATE_DIR),
@@ -639,6 +643,15 @@ chmod 644 {CONFIG}
 if systemctl is-active -q firewalld; then
   firewall-cmd -q --add-{opening} && firewall-cmd -q --permanent --add-{opening}
 fi
+echo PLAYER_INSTALLED
+"""
+
+
+def start_script(opts: SetupOptions) -> str:
+    """Root script: start what :func:`install_script` put there. On its own, because the
+    track's own setup begins with the player and needs the variables by then."""
+    q, port = shlex.quote, opts.profile.port
+    return f"""set -euo pipefail
 systemctl daemon-reload
 UNITS="rodeo-player rodeo-player-student rodeo-player-front"
 systemctl enable -q $UNITS
@@ -937,6 +950,14 @@ for key in {' '.join(keys)}; do printf '%s\\0%s\\0' "$key" "${{!key-}}"; done
     return dict(zip(parts[::2], parts[1::2]))
 
 
+def _run_script(what: str, script: str, done: str) -> str:
+    """What *script* prints. An error unless it got as far as printing *done*."""
+    res = subprocess.run(["bash", "-c", script], text=True, capture_output=True, timeout=900)
+    if res.returncode != 0 or done not in res.stdout:
+        raise RuntimeError(f"player {what} failed (exit {res.returncode}): {res.stderr.strip()[-800:]}")
+    return res.stdout
+
+
 def run_setup(opts: SetupOptions, *, sudo_user: str | None) -> dict:
     """Do the whole install. Returns URLs and the CA path, never a password."""
     opts.validate()
@@ -965,14 +986,12 @@ def run_setup(opts: SetupOptions, *, sudo_user: str | None) -> dict:
                              capture_output=True, timeout=300)
     if student.returncode != 0 or "STUDENT_OK" not in student.stdout:
         raise RuntimeError(f"student user setup failed: {student.stderr.strip()[-400:]}")
-    res = subprocess.run(["bash", "-c", install_script(opts, rodeo_bin, sudo_user)], text=True,
-                         capture_output=True, timeout=900)
-    if res.returncode != 0 or "PLAYER_UP" not in res.stdout:
-        raise RuntimeError(f"player install failed (exit {res.returncode}): {res.stderr.strip()[-800:]}")
-
+    installed = _run_script("install", install_script(opts, rodeo_bin, sudo_user), "PLAYER_INSTALLED")
     variables = {**lab_passwords(sudo_user, opts.profile.variables), **from_hosts}
     if variables:
         set_variables(variables)
+    # Last: with track_scripts this also begins the track's own setup.
+    _run_script("start", start_script(opts), "PLAYER_UP")
     n = opts.names
     return {
         "access_url": f"{opts.origin(n['player'])}/enter?t={access.token}",
@@ -983,6 +1002,6 @@ def run_setup(opts: SetupOptions, *, sudo_user: str | None) -> dict:
         "variables_seeded": list(variables),
         "chapters": chapter_count(TRACK_DIR),
         "credentials": len(opts.profile.credentials),
-        "vm_access": {parts[1]: parts[2] for parts in (line.split() for line in res.stdout.splitlines())
+        "vm_access": {parts[1]: parts[2] for parts in (line.split() for line in installed.splitlines())
                       if len(parts) == 3 and parts[0] == "VM_ACCESS"},
     }

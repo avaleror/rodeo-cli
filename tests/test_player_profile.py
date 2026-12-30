@@ -328,15 +328,33 @@ def test_a_lab_with_several_machines():
         "9000": {"host": f"local.{BASE}", "upstream": "https://127.0.0.1:9000"}}
     assert cfg["probes"]["harbor.production:443"] == ""
     assert cfg["probes"]["production:terminal"] == cfg["probes"]["production:editor"] == "tcp://10.0.1.12:22"
-    assert "ops:terminal" not in cfg["probes"]
+    assert cfg["probes"]["ops:terminal"] == "tcp://10.0.1.11:22"  # root's, so scripts is enough
     assert [(t["title"], t.get("hostname")) for t in cfg["lab_tabs"]] == [
-        ("app", "production"), ("local", None), ("Terminal", None), ("Terminal (production)", "production")]
+        ("app", "production"), ("local", None), ("Terminal", None), ("Terminal (ops)", "ops"),
+        ("Terminal (production)", "production")]
     # Pointing one elsewhere keeps the rest.
     moved = opts.profile.with_upstreams({"harbor": "10.0.1.13:443"})
     assert moved.ui("harbor").upstream_host == "harbor.lab.local" and moved.machines == opts.profile.machines
 
 
+def test_a_students_lab_has_terminals_only_where_the_student_can_log_in():
+    prof = p.parse("t", {**MULTI, "root_tabs": False})
+    cfg = s.player_config(s.SetupOptions(base=BASE, track_ref="", profile=prof))
+    assert "ops:terminal" not in cfg["probes"] and "production:terminal" in cfg["probes"]
+    assert [t["title"] for t in cfg["lab_tabs"] if t["type"] == "terminal"] == ["Terminal", "Terminal (production)"]
+
+
+def test_the_labs_own_terminals_can_start_a_command():
+    machines = {"ops": {"scripts": "root@10.0.1.11"}, "production": {"scripts": "root@10.0.1.12", "cmd": "k9s"}}
+    prof = p.parse("t", {"title": "T", "cmd": "su - student", "machines": machines})
+    cfg = s.player_config(s.SetupOptions(base=BASE, track_ref="", profile=prof))
+    assert [t.get("cmd") for t in cfg["lab_tabs"]] == ["su - student", None, "k9s"]
+
+
 @pytest.mark.parametrize("change,match", [
+    ({"cmd": "su - student", "root_tabs": False}, "cmd needs root_tabs"),
+    ({"machines": {"ops": {"scripts": "root@10.0.1.11", "cmd": "k9s"}}, "root_tabs": False}, "ops: cmd needs"),
+    ({"cmd": "a\nb"}, "one line"),
     ({"lab_host": "a.b"}, "lab_host"),
     ({"port": 0}, "port"), ({"port": 8680}, "port"), ({"port": "8443"}, "number"), ({"port": True}, "number"),
     ({"env_file": "lab.sh"}, "absolute"),

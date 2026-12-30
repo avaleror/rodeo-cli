@@ -34,12 +34,14 @@ A track that spans several machines, or a host whose port 443 is taken, also has
     lab_host: manager                     # what the track calls this host (default kvm-host)
     port: 8443                            # the port the student opens (default 443)
     track_scripts: true                   # run the track's own track_scripts/setup-* and cleanup-*
+    cmd: su - student                     # what the lab's own terminal starts, not a track's
     env_file: /etc/profile.d/lab.sh       # KEY=value lines for this host's scripts
     environment: {KEY: value}             # the same, written here. Never a password
     machines:                             # the track's other machines, reached over SSH
       production:
-        scripts: root@10.0.1.12           # its chapter scripts, with root's key
-        student: root@10.0.1.12           # its terminal and editor tabs, with the student's key
+        scripts: root@10.0.1.12           # its chapter scripts and root's tabs, with root's key
+        student: student@10.0.1.12        # its tabs when they are the student's, with that key
+        cmd: su - student                 # as above, for its terminal
         env_file: /etc/profile.d/lab.sh   # on that machine
         environment: {KEY: value}
     host_variables:                       # shown in the guide: read from a machine's env_file
@@ -116,10 +118,11 @@ class PlayerUI:
 class PlayerMachine:
     """Another machine of the lab. The player reaches it over SSH."""
 
-    scripts: str = ""      # [user@]address for the track's scripts, with root's key
-    student: str = ""      # [user@]address for terminal and editor tabs, with the student's key
+    scripts: str = ""      # [user@]address for the track's scripts and root's tabs, with root's key
+    student: str = ""      # [user@]address for tabs that are not root's, with the student's key
     env_file: str = ""     # a file on that machine: KEY=value for its scripts
     environment: dict[str, str] = field(default_factory=dict)
+    cmd: str = ""          # what its terminal starts where the track has no tabs
 
 
 @dataclass(frozen=True)
@@ -153,6 +156,11 @@ class PlayerProfile:
     root_tabs: bool = True
     # Whoever has the lab link gets root and reads what the scripts print, passwords too.
     troubleshoot: bool = False
+    cmd: str = ""  # what the lab host's terminal starts where the track has no tabs
+
+    def shell_address(self, m: PlayerMachine) -> str:
+        """Where terminal and editor tabs on *m* go, as the player picks it; "" for none."""
+        return (self.root_tabs and m.scripts) or m.student
 
     @property
     def gives_root(self) -> bool:
@@ -250,6 +258,11 @@ class PlayerProfile:
         if not 1 <= self.port <= 65535 or self.port in (PLAYER_PORT, STUDENT_PORT):
             raise ProfileError(f"{where}: port {self.port} is not a port the player can use")
         _env_ok(where, self.env_file, self.environment)
+        for at, cmd in ((where, self.cmd), *((f"{where}: machines.{n}", m.cmd) for n, m in self.machines.items())):
+            if cmd and not self.root_tabs:
+                raise ProfileError(f"{at}: cmd needs root_tabs: a student's terminal is always their shell")
+            if not cmd.isprintable():
+                raise ProfileError(f"{at}: cmd is one line")
         for name, m in self.machines.items():
             at = f"{where}: machines.{name}"
             if not _MACHINE_RE.match(name):
@@ -328,11 +341,12 @@ def _machines(name: str, raw: Any) -> dict[str, PlayerMachine]:
         where = f"{name}/{FILE}: machines.{key}"
         if not isinstance(m, dict):
             raise ProfileError(f"{where} must be a mapping")
-        unknown = set(m) - {"scripts", "student", "env_file", "environment"}
+        unknown = set(m) - {"scripts", "student", "env_file", "environment", "cmd"}
         if unknown:
             raise ProfileError(f"{where}: unknown key {sorted(map(str, unknown))[0]!r}")
         out[str(key)] = PlayerMachine(str(m.get("scripts") or ""), str(m.get("student") or ""),
-                                      str(m.get("env_file") or ""), _environment(where, m.get("environment")))
+                                      str(m.get("env_file") or ""), _environment(where, m.get("environment")),
+                                      str(m.get("cmd") or ""))
     return out
 
 
@@ -383,6 +397,7 @@ def parse(name: str, raw: Any) -> PlayerProfile:
         student_rodeo_commands=tuple(str(x) for x in (raw.get("student_rodeo_commands") or [])),
         root_tabs=_switch(name, raw, "root_tabs", True),
         troubleshoot=_switch(name, raw, "troubleshoot", False),
+        cmd=str(raw.get("cmd") or ""),
         lab_host=lab_host,
         port=public,
         track_scripts=bool(raw.get("track_scripts", False)),

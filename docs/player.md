@@ -18,13 +18,26 @@ What the player shows comes from the profile's `player.yaml` (see
 
 ## How it fits together
 
-On each lab host:
+The player is a program of its own,
+[suse-rodeo-player](https://github.com/SUSE-Technical-Marketing/suse-rodeo-player).
+rodeo pins a release by version and checksum (`PLAYER_VERSION` and `PLAYER_SHA256`
+in `rodeo/player/setup.py`), downloads it from GitHub onto the lab host and writes
+its `/etc/rodeo-player/config.json`. It runs there as three services:
 
 - `rodeo-player` serves the page and runs the chapter scripts, on loopback only.
-- `rodeo-player-ttyd` is the browser terminal, as the unprivileged `student` user.
-- `rodeo-player-caddy` is the only public listener (port 443). Every request
+- `rodeo-player-student` is the browser terminal and the files of the editor
+  tabs, as the unprivileged `student` user, on loopback only. A lab uses it when its
+  profile has `root_tabs: false`; otherwise `rodeo-player` gives out root's.
+- `rodeo-player-front` is the only public listener (port 443). Every request
   goes through the player's login first, then to the player, the terminal,
   Harvester or Rancher.
+
+`setup` replaces the player of an older rodeo (its `rodeo-player-ttyd` and
+`rodeo-player-caddy` services) in place. The lab link, the student's progress and
+the CA that a tester trusts stay the same.
+
+When a part does not start, `setup` fails and prints what that part said. Its log
+is `journalctl -u rodeo-player` (or `-student`, `-front`).
 
 A student signs in once with their lab link (`/enter?t=...`). The link is a
 secret: anyone who has it can use that lab. Students can come from any network
@@ -45,7 +58,8 @@ while, so a bot cannot load the lab host by hammering `/enter`.
    or folds away; when folded, a small card shows the current step and the
    chapter's main button.
 4. **Guide**: the credentials card, one card per step, and "About this
-   chapter" at the end. Code blocks have **Copy** and **Paste in terminal**
+   chapter" at the end. Code blocks have **Copy**, and those the track
+   marks with `run`, as in ` ```bash,run `, also have **Paste in terminal**
    (it types the command at the prompt and never presses Enter). A failed
    check shows in the step where it was run, with what the check printed.
 5. **Chapter complete**, after a pass: what was done, what comes next, and the
@@ -75,6 +89,11 @@ underlined with `===`, or `# Title`):
 Leading emoji in headings are left out of the rail and the cover. A chapter
 with no task headings is shown as a single step, so older tracks still work.
 The front matter's `teaser` and `difficulty` fill the cover.
+
+A script or tab names its machine: `check-kvm-host`, or a tab's `hostname:
+kvm-host`. rodeo sets up the lab host only, which is `kvm-host`. A track that names
+another machine is an error when the player starts, because a check that never runs
+would count as passed.
 
 ## A lab that carries its own chapters
 
@@ -155,9 +174,11 @@ Three places are read, in this order:
 | Track variables | The same, as `<NAME>_PASSWORD` |
 
 Three things are never derived: `student_libvirt`, `student_vm_access` and
-`student_rodeo_commands`. Each gives the student root on the lab host, so they
-are written in a bundled `player.yaml` and reviewed there, never read from a
-plan that arrives with a rodeo. A derived profile grants none of them.
+`student_rodeo_commands`. Each gives the `student` account more on the lab host,
+so they are written in a bundled `player.yaml` and reviewed there, never read
+from a plan that arrives with a rodeo. A derived profile grants none of them.
+**Its terminals and editors are root's**: a lab that gives no root
+needs a `player.yaml` with `root_tabs: false`.
 
 The plan is read without resolving `??` references, so a credential is carried
 as the name of its key in `secrets.yaml`, never as a value, and a password
@@ -194,14 +215,16 @@ has a button to the workshop guide when the profile names one (`guide_url`).
 Credentials (from the profile's `credentials:`) are always under
 **Credentials** in the header.
 
-The student's terminal runs as `student`: no sudo, cannot read `/root`. New
-fleets get `per_host_ssh_key: true`, so root on one lab opens no other.
+Terminals and editors are root's unless the profile has `root_tabs: false`. Then they
+run as `student`: no sudo, cannot read `/root`. New fleets get
+`per_host_ssh_key: true`, so root on one lab opens no other. **A fleet without it is
+refused when its labs give root**, because every host then has the same key in `/root`.
 
 ## One lab, test mode
 
 For a quick test on one lab you do not need a domain. Names are
-`<ip-dashed>.sslip.io` and Caddy uses its own CA, so the tester trusts that CA
-in their browser.
+`<ip-dashed>.sslip.io` and the player uses its own CA, so the tester trusts that
+CA in their browser.
 
 Without `--base` the address comes from the host itself: the instance's public
 IPv4 where the cloud publishes one, else the address on its default route. A
@@ -227,8 +250,8 @@ certificate, and nothing else gets in. The names there are flat labels
 (`player.<sandbox-zone>`), so a tab can never answer for a subdomain of another
 tab, which is what the `<ui>.<base>` names of test mode would need.
 
-`--behind-proxy` is that shape: flat names in a zone, and Caddy keeps its own CA
-because the student meets the proxy's certificate, not Caddy's.
+`--behind-proxy` is that shape: flat names in a zone, and the player keeps its own
+CA because the student meets the proxy's certificate, not the player's.
 
 ```bash
 sudo rodeo player setup --chapters /root/rodeo-lab \
@@ -237,7 +260,7 @@ sudo rodeo player setup --chapters /root/rodeo-lab \
 
 That gives `player.a1b2c3d4.sandbox.example` for the player and
 `<ui>-player.a1b2c3d4.sandbox.example` for each product UI. **Declare one
-service per name, all on host port 443**, where Caddy listens: the
+service per name, all on host port 443**, where the player listens: the
 names are what it routes on, so a tab whose name is missing cannot answer, and
 the proxy has to pass the name through as the `Host` header. The player prints
 every name it installed.
@@ -284,7 +307,7 @@ one wildcard certificate per event. A new workshop written by `fleet up` on AWS
 uses `rodeocli.com` unless `--player-domain <zone>` is given, and `fleet up`
 checks that the zone is in the AWS account before it provisions anything.
 Without a domain, `fleet up` refuses to run unless `--test-mode` is given:
-test mode uses sslip.io names and Caddy's own CA, which browsers do not trust,
+test mode uses sslip.io names and the player's own CA, which browsers do not trust,
 so the lab tabs stay blank. For an existing workshop, the `player:` block in
 `workshop.yaml` sets the domain:
 
@@ -389,8 +412,8 @@ your first tries.
 
 `fleet player-setup` pushes the certificate and key to each lab over the SSH
 session's stdin. On the lab they live in `/etc/rodeo-player/tls/`, root-only
-(directory `0700`, files `0600`). Caddy reads them through systemd
-`LoadCredential`, so neither the Caddy user nor the student can open the key
+(directory `0700`, files `0600`). The front door reads them through
+systemd `LoadCredential`, so neither its account nor the student can open the key
 file. Lab hosts never run ACME and never get AWS credentials.
 
 ## Player profiles
@@ -430,7 +453,7 @@ telco also keep their web guide as a button), `virt-workshop`,
 `virt-workshop-2n` (web guide), `harvester`, `harvester-2n`, `rancher-test`,
 `rancher-lab-config` (no instructions).
 
-- **uis**: one to eight product UIs. Each gets its own name, its own Caddy site
+- **uis**: one to eight product UIs. Each gets its own name, its own site
   behind the lab login, and the track tabs on `tab_port` open it. A track tab
   with a path (a Gitea repo page, say) opens that page of the UI.
 - **lobby**: `false` on a UI the student brings up later in the lab (telco's
@@ -456,6 +479,14 @@ telco also keep their web guide as a button), `virt-workshop`,
   secrets), never the student's. The guide's
   commands stay the same. Needs `student_libvirt: true`, which is already
   root-equivalent.
+- **root_tabs**: `true`, unless the profile says otherwise: terminal and editor tabs
+  work as root. A track can make one terminal the student's with
+  `cmd: su - student` in its tab. `false` makes all of them the student's, for a lab
+  that gives no root or whose guide counts on that account's home and SSH key
+  (`virt-rodeo`, `virt-workshop`, `virt-workshop-2n`, `suse-edge`, `suse-telco`).
+- **troubleshoot**: `true` adds a **Troubleshoot** button to the top bar, with
+  root terminals and what each script printed. Whoever has the lab link then has root
+  and can read the lab's passwords, so it is `false` by default.
 - **credentials**: what the student signs in with, resolved on the lab into a
   root-only file the player serves behind the lab login. `??<key>` only.
 - **variables**: passwords the track shows. Always `??<key>`, never the

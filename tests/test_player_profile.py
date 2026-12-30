@@ -1,7 +1,7 @@
 """Player profiles: what the player shows comes from the lab profile's player.yaml."""
 from __future__ import annotations
 
-import re
+import json
 import subprocess
 
 import pytest
@@ -132,20 +132,13 @@ def test_a_second_product_gets_its_own_names_tabs_and_proxies(examples):
     opts.validate()
     assert opts.names == {"player": "k7q2mx9a.rodeocli.com", "rancher": "rancher-k7q2mx9a.rodeocli.com",
                           "gitea": "gitea-k7q2mx9a.rodeocli.com", "eib": "eib-k7q2mx9a.rodeocli.com"}
-    text = s.caddyfile(opts)
-    assert set(re.findall(r"reverse_proxy (https://\S+)", text)) == {
-        "https://192.168.122.9:443", "https://192.168.122.20:3000", "https://192.168.122.30:8443"}
-    assert "hv-" not in text and "192.168.122.10" not in text
-    assert text.count("forward_auth @protected") == 4  # the player and every UI
     cfg = s.player_config(opts)
     assert cfg["title"] == "SUSE Edge Rodeo"
-    assert cfg["tab_urls"] == {"443": "https://rancher-k7q2mx9a.rodeocli.com/",
-                               "3000": "https://gitea-k7q2mx9a.rodeocli.com/",
-                               "8443": "https://eib-k7q2mx9a.rodeocli.com/"}
-    assert cfg["hosts"] == opts.names
+    assert cfg["sites"] == {
+        "443": {"host": "rancher-k7q2mx9a.rodeocli.com", "upstream": "https://192.168.122.9:443"},
+        "3000": {"host": "gitea-k7q2mx9a.rodeocli.com", "upstream": "https://192.168.122.20:3000"},
+        "8443": {"host": "eib-k7q2mx9a.rodeocli.com", "upstream": "https://192.168.122.30:8443"}}
     assert cfg["kubeconfig"] == ""  # this profile names none
-    from rodeo.player.server import PlayerConfig
-    PlayerConfig(**cfg)
     # The fleet's DNS names are the same ones setup serves.
     from rodeo.fleet.dns import lab_names
     assert lab_names("rodeocli.com", "k7q2mx9a", tuple(u.key for u in prof.uis)) == opts.names
@@ -220,34 +213,83 @@ def test_setup_command_refuses_an_unknown_profile(monkeypatch):
     assert res.exit_code != 0 and "no UI 'gitea'" in res.output
 
 
-def test_player_test_accepts_expect_none(tmp_path, monkeypatch):
-    """`--expect none` judges nothing, as its help says (it used to demand a file)."""
+@pytest.fixture
+def player_test(tmp_path, monkeypatch):
+    """Run ``rodeo player test`` with an installed player that only says how it was called."""
     from click.testing import CliRunner
 
     from rodeo.commands import player_cmd
 
-    seen = {}
-
-    def fake_track_test(runner, stop_on_failure, expect):
-        seen["expect"] = expect
-        return []
-
-    class Cfg:
-        track_dir = str(tmp_path)
-        state_dir = str(tmp_path / "state")
-        host = "kvm-host"
-        sandbox_id = ""
-        home = str(tmp_path)
-        kubeconfig = ""
-        check_timeout = 120
-
-    monkeypatch.setattr("rodeo.player.server.load_config", lambda path: Cfg)
-    monkeypatch.setattr("rodeo.player.runner.Runner", lambda *a, **k: object())
-    monkeypatch.setattr("rodeo.player.runner.track_test", fake_track_test)
+    called = tmp_path / "called"
+    program = tmp_path / "suse-rodeo-player"
+    program.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {called}\nexit 3\n')
+    program.chmod(0o755)
+    monkeypatch.setattr(s, "PLAYER_BIN", program)
     conf = tmp_path / "config.json"
     conf.write_text("{}")
-    r = CliRunner().invoke(player_cmd.test_cmd, ["--config", str(conf), "--expect", "none"])
-    assert seen.get("expect") == {}, r.output
-    r = CliRunner().invoke(player_cmd.test_cmd, ["--config", str(conf), "--expect",
-                                                 str(tmp_path / "missing.yaml")])
-    assert r.exit_code != 0 and "not a file" in r.output
+
+    def run(*args):
+        r = CliRunner().invoke(player_cmd.test_cmd, ["--config", str(conf), *args])
+        return r, called.read_text().splitlines()[3:] if called.exists() else None
+
+    return run
+
+
+def test_player_test_runs_the_installed_player_and_gives_its_result(player_test):
+    r, args = player_test("--keep-going")
+    assert r.exit_code == 3
+    assert args[0] == "--expect" and args[1].endswith("suse-virt-rodeo.expect.yaml")
+    assert args[2:] == ["--keep-going"]
+
+
+def test_player_test_accepts_expect_none(player_test, tmp_path):
+    """`--expect none` judges nothing, as its help says (it used to demand a file)."""
+    r, args = player_test("--expect", str(tmp_path / "missing.yaml"))
+    assert r.exit_code not in (0, 3) and "not a file" in r.output and args is None
+    assert player_test("--expect", "none")[1] == []
+
+
+def test_player_test_without_a_player_says_what_to_do(player_test, tmp_path):
+    (tmp_path / "suse-rodeo-player").unlink()
+    r, _ = player_test()
+    assert r.exit_code == 1 and "rodeo player setup" in r.output
+
+
+@pytest.mark.parametrize("cfg", [{"public_name": "lab.example"}, {"hosts": {"player": "lab.example"}}])
+def test_link_reads_the_config_of_this_player_and_of_the_older_one(cfg, tmp_path, monkeypatch):
+    from click.testing import CliRunner
+
+    from rodeo.commands import player_cmd
+    from rodeo.player import auth
+
+    monkeypatch.setattr("os.geteuid", lambda: 0)
+    conf, access = tmp_path / "config.json", tmp_path / "auth.json"
+    conf.write_text(json.dumps({**cfg, "auth_file": str(access)}))
+    token = auth.ensure(access).token
+    r = CliRunner().invoke(player_cmd.link_cmd, ["--config", str(conf)])
+    assert r.output == f"https://lab.example/enter?t={token}\n"
+
+
+def test_the_bundled_expectations_are_ones_the_player_accepts():
+    path = p.EXAMPLES.parent / "player" / "suse-virt-rodeo.expect.yaml"
+    first = yaml.safe_load(path.read_text())["first_check"]
+    assert first["01-the-arrival-welcome"] == "pass" and first["03-the-flash-crash-first-vm"] == "fail"
+    assert set(first.values()) <= {"pass", "fail", "any"}
+
+
+def test_only_labs_built_around_the_student_keep_root_to_themselves():
+    students = {"virt-rodeo", "virt-workshop", "virt-workshop-2n", "suse-edge", "suse-telco"}
+    from rodeo.player.profile import EXAMPLES, has_profile, load, parse
+
+    names = [d.name for d in EXAMPLES.iterdir() if has_profile(d.name)]
+    assert {n for n in names if not load(n).root_tabs} == students
+    assert not any(load(n).troubleshoot for n in names)
+    assert parse("t", {"title": "T"}).root_tabs is True
+
+
+@pytest.mark.parametrize("key", ["root_tabs", "troubleshoot"])
+def test_a_switch_in_quotes_is_refused(key):
+    from rodeo.player.profile import ProfileError, parse
+
+    with pytest.raises(ProfileError, match=f"{key} must be true or false"):
+        parse("t", {"title": "T", key: "false"})

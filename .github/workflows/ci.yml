@@ -77,6 +77,21 @@ jobs:
           RB_E2E_REQUIRED: "1"
         run: pytest tests/test_builder_e2e.py tests/test_builder_settings_e2e.py -v
 
+  player-contract:
+    # The pinned suse-rodeo-player reads what rodeo player setup writes.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: The player reads our files
+        env:
+          RODEO_PLAYER_REQUIRED: "1"
+        run: pytest tests/test_player_contract.py -v
+
   lever-libvirt:
     # lever plan against libvirt's test driver (test:///default): the real-libvirt
     # false-drift check. Needs libvirt-python, which builds against libvirt-dev.

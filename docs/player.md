@@ -499,10 +499,14 @@ telco also keep their web guide as a button), `virt-workshop`,
   and can read the lab's passwords, so it is `false` by default.
 - **credentials**: what the student signs in with, resolved on the lab into a
   root-only file the player serves behind the lab login. `??<key>` only.
+- **credential_variables**: sign-ins that the track's own scripts make up, so rodeo does
+  not know them. `user` and `password` are the names of variables that a script sets with
+  `agent variable set`, and `machine` is the one that does (default: the lab host). Each
+  is shown once both have a value. See the example below.
 - **variables**: passwords the track shows. Always `??<key>`, never the
   password itself.
 
-Both resolve `??<key>` the way `rodeo up` did: the host's `~/.rodeo/secrets.yaml`
+`credentials` and `variables` resolve `??<key>` the way `rodeo up` did: the host's `~/.rodeo/secrets.yaml`
 (the deploying user's over root's) and, over it, the lab's own
 `.rodeo-secrets.yaml` (suse-telco keeps `mgmt_root_password` there).
 
@@ -529,6 +533,11 @@ machines:
       KUBECONFIG: /etc/rancher/rke2/rke2.yaml
 host_variables:                           # values of the machines that the guide shows
   HARBOR_URL: production
+credential_variables:                     # shown under Credentials, once the scripts have set them
+  - label: SUSE Rancher Prime
+    machine: manager
+    user: RANCHER_ADMIN                   # names of variables, never the values
+    password: RANCHER_ADMIN_PASSWORD
 student_vm_access: [10.0.1.12]            # puts the student's key there
 uis:
   - key: rancher

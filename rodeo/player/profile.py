@@ -25,6 +25,11 @@ its ``rodeo-plan.yaml`` (``rodeo/data/examples/<profile>/player.yaml``)::
       - label: SUSE Virtualization
         user: admin
         password: ??harvester_admin_password
+    credential_variables:                 # the same, for what the track's own scripts make up:
+      - label: SUSE Rancher Prime         # names of variables they set with agent variable set
+        machine: manager                  # the machine that sets them (default: this host)
+        user: RANCHER_ADMIN
+        password: RANCHER_ADMIN_PASSWORD
     variables:                            # track variable: ??secrets.yaml key
       HARVESTER_PASSWORD: ??harvester_admin_password
 
@@ -133,6 +138,16 @@ class PlayerCredential:
 
 
 @dataclass(frozen=True)
+class CredentialVariables:
+    """A sign-in that the track's scripts make up, by the names of its variables."""
+
+    label: str
+    user: str
+    password: str
+    machine: str = ""  # whose scripts set them; "" = the lab host
+
+
+@dataclass(frozen=True)
 class PlayerProfile:
     name: str
     title: str
@@ -143,6 +158,7 @@ class PlayerProfile:
     variables: dict[str, str] = field(default_factory=dict)  # TRACK_VAR -> secrets.yaml key
     guide_url: str = ""
     credentials: tuple[PlayerCredential, ...] = ()
+    credential_variables: tuple[CredentialVariables, ...] = ()
     # Labs whose guide drives VMs from the host (virsh, ssh root@<vm>). libvirt
     # access is root-equivalent on the host: fleets need per_host_ssh_key.
     student_libvirt: bool = False
@@ -201,7 +217,7 @@ class PlayerProfile:
             raise ProfileError(f"{where}: track_repo must be an https:// git URL")
         if self.guide_url and not re.match(r"^https://[^\s<>\"']+$", self.guide_url):
             raise ProfileError(f"{where}: guide_url must be an https:// address")
-        if len(self.credentials) > MAX_CREDENTIALS:
+        if len(self.credentials) + len(self.credential_variables) > MAX_CREDENTIALS:
             raise ProfileError(f"{where}: at most {MAX_CREDENTIALS} credentials")
         for ip in self.student_vm_access:
             if not re.match(r"^\d{1,3}(\.\d{1,3}){3}$", ip):
@@ -218,6 +234,13 @@ class PlayerProfile:
         for c in self.credentials:
             if not _TEXT_RE.match(c.label) or not _TEXT_RE.match(c.user) or not _FILE_RE.match(c.secret):
                 raise ProfileError(f"{where}: credentials need a label, a user and password: ??<secrets key>")
+        for v in self.credential_variables:
+            if not _TEXT_RE.match(v.label) or not _ENV_RE.match(v.user) or not _ENV_RE.match(v.password):
+                raise ProfileError(f"{where}: credential_variables need a label, and the names of the variables "
+                                   "that hold the user and the password")
+            if v.machine and v.machine not in {self.lab_host, *self.machines}:
+                raise ProfileError(f"{where}: credential_variables: {v.label} must name a machine of this lab "
+                                   f"({', '.join([self.lab_host, *self.machines])}), got {v.machine!r}")
         if len(self.uis) > MAX_UIS:
             raise ProfileError(f"{where}: uis takes at most {MAX_UIS} entries")
         self._validate_machines(where)
@@ -376,6 +399,14 @@ def parse(name: str, raw: Any) -> PlayerProfile:
             raise ProfileError(f"{name}/{FILE}: each credential is a mapping")
         creds.append(PlayerCredential(str(c.get("label") or ""), str(c.get("user") or ""),
                                       _secret_ref(name, f"credentials[{i}].password", c.get("password"))))
+    cred_variables = []
+    for c in raw.get("credential_variables") or []:
+        if not isinstance(c, dict):
+            raise ProfileError(f"{name}/{FILE}: each of credential_variables is a mapping")
+        if unknown := set(c) - {"label", "machine", "user", "password"}:
+            raise ProfileError(f"{name}/{FILE}: credential_variables: unknown key {sorted(map(str, unknown))[0]!r}")
+        cred_variables.append(CredentialVariables(**{k: str(c.get(k) or "") for k in
+                                                     ("label", "user", "password", "machine")}))
     variables = raw.get("variables") or {}
     if not isinstance(variables, dict):
         raise ProfileError(f"{name}/{FILE}: variables must be a mapping")
@@ -392,6 +423,7 @@ def parse(name: str, raw: Any) -> PlayerProfile:
         variables={str(k): _secret_ref(name, f"variables.{k}", v) for k, v in variables.items()},
         guide_url=str(raw.get("guide_url") or ""),
         credentials=tuple(creds),
+        credential_variables=tuple(cred_variables),
         student_libvirt=bool(raw.get("student_libvirt", False)),
         student_vm_access=tuple(str(x) for x in (raw.get("student_vm_access") or [])),
         student_rodeo_commands=tuple(str(x) for x in (raw.get("student_rodeo_commands") or [])),

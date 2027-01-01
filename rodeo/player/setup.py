@@ -50,7 +50,7 @@ import shlex
 import shutil
 import subprocess
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -64,8 +64,8 @@ from .track import CHAPTER_DIR, CHECK_TIMEOUT, DEFAULT_HOST, check_timeout_ok
 # The player: https://github.com/SUSE-Technical-Marketing/suse-rodeo-player. One program,
 # pinned here. The checksum is the one in the release's SHA256SUMS.
 PLAYER_REPO = "https://github.com/SUSE-Technical-Marketing/suse-rodeo-player"
-PLAYER_VERSION = "0.2.3"
-PLAYER_SHA256 = "830993f6d304564e3a40640602baf701e1de35eda7ccc1253c2e8b19bb66e8c8"  # linux_amd64
+PLAYER_VERSION = "0.2.4"
+PLAYER_SHA256 = "ece8d625290063b5ac6e1b21e2e895f0affb32e2dd199453a87a64f3b87ee171"  # linux_amd64
 PLAYER_URL = f"{PLAYER_REPO}/releases/download/v{PLAYER_VERSION}/suse-rodeo-player_{PLAYER_VERSION}_linux_amd64"
 PLAYER_BIN = Path("/usr/local/bin/suse-rodeo-player")
 
@@ -365,6 +365,9 @@ def player_config(opts: SetupOptions) -> dict:
         "guide_url": opts.profile.guide_url,
         "lab_tabs": _lab_tabs(opts.profile),
         "credentials_file": str(CREDENTIALS_FILE),
+        **({"credential_variables": [{k: v for k, v in asdict(c).items() if v}
+                                     for c in opts.profile.credential_variables]}
+           if opts.profile.credential_variables else {}),
         "auth_file": str(AUTH_FILE),
         "kubeconfig": str(PLAYER_KUBECONFIG) if opts.profile.kubeconfig else "",
         "root_tabs": opts.profile.root_tabs,
@@ -1001,7 +1004,7 @@ def run_setup(opts: SetupOptions, *, sudo_user: str | None) -> dict:
         "ca_root": "" if opts.tls_pem else str(CA_ROOT),
         "variables_seeded": list(variables),
         "chapters": chapter_count(TRACK_DIR),
-        "credentials": len(opts.profile.credentials),
+        "credentials": len(opts.profile.credentials) + len(opts.profile.credential_variables),
         "vm_access": {parts[1]: parts[2] for parts in (line.split() for line in installed.splitlines())
                       if len(parts) == 3 and parts[0] == "VM_ACCESS"},
     }

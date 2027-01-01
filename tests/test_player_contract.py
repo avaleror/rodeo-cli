@@ -94,6 +94,10 @@ def _shapes() -> dict[str, s.SetupOptions]:
         "a student's lab with troubleshooting": s.SetupOptions(base=BASE, track_ref="", profile=parse(
             "t", {"title": "T", "root_tabs": False, "troubleshoot": True})),
         "several machines": s.SetupOptions(base=BASE, track_ref="", profile=parse("t", MACHINES)),
+        "sign-ins from variables": s.SetupOptions(base=BASE, track_ref="", profile=parse("t", {
+            **MACHINES, "credential_variables": [
+                {"label": "Rancher", "user": "ADMIN", "password": "ADMIN_PW"},
+                {"label": "Harbor", "machine": "production", "user": "ADMIN", "password": "ADMIN_PW"}]})),
         "a student's lab on several machines": s.SetupOptions(
             base=BASE, track_ref="", profile=parse("t", {**MACHINES, "root_tabs": False})),
         "terminals with a command": s.SetupOptions(base=BASE, track_ref="", profile=parse(

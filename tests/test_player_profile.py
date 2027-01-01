@@ -337,6 +337,30 @@ def test_a_lab_with_several_machines():
     assert moved.ui("harbor").upstream_host == "harbor.lab.local" and moved.machines == opts.profile.machines
 
 
+def test_sign_ins_that_the_tracks_scripts_make_up():
+    names = {"user": "ADMIN", "password": "ADMIN_PW"}
+    prof = p.parse("t", {**MULTI, "credential_variables": [
+        {"label": "Rancher", "machine": "manager", **names}, {"label": "Harbor", "machine": "production", **names},
+        {"label": "Other", **names}]})
+    cfg = s.player_config(s.SetupOptions(base=BASE, track_ref="", profile=prof))
+    assert cfg["credential_variables"] == [
+        {"label": "Rancher", "machine": "manager", **names}, {"label": "Harbor", "machine": "production", **names},
+        {"label": "Other", **names}]
+    assert "credential_variables" not in s.player_config(
+        s.SetupOptions(base=BASE, track_ref="", profile=p.parse("t", MULTI)))
+
+
+@pytest.mark.parametrize("change,match", [
+    ({"label": ""}, "need a label"), ({"user": ""}, "names of the variables"),
+    ({"password": "??rancher_admin_password"}, "names of the variables"), ({"password": "my-pw"}, "names of the"),
+    ({"machine": "nowhere"}, "must name a machine"), ({"hostname": "ops"}, "unknown key 'hostname'"),
+])
+def test_bad_credential_variables_are_refused(change, match):
+    entry = {"label": "Rancher", "user": "ADMIN", "password": "ADMIN_PW", **change}
+    with pytest.raises(p.ProfileError, match=match):
+        p.parse("t", {**MULTI, "credential_variables": [entry]})
+
+
 def test_a_students_lab_has_terminals_only_where_the_student_can_log_in():
     prof = p.parse("t", {**MULTI, "root_tabs": False})
     cfg = s.player_config(s.SetupOptions(base=BASE, track_ref="", profile=prof))

@@ -133,6 +133,9 @@ folder, or from `--profile`:
 sudo rodeo player setup --chapters /root/my-track
 ```
 
+A track with translations has them in `languages/<code>/NN-<name>/assignment.md`. The
+player then has a button to choose the language.
+
 A chapter's check script comes from the lab too: `checks/check-<name>.sh`
 becomes that chapter's `check`, so the student's **Check** button runs what the
 rodeo shipped.

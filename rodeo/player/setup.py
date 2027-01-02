@@ -64,8 +64,8 @@ from .track import CHAPTER_DIR, CHECK_TIMEOUT, DEFAULT_HOST, check_timeout_ok
 # The player: https://github.com/SUSE-Technical-Marketing/suse-rodeo-player. One program,
 # pinned here. The checksum is the one in the release's SHA256SUMS.
 PLAYER_REPO = "https://github.com/SUSE-Technical-Marketing/suse-rodeo-player"
-PLAYER_VERSION = "0.2.4"
-PLAYER_SHA256 = "ece8d625290063b5ac6e1b21e2e895f0affb32e2dd199453a87a64f3b87ee171"  # linux_amd64
+PLAYER_VERSION = "0.2.5"
+PLAYER_SHA256 = "dad0be6e4dde93c300b97f78a271d90997e8e2e8f1e715d508bb30f1689aaab4"  # linux_amd64
 PLAYER_URL = f"{PLAYER_REPO}/releases/download/v{PLAYER_VERSION}/suse-rodeo-player_{PLAYER_VERSION}_linux_amd64"
 PLAYER_BIN = Path("/usr/local/bin/suse-rodeo-player")
 

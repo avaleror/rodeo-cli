@@ -553,6 +553,16 @@ def test_install_local_track_replaces_what_an_earlier_run_left(tmp_path, monkeyp
     assert not (track / "01-welcome").exists()
 
 
+def test_install_local_track_brings_a_ready_tracks_languages(tmp_path, monkeypatch):
+    monkeypatch.setattr(s, "TRACK_DIR", tmp_path / "track")
+    src = tmp_path / "src"
+    for text in ("01-one/assignment.md", "languages/es/01-one/assignment.md"):
+        (src / text).parent.mkdir(parents=True)
+        (src / text).write_text("Hi\n")
+    assert s.install_local_track(src) == ["01-one"]  # a language is no chapter
+    assert (tmp_path / "track" / "languages" / "es" / "01-one" / "assignment.md").is_file()
+
+
 # --- what setup does with the installed player ---
 
 def test_variables_reach_the_player_on_stdin_never_in_the_process_list(monkeypatch):

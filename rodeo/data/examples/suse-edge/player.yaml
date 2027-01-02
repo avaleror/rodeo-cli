@@ -33,6 +33,9 @@ student_vm_access: [192.168.122.9, 192.168.122.20]
 # Exercise 4 seeds and ejects the edge node disks with rodeo, as root.
 student_rodeo_commands: [pull-edge-image, eject-iso]
 
+# Terminals and editors are the student's: the guide counts on that account's home and SSH key.
+root_tabs: false
+
 # Track variables: ??secrets.yaml key.
 variables:
   RANCHER_PASSWORD: ??rancher_admin_password

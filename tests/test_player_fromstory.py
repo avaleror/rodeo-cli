@@ -1,18 +1,40 @@
 """A rodeo's own story/ laid out as a track the player reads (issue #204).
 
-The assertion that matters is the round trip: what build_track() writes,
-load_track() must parse back into the chapters the rodeo had.
+The assertion that matters is the round trip: what build_track() writes must read
+back, the way the player does it, as the chapters the rodeo had.
 """
 from __future__ import annotations
 
 import stat
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 import yaml
 
 from rodeo.player.fromstory import StoryError, build_track, has_story, title_of
-from rodeo.player.runner import load_track
+from rodeo.player.track import CHAPTER_DIR
+
+
+@dataclass
+class Chapter:
+    dirname: str
+    slug: str
+    title: str
+    body: str
+    scripts: set[str]
+
+
+def load_track(track: Path) -> list[Chapter]:
+    """The chapters in *track*, by the player's rules: directory order, front matter, scripts."""
+    out = []
+    for d in sorted(p for p in track.iterdir() if CHAPTER_DIR.match(p.name)):
+        _, front, body = (d / "assignment.md").read_text().split("---\n", 2)
+        meta = yaml.safe_load(front)
+        scripts = {f.name.removesuffix("-kvm-host") for f in d.iterdir() if f.name.endswith("-kvm-host")}
+        out.append(Chapter(d.name, meta["slug"], meta["title"], body.lstrip("\n"), scripts))
+    return out
+
 
 WELCOME = """# Welcome to the rodeo
 
@@ -57,7 +79,7 @@ def test_the_track_it_writes_is_one_the_player_can_load(tmp_path):
     made = build_track(lab, out)
     assert made == ["02-second", "01-welcome"], "chapters.yaml sets the play order"
     chapters = load_track(out)
-    assert [c.dirname for c in chapters] == ["01-welcome", "02-second"], "load_track orders by directory name"
+    assert [c.dirname for c in chapters] == ["01-welcome", "02-second"], "the player orders by directory name"
     assert [c.slug for c in chapters] == ["welcome", "second"]
     assert [c.title for c in chapters] == ["Welcome to the rodeo", "Second chapter"]
     assert "Saddle up." in chapters[0].body

@@ -88,65 +88,65 @@ def test_validation_refuses_bad_input(kw, match):
         s.SetupOptions(**{**base, **kw}).validate()
 
 
-def test_caddyfile_proxies_only_the_player_ttyd_and_the_two_uis():
-    text = s.caddyfile(_opts())
-    upstreams = re.findall(r"reverse_proxy (\S+)", text)
-    assert set(upstreams) == {f"127.0.0.1:{s.TTYD_PORT}", f"127.0.0.1:{s.PLAYER_PORT}",
-                              "https://192.168.122.10:443", "https://192.168.122.9:30002"}
-    # Every site asks the player before proxying anything.
-    sites = re.split(r"\n(?=\S+ \{\n)", text.split("}\n", 1)[1].strip())
-    assert len(sites) == 3
-    for site in sites:
-        assert re.search(r"forward_auth @protected 127\.0\.0\.1:%d \{\n\t\turi /_auth" % s.PLAYER_PORT, site), site
-    assert "@protected not path /enter /auth/hop /favicon.ico" in text
-    assert text.count("@protected not path /.rodeo/auth") == 2
-    assert "13-61-184-227.sslip.io {" in text
-    assert "hv.13-61-184-227.sslip.io {" in text and "rancher.13-61-184-227.sslip.io {" in text
-    assert text.count("tls internal") == 3
-    assert "admin off" in text and "skip_install_trust" in text
-    # The lab already listens on :80 (nginx); Caddy must not try to.
-    assert "auto_https disable_redirects" in text
-    # The UIs build absolute API links from Host: it must be the browser's.
-    assert text.count("header_up Host {host}") == 2
-    assert "{http." not in text and "{query" not in text  # no request-chosen upstream
+def test_the_player_config_is_what_the_player_reads():
+    """The whole file: the player refuses a key it does not know, so none may slip in here."""
+    student = "http://127.0.0.1:7682/healthz"
+    assert s.player_config(_opts(sandbox_id="lab1")) == {
+        "track_dir": "/var/lib/rodeo-player/track",
+        "state_dir": "/var/lib/rodeo-player/state",
+        "title": "SUSE Virtualization Rodeo",
+        "listen": "127.0.0.1",
+        "port": 8680,
+        "sandbox_id": "lab1",
+        "public_name": "13-61-184-227.sslip.io",
+        "sites": {"8443": {"host": "hv.13-61-184-227.sslip.io", "upstream": "https://192.168.122.10:443"},
+                  "30002": {"host": "rancher.13-61-184-227.sslip.io",
+                            "upstream": "https://192.168.122.9:30002"}},
+        "front": {"data_dir": "/var/lib/rodeo-player-front", "student_port": 7682},
+        "check_timeout": 120,
+        "probes": {"terminal": student, "editor": student},
+        "track": True,
+        "guide_url": "",
+        "lab_tabs": [{"title": "SUSE Virtualization (Harvester)", "type": "service", "port": 8443},
+                     {"title": "SUSE Rancher Prime", "type": "service", "port": 30002},
+                     {"title": "Terminal", "type": "terminal"}],
+        "credentials_file": "/var/lib/rodeo-player/credentials.json",
+        "auth_file": "/var/lib/rodeo-player/auth.json",
+        "kubeconfig": "/var/lib/rodeo-player/lab-kubeconfig",
+        "root_tabs": False,
+        "troubleshoot": False,
+    }
 
 
-def test_player_config_points_tabs_at_proxy_names():
-    cfg = s.player_config(_opts())
-    assert cfg["listen"] == "127.0.0.1"
-    assert cfg["tab_urls"] == {"8443": "https://hv.13-61-184-227.sslip.io/",
-                               "30002": "https://rancher.13-61-184-227.sslip.io/"}
-    assert cfg["terminal_url"] == "/terminal/"
-    # The server accepts exactly these keys.
-    from rodeo.player.server import PlayerConfig
-    PlayerConfig(**cfg)
+def test_the_terminal_runs_as_the_student_on_loopback():
+    unit = s.student_unit()
+    assert "User=student" in unit.splitlines()
+    # The program listens on loopback only; it takes no other address.
+    assert f"ExecStart={s.PLAYER_BIN} student --port {s.STUDENT_PORT}" in unit.splitlines()
+    assert "Restart=always" in unit  # the student can stop it
 
 
-def test_ttyd_runs_as_student_on_loopback_with_a_fixed_shell():
-    unit = s.ttyd_unit()
-    assert "User=student" in unit
-    assert "--interface lo" in unit and f"--port {s.TTYD_PORT}" in unit
-    assert re.search(r"ExecStart=\S+ttyd .* /bin/bash -l$", unit, re.M)
-    assert "--url-arg" not in unit  # the browser cannot pass arguments
-
-
-def test_caddy_unit_is_unprivileged():
-    unit = s.caddy_unit()
-    assert "User=rodeo-player-caddy" in unit
+def test_the_front_door_is_unprivileged():
+    unit = s.front_unit()
+    assert "User=rodeo-player-front" in unit
     assert "AmbientCapabilities=CAP_NET_BIND_SERVICE" in unit and "NoNewPrivileges=yes" in unit
 
 
 def test_install_script_verifies_pins_and_protects_the_track():
     text = s.install_script(_opts(), "/usr/local/bin/rodeo")
-    assert f"echo \"{s.TTYD_SHA256}  $WORK/ttyd\" | sha256sum -c" in text
-    assert "sha512sum -c" in text
+    assert re.fullmatch("[0-9a-f]{64}", s.PLAYER_SHA256)
+    assert (f"/releases/download/v{s.PLAYER_VERSION}/suse-rodeo-player_{s.PLAYER_VERSION}_linux_amd64\n"
+            f'  echo "{s.PLAYER_SHA256}  $WORK/player" | sha256sum -c') in text
     assert f"fetch -q --depth 1 https://github.com/SUSE-Technical-Marketing/suse-virt-rodeo.git {SHA}" in text
     assert f'[ "$(git -C {s.TRACK_DIR} rev-parse HEAD)" = {SHA} ]' in text
     assert f"chmod 700 {s.TRACK_DIR}" in text
     assert "student can read the rodeo key" in text
     assert f"install -m 640 -o root -g rodeo-student {s.PLAYER_KUBECONFIG}" in text
     assert s.player_config(_opts())["kubeconfig"] == str(s.PLAYER_KUBECONFIG)
-    assert text.rstrip().endswith("echo PLAYER_UP")
+    assert text.rstrip().endswith("echo PLAYER_INSTALLED") and "systemctl restart" not in text
+    start = s.start_script(_opts())
+    assert "systemctl restart $UNITS" in start and start.rstrip().endswith("echo PLAYER_UP")
+    assert subprocess.run(["bash", "-n"], input=start, text=True).returncode == 0
     # A firewalld reload breaks the lab's DNAT access to :8443/:30002.
     assert not any("firewall-cmd" in ln and "--reload" in ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
     assert "firewall-cmd -q --add-service=https && firewall-cmd -q --permanent --add-service=https" in text
@@ -175,7 +175,7 @@ def test_player_is_a_registered_command():
 
     player = cli.get_command(Context(cli), "player")
     assert player is not None
-    assert set(player.commands) == {"serve", "setup", "test", "link"}
+    assert set(player.commands) == {"setup", "test", "link"}
 
 
 def test_config_is_valid_json():
@@ -183,7 +183,7 @@ def test_config_is_valid_json():
 
 
 def test_player_unit_is_sandboxed_but_can_run_chapters():
-    unit = s.player_unit("/usr/local/bin/rodeo")
+    unit = s.player_unit()
     for line in ("ProtectSystem=strict", "NoNewPrivileges=yes", "CapabilityBoundingSet=",
                  "PrivateTmp=yes", "ProtectKernelModules=yes", "RestrictSUIDSGID=yes"):
         assert line in unit.splitlines(), line
@@ -215,17 +215,17 @@ def test_owned_zone_uses_flat_names_and_the_pushed_cert():
     opts.validate()
     assert opts.names == {"player": "k7q2mx9a.rodeocli.com", "hv": "hv-k7q2mx9a.rodeocli.com",
                           "rancher": "rancher-k7q2mx9a.rodeocli.com"}
-    text = s.caddyfile(opts)
-    assert "tls internal" not in text
-    assert text.count("tls {$CREDENTIALS_DIRECTORY}/cert {$CREDENTIALS_DIRECTORY}/key") == 3
-    assert "KKK" not in text and "KKK" not in repr(opts)
     cfg = s.player_config(opts)
-    assert cfg["tab_urls"]["8443"] == "https://hv-k7q2mx9a.rodeocli.com/"
-    unit = s.caddy_unit(opts)
+    assert "KKK" not in json.dumps(cfg) and "KKK" not in repr(opts)
+    assert cfg["sites"]["8443"]["host"] == "hv-k7q2mx9a.rodeocli.com"
+    # systemd's own copies, which only the front door's account can read.
+    assert cfg["front"]["certificate"] == "/run/credentials/rodeo-player-front.service/cert"
+    assert cfg["front"]["key"] == "/run/credentials/rodeo-player-front.service/key"
+    unit = s.front_unit(opts)
     assert f"LoadCredential=key:{s.TLS_KEY}" in unit and f"LoadCredential=cert:{s.TLS_CERT}" in unit
-    assert "LoadCredential" not in s.caddy_unit(_opts())
+    assert "LoadCredential" not in s.front_unit(_opts())
     script = s.install_script(opts, "/usr/local/bin/rodeo")
-    assert f"export CREDENTIALS_DIRECTORY={s.TLS_DIR}" in script and "KKK" not in script
+    assert "KKK" not in script
     assert subprocess.run(["bash", "-n"], input=script, text=True).returncode == 0
 
 
@@ -325,19 +325,15 @@ def test_track_ref_rules_follow_the_profile():
         s.SetupOptions(base="13-61-184-227.sslip.io", track_ref="", profile=load("virt-rodeo")).validate()
 
 
-def test_an_http_ui_is_proxied_without_tls():
+def test_an_http_ui_is_reached_without_tls():
     from rodeo.player.profile import parse
 
     prof = parse("t", {"title": "T", "uis": [
         {"key": "rancher", "upstream": "192.168.122.10:30002", "tab_port": 30002},
         {"key": "console", "upstream": "192.168.122.21:30080", "tab_port": 30080, "scheme": "http"}]})
-    opts = s.SetupOptions(base="13-61-184-227.sslip.io", track_ref="", profile=prof)
-    caddy = s.caddyfile(opts)
-    assert "reverse_proxy http://192.168.122.21:30080" in caddy
-    assert "reverse_proxy https://192.168.122.10:30002" in caddy
-    block = caddy.split("console.13-61-184-227.sslip.io")[1]
-    assert "tls_insecure_skip_verify" not in block.split("}\n}\n")[0]
-    assert s.player_config(opts)["probes"]["30080"] == "http://192.168.122.21:30080/"
+    sites = s.player_config(s.SetupOptions(base="13-61-184-227.sslip.io", track_ref="", profile=prof))["sites"]
+    assert sites["30080"]["upstream"] == "http://192.168.122.21:30080"
+    assert sites["30002"]["upstream"] == "https://192.168.122.10:30002"
 
 
 def test_a_ui_with_lobby_false_is_not_probed():
@@ -350,10 +346,10 @@ def test_a_ui_with_lobby_false_is_not_probed():
          "lobby": False}]})
     opts = s.SetupOptions(base="13-61-184-227.sslip.io", track_ref="", profile=prof)
     cfg = s.player_config(opts)
-    assert "30080" not in cfg["probes"]
-    assert "30002" in cfg["probes"]
+    assert cfg["probes"]["30080"] == "", "the player probes every site that has no other probe"
+    assert "30002" not in cfg["probes"]
     assert any(t.get("port") == 30080 for t in cfg["lab_tabs"])
-    assert "reverse_proxy http://192.168.122.21:30080" in s.caddyfile(opts)
+    assert "30080" in cfg["sites"]
 
 
 def test_credentials_come_from_secrets_and_are_written_root_only(tmp_path, monkeypatch):
@@ -382,10 +378,10 @@ def test_student_libvirt_joins_the_group_and_sets_the_system_uri():
     opts = s.SetupOptions(base="13-61-184-227.sslip.io", track_ref="", profile=_vm_profile(student_libvirt=True))
     script = s.install_script(opts, "/usr/local/bin/rodeo")
     assert "usermod -a -G libvirt student" in script and "exit 4" in script
-    assert "LIBVIRT_DEFAULT_URI=qemu:///system" in s.ttyd_unit(opts)
+    assert "LIBVIRT_DEFAULT_URI=qemu:///system" in s.student_unit(opts)
     plain = s.SetupOptions(base="13-61-184-227.sslip.io", track_ref="", profile=_vm_profile())
     assert "usermod -a -G libvirt" not in s.install_script(plain, "/usr/local/bin/rodeo")
-    assert "LIBVIRT_DEFAULT_URI" not in s.ttyd_unit(plain)
+    assert "LIBVIRT_DEFAULT_URI" not in s.student_unit(plain)
 
 
 def test_student_vm_access_gives_the_student_its_own_key_never_roots():
@@ -417,13 +413,13 @@ def test_student_rodeo_commands_get_a_sudoers_rule_for_exactly_those():
     assert f"PATH={s.STUDENT_RODEO_DIR}/bin:$PATH" in script
     assert 'visudo -cqf "$WORK/sudoers"' in script
     assert f"install -m 440 \"$WORK/sudoers\" {s.STUDENT_SUDOERS}" in script
-    assert "NoNewPrivileges=no" in s.ttyd_unit(opts)
+    assert "NoNewPrivileges=no" in s.student_unit(opts)
     # sudo applies the last matching rule: ours must sort after the student's deny.
     assert sorted(["zz-rodeo-student", s.STUDENT_SUDOERS.name])[-1] == s.STUDENT_SUDOERS.name
     plain = s.SetupOptions(base="13-61-184-227.sslip.io", track_ref="", profile=_vm_profile())
     assert f"rm -f {s.STUDENT_SUDOERS} {s.STUDENT_PROFILE_D}" in s.install_script(plain, "/usr/local/bin/rodeo")
     assert "NOPASSWD" not in s.install_script(plain, "/usr/local/bin/rodeo")
-    assert "NoNewPrivileges=yes" in s.ttyd_unit(plain)
+    assert "NoNewPrivileges=yes" in s.student_unit(plain)
 
 
 @pytest.mark.parametrize("extra,match", [
@@ -504,7 +500,9 @@ def test_chapters_must_be_a_directory_that_has_chapters(tmp_path):
 
 
 def test_a_lab_with_chapters_validates(tmp_path):
-    _local(chapters=str(_lab(tmp_path))).validate()
+    opts = _local(chapters=str(_lab(tmp_path)))
+    opts.validate()
+    assert s.player_config(opts)["track"] is True, "a lab whose chapters are missing must say so"
 
 
 def test_the_install_script_keeps_the_chapters_instead_of_fetching_or_wiping(tmp_path):
@@ -535,14 +533,12 @@ def test_lab_plan_with_an_unreadable_plan_is_none(tmp_path):
 
 def test_install_local_track_writes_a_root_only_track_the_player_can_load(tmp_path, monkeypatch):
     """The track holds the solve scripts, so it is 0700; the player must be able to load it."""
-    from rodeo.player.runner import load_track
-
     track = tmp_path / "track"
     monkeypatch.setattr(s, "TRACK_DIR", track)
     lab = _lab(tmp_path, plan="name: my-rodeo\ntype: rancher\n")
     assert s.install_local_track(lab) == ["01-welcome"]
     assert track.stat().st_mode & 0o777 == 0o700
-    assert [c.title for c in load_track(track)] == ["Welcome"]
+    assert "title: Welcome" in (track / "01-welcome" / "assignment.md").read_text()
 
 
 def test_install_local_track_replaces_what_an_earlier_run_left(tmp_path, monkeypatch):
@@ -555,6 +551,84 @@ def test_install_local_track_replaces_what_an_earlier_run_left(tmp_path, monkeyp
     (lab / "story" / "01-welcome.md").unlink()
     assert s.install_local_track(lab) == ["02-extra"]
     assert not (track / "01-welcome").exists()
+
+
+def test_install_local_track_brings_a_ready_tracks_languages(tmp_path, monkeypatch):
+    monkeypatch.setattr(s, "TRACK_DIR", tmp_path / "track")
+    src = tmp_path / "src"
+    for text in ("01-one/assignment.md", "languages/es/01-one/assignment.md"):
+        (src / text).parent.mkdir(parents=True)
+        (src / text).write_text("Hi\n")
+    assert s.install_local_track(src) == ["01-one"]  # a language is no chapter
+    assert (tmp_path / "track" / "languages" / "es" / "01-one" / "assignment.md").is_file()
+
+
+# --- what setup does with the installed player ---
+
+def test_variables_reach_the_player_on_stdin_never_in_the_process_list(monkeypatch):
+    seen = {}
+
+    def run(argv, **kw):
+        seen.update(argv=argv, **kw)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(s.subprocess, "run", run)
+    s.set_variables({"RANCHER_PASSWORD": "hunter2"})
+    assert seen["argv"] == ["/usr/local/bin/suse-rodeo-player", "set", "--config", str(s.CONFIG)]
+    assert json.loads(seen["input"]) == {"RANCHER_PASSWORD": "hunter2"}
+
+
+def test_variables_the_player_refuses_fail_the_setup(monkeypatch):
+    monkeypatch.setattr(s.subprocess, "run",
+                        lambda argv, **kw: subprocess.CompletedProcess(argv, 1, "", "no such track\n"))
+    with pytest.raises(RuntimeError, match="no such track"):
+        s.set_variables({"A": "b"})
+
+
+def test_chapter_count_is_the_players(tmp_path):
+    for name in ("01-one", "02-two", "assets", "03-no-text"):
+        (tmp_path / name).mkdir()
+    for name in ("01-one", "02-two", "assets"):
+        (tmp_path / name / "assignment.md").write_text("Hi\n")
+    assert s.chapter_count(tmp_path) == 2
+
+
+def _migrate(tmp_path):
+    """Run the script's step for a lab of an older rodeo, on a host below *tmp_path*."""
+    host = tmp_path / "host"
+    text = s.MIGRATE_SCRIPT
+    for path in ("/etc", "/var/lib", "/usr/local/bin"):
+        text = text.replace(f"{path}/", f"{host}{path}/")
+    text = "systemctl() { :; }; userdel() { :; }; chown() { :; }\n" + text
+    subprocess.run(["bash", "-euo", "pipefail", "-c", text], check=True)
+    return host
+
+
+def _old_lab(tmp_path):
+    host = tmp_path / "host"
+    pki = host / "var/lib/rodeo-player-caddy/caddy/pki/authorities/local"
+    for d in (host / "etc/systemd/system", host / "etc/rodeo-player", host / "usr/local/bin", pki):
+        d.mkdir(parents=True)
+    (pki / "root.crt").write_text("the CA a tester trusts")
+    for name in ("rodeo-player-ttyd.service", "rodeo-player-caddy.service"):
+        (host / "etc/systemd/system" / name).write_text("")
+    for name in ("ttyd", "caddy"):
+        (host / "usr/local/bin" / name).write_text("")
+    (host / "etc/rodeo-player/Caddyfile").write_text("")
+    return host
+
+
+def test_an_older_rodeos_player_goes_and_its_ca_stays(tmp_path):
+    host = _old_lab(tmp_path)
+    _migrate(tmp_path)
+    ca = host / str(s.CA_ROOT).lstrip("/")
+    assert ca.read_text() == "the CA a tester trusts"
+    left = {str(f.relative_to(host)) for f in host.rglob("*") if f.is_file()}
+    # A claim portal may run on the same caddy program.
+    assert left == {str(ca.relative_to(host)), "usr/local/bin/caddy"}
+    ca.write_text("the new player's own")
+    _migrate(tmp_path)
+    assert ca.read_text() == "the new player's own", "a second run changes nothing"
 
 
 # --- which player config a lab plays with: authored player.yaml, else the lab itself ---
@@ -622,7 +696,7 @@ def test_setup_command_asks_for_flat_names_when_a_proxy_serves_the_zone():
     assert "--label player" in s.setup_command("/srv/lab", domain="a1.instruqt.io")
 
 
-def test_behind_proxy_keeps_caddys_own_ca_and_gives_every_name_its_own_label(tmp_path, monkeypatch):
+def test_behind_proxy_keeps_the_players_own_ca_and_gives_every_name_its_own_label(tmp_path, monkeypatch):
     """A lab reached only through a proxy that terminates TLS: an Instruqt track's service
     tabs are flat labels in the sandbox zone, so no name may sit under another."""
     from rodeo.commands.player_cmd import player_cmd
@@ -637,7 +711,7 @@ def test_behind_proxy_keeps_caddys_own_ca_and_gives_every_name_its_own_label(tmp
     assert res.exit_code == 0, res.output
     opts = seen["opts"]
     assert opts.base == "ride.a1.instruqt.io"
-    assert opts.tls_pem == "" and opts.tls_directive == "tls internal", "the proxy's certificate"
+    assert opts.tls_pem == "" and "certificate" not in s.player_config(opts)["front"], "the proxy's certificate"
     names = opts.names
     assert names["player"] == "ride.a1.instruqt.io"
     assert len(names) > 1, "the lab's UI takes a name of its own"
@@ -666,3 +740,204 @@ def test_setup_prefers_a_named_profile_over_the_one_the_lab_carries(tmp_path, mo
     lab = _lab(tmp_path, plan="name: ride\ntype: rancher\n")
     (lab / "player.yaml").write_text("title: Ride along\n")
     assert _run_setup_opts(monkeypatch, lab, "--profile", "rancher").profile.name == "rancher"
+
+
+def test_the_lab_can_be_on_another_port():
+    from rodeo.player.profile import parse
+
+    prof = parse("t", {"title": "T", "port": 8443, "uis": [
+        {"key": "rancher", "upstream": "192.168.122.10:443", "tab_port": 443}]})
+    opts = s.SetupOptions(base="1-2-3-4.sslip.io", track_ref="", profile=prof)
+    front = s.player_config(opts)["front"]
+    assert front["listen"] == ":8443" and front["public_port"] == 8443
+    assert opts.origin(opts.names["rancher"]) == "https://rancher.1-2-3-4.sslip.io:8443"
+    script = s.install_script(opts, "/usr/local/bin/rodeo")
+    assert "--add-port=8443/tcp" in script and "--add-service=https" not in script
+    assert "1-2-3-4.sslip.io:8443:127.0.0.1 https://1-2-3-4.sslip.io:8443/" in s.start_script(opts)
+    assert subprocess.run(["bash", "-n"], input=script, text=True).returncode == 0
+    # A proxy has its own port, whatever the player listens on behind it.
+    proxied = s.SetupOptions(base="player.zone.example", track_ref="", profile=prof, domain="zone.example")
+    front = s.player_config(proxied)["front"]
+    assert front["listen"] == ":8443" and "public_port" not in front
+    assert proxied.origin("player.zone.example") == "https://player.zone.example"
+
+
+@pytest.mark.parametrize("front,port", [({}, ""), ({"public_port": 8443}, ":8443")])
+def test_the_link_has_the_labs_port(front, port, tmp_path, monkeypatch):
+    from rodeo.commands import player_cmd
+    from rodeo.player import auth
+
+    token = auth.ensure(tmp_path / "auth.json").token
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"public_name": "lab.example", "auth_file": str(tmp_path / "auth.json"), "front": front}))
+    monkeypatch.setattr(player_cmd.os, "geteuid", lambda: 0)
+    res = CliRunner().invoke(player_cmd.player_cmd, ["link", "--config", str(config)])
+    assert res.output.strip() == f"https://lab.example{port}/enter?t={token}"
+
+
+# --- values of the machines, for the guide ---
+
+def _hosts(tmp_path, monkeypatch, **raw):
+    """A lab host and one other machine, whose ssh is a bash with a login message."""
+    from rodeo.player.profile import parse
+
+    here, there = tmp_path / "here.sh", tmp_path / "there.sh"
+    here.write_text("REGION=eu\nexport NAME=manager\n")
+    there.write_text("URL=https://harbor.${_SANDBOX_ID}.example\nPW='it'\"'\"'s $5'\nNAME=production\necho noise\n")
+    ssh = tmp_path / "bin" / "ssh"
+    ssh.parent.mkdir()
+    ssh.write_text(f'#!/bin/bash\necho "$@" >> {tmp_path}/calls\necho Welcome to production\nexec bash -s\n')
+    ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{ssh.parent}:/usr/bin:/bin")
+    return parse("t", {"title": "T", "lab_host": "manager", "env_file": str(here),
+                       "machines": {"production": {"scripts": "root@10.0.1.12", "env_file": str(there),
+                                                   "environment": {"TIER": "gold"}}}, **raw})
+
+
+def test_host_variables_come_from_the_machine_they_name(tmp_path, monkeypatch):
+    prof = _hosts(tmp_path, monkeypatch, host_variables={
+        "REGION": "manager", "URL": "production", "PW": "production", "NAME": "production", "TIER": "production"})
+    assert s.host_variables(prof, "lab1") == {
+        "REGION": "eu", "URL": "https://harbor.lab1.example", "PW": "it's $5", "NAME": "production", "TIER": "gold"}
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert len(calls) == 1 and "BatchMode=yes" in calls[0] and calls[0].endswith("root@10.0.1.12 bash -s")
+
+
+def test_a_host_variable_that_is_not_there_is_an_error_not_another_machines(tmp_path, monkeypatch):
+    prof = _hosts(tmp_path, monkeypatch, host_variables={"REGION": "production"})
+    with pytest.raises(RuntimeError, match="production has no value for REGION"):
+        s.host_variables(prof)
+
+
+def test_a_machine_that_cannot_be_read_says_why(tmp_path, monkeypatch):
+    prof = _hosts(tmp_path, monkeypatch, host_variables={"URL": "production"})
+    (tmp_path / "there.sh").write_text("hunter2\nexit 0\n")
+    with pytest.raises(RuntimeError, match="on production: .*ends the shell") as err:
+        s.host_variables(prof)
+    assert "hunter2" not in str(err.value)
+    (tmp_path / "there.sh").unlink()
+    with pytest.raises(RuntimeError, match="on production: cannot read .*there.sh"):
+        s.host_variables(prof)
+
+
+def test_setup_changes_nothing_when_a_host_variable_is_missing(tmp_path, monkeypatch):
+    prof = _hosts(tmp_path, monkeypatch, host_variables={"NOPE": "manager"})
+    monkeypatch.setattr(s, "VAR", tmp_path / "var")
+    with pytest.raises(RuntimeError, match="no value for NOPE"):
+        s.run_setup(_local(profile=prof), sudo_user=None)
+    assert not (tmp_path / "var").exists()
+
+
+def _fake_setup(tmp_path, monkeypatch, fails=""):
+    """run_setup without a lab host: the order of what it runs."""
+    ran = []
+    for name in ("VAR", "AUTH_FILE", "CREDENTIALS_FILE", "TRACK_DIR"):
+        monkeypatch.setattr(s, name, tmp_path / "var" / name.lower() if name != "VAR" else tmp_path / "var")
+    (tmp_path / "var" / "track_dir").mkdir(parents=True)
+
+    def run(argv, **kw):
+        step = "set" if "set" in argv else next(
+            w for w in ("STUDENT_OK", "PLAYER_INSTALLED", "PLAYER_UP") if w in argv[-1])
+        ran.append(step)
+        return subprocess.CompletedProcess(argv, int(step == fails), f"VM_ACCESS 10.0.1.12 ok\n{step}\n", "why")
+
+    monkeypatch.setattr(s.subprocess, "run", run)
+    monkeypatch.setattr(s, "write_credentials", lambda *a: None)
+    monkeypatch.setattr(s, "lab_credentials", lambda *a: [])
+    monkeypatch.setattr(s, "lab_passwords", lambda *a: {"RANCHER_PASSWORD": "r-pw"})
+    return ran
+
+
+def test_the_player_starts_last_because_the_tracks_setup_starts_with_it(tmp_path, monkeypatch):
+    from rodeo.player.profile import parse
+
+    ran = _fake_setup(tmp_path, monkeypatch)
+    opts = s.SetupOptions(base="1-2-3-4.sslip.io", track_ref="", profile=parse("t", {"title": "T"}))
+    result = s.run_setup(opts, sudo_user=None)
+    assert ran == ["STUDENT_OK", "PLAYER_INSTALLED", "set", "PLAYER_UP"]
+    assert result["vm_access"] == {"10.0.1.12": "ok"} and result["variables_seeded"] == ["RANCHER_PASSWORD"]
+
+
+@pytest.mark.parametrize("fails, says", [("PLAYER_INSTALLED", "install failed"), ("set", "variables: why"),
+                                         ("PLAYER_UP", "start failed")])
+def test_a_step_that_fails_stops_the_setup(fails, says, tmp_path, monkeypatch):
+    from rodeo.player.profile import parse
+
+    ran = _fake_setup(tmp_path, monkeypatch, fails)
+    opts = s.SetupOptions(base="1-2-3-4.sslip.io", track_ref="", profile=parse("t", {"title": "T"}))
+    with pytest.raises(RuntimeError, match=says):
+        s.run_setup(opts, sudo_user=None)
+    assert ran[-1] == fails
+
+
+# --- a folder that is a track already ---
+
+def _ready_track(tmp_path):
+    src = tmp_path / "my-track"
+    for d in ("01-one", "02-two", "track_scripts", ".git"):
+        (src / d).mkdir(parents=True)
+    for d in ("01-one", "02-two"):
+        (src / d / "assignment.md").write_text(f"---\ntitle: {d}\n---\nHi\n")
+    (src / "01-one" / "check-ops").write_text("exit 0\n")
+    (src / "01-one" / "check-ops").chmod(0o755)
+    (src / "config.yml").write_text("virtualbrowsers: []\n")
+    return src
+
+
+def test_a_ready_track_is_copied_whole_and_root_only(tmp_path, monkeypatch):
+    track = tmp_path / "var" / "track"
+    monkeypatch.setattr(s, "TRACK_DIR", track)
+    src = _ready_track(tmp_path)
+    src.chmod(0o755)
+    _local(chapters=str(src)).validate()
+    assert s.install_local_track(src, "manager") == ["01-one", "02-two"]
+    assert track.stat().st_mode & 0o777 == 0o700
+    assert (track / "01-one" / "check-ops").stat().st_mode & 0o100
+    assert sorted(p.name for p in track.iterdir()) == ["01-one", "02-two", "config.yml", "track_scripts"]
+    # The next lab's chapters take its place, all of it.
+    s.install_local_track(_lab(tmp_path))
+    assert [p.name for p in track.iterdir()] == ["01-welcome"]
+    assert [p.name for p in track.parent.iterdir()] == ["track"]
+
+
+def test_a_track_that_cannot_be_copied_leaves_the_old_one(tmp_path, monkeypatch):
+    track = tmp_path / "track"
+    monkeypatch.setattr(s, "TRACK_DIR", track)
+    s.install_local_track(_lab(tmp_path))
+    src = _ready_track(tmp_path)
+
+    def full(*a, **kw):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(s.shutil, "copytree", full)
+    with pytest.raises(RuntimeError, match="No space left"):
+        s.install_local_track(src)
+    assert (track / "01-welcome" / "assignment.md").is_file()
+
+
+def test_a_git_track_after_local_chapters_leaves_none_of_them(tmp_path, monkeypatch):
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+    repo = tmp_path / "repo"
+    (repo / "01-git").mkdir(parents=True)
+    (repo / "01-git" / "assignment.md").write_text("Hi\n")
+    subprocess.run([*git, "init", "-q", repo], check=True)
+    subprocess.run([*git, "-C", repo, "add", "."], check=True)
+    subprocess.run([*git, "-C", repo, "commit", "-qm", "x"], check=True)
+    sha = subprocess.run([*git, "-C", repo, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    track = tmp_path / "track"
+    monkeypatch.setattr(s, "TRACK_DIR", track)
+    s.install_local_track(_ready_track(tmp_path))
+    text = s.install_script(s.SetupOptions(base="1-2-3-4.sslip.io", track_ref=sha, track_repo=f"file://{repo}"), "rodeo")
+    step = text[text.index("# The track at a pinned commit"):text.index("getent group")]
+    subprocess.run(["bash", "-euo", "pipefail", "-c", step], check=True)
+    assert s._chapters(track) == ["01-git"] and not (track / "track_scripts").exists()
+
+
+def test_a_ready_track_brings_its_own_player_yaml(tmp_path, monkeypatch):
+    from rodeo.commands.player_cmd import player_cmd
+
+    src = _ready_track(tmp_path)
+    res = CliRunner().invoke(player_cmd, ["setup", "--chapters", str(src)])
+    assert res.exit_code != 0 and "player.yaml" in res.output and "--profile" in res.output
+    (src / "player.yaml").write_text("title: Mine\n")
+    assert _run_setup_opts(monkeypatch, src).profile.title == "Mine"

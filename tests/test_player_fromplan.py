@@ -143,6 +143,7 @@ def test_a_derived_profile_grants_the_student_nothing_on_the_host(tmp_path):
     prof = f.derive(_lab(tmp_path))
     assert prof.student_libvirt is False
     assert prof.student_vm_access == () and prof.student_rodeo_commands == ()
+    assert prof.troubleshoot is False
 
 
 def test_a_lab_with_no_plan_is_refused(tmp_path):

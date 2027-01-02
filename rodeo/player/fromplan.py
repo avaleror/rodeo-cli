@@ -21,9 +21,11 @@ lab's own plan and definition:
 - variables: the same, as ``<NAME>_PASSWORD`` for the track to fill in
 
 What it never derives: ``student_libvirt``, ``student_vm_access`` and
-``student_rodeo_commands``. Each gives the student root on the lab host, so
+``student_rodeo_commands``. Each gives the student account more on the lab host, so
 they are authored in a bundled ``player.yaml`` and reviewed there, never read
-from a plan that arrives with a rodeo. A derived profile has none of them, and
+from a plan that arrives with a rodeo. A derived profile has none of them. Its
+terminals and editors are root's, like every lab's that does not say
+``root_tabs: false``: a lab that gives no root has a ``player.yaml``. It has
 no ``track_repo`` or ``guide_url``: its chapters come from the lab
 (:mod:`rodeo.player.fromstory`).
 
@@ -61,7 +63,8 @@ def lab_plan(lab: Path) -> dict:
 
     plan = Path(lab) / PLAN_FILE
     if not plan.is_file():
-        raise ProfileError(f"{lab} has no {PLAN_FILE}: nothing to read the player's lab from")
+        raise ProfileError(f"{lab} has no {PLAN_FILE}: nothing to read the player's lab from. "
+                           "Add a player.yaml, or pass --profile")
     try:
         return load_config(str(plan), config_dir=str(lab), secrets="off")
     except (ConfigError, OSError) as exc:

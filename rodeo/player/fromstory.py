@@ -7,7 +7,7 @@ A rodeo built in the Rodeo Builder keeps its instructions in the lab itself
     story/NN-<id>.md          rmstory-tagged markdown, first line "# <title>"
     checks/check-<id>.sh      the chapter's check script, executable
 
-The player reads a track instead (:func:`rodeo.player.runner.load_track`)::
+The player reads a track instead::
 
     NN-<id>/assignment.md     YAML front matter (slug, title), then the body
     NN-<id>/check-<host>      the chapter's check script, executable
@@ -17,8 +17,7 @@ chapters play without being published to a git repository first. Jinja
 deployment facts (``{{ rancher_url }}``) are filled from the plan before the
 player sees them, because the player fills the track's own variable tags, not Jinja
 expressions.
-rmstory tagging spans are left in place: the player strips them itself
-(:func:`rodeo.player.runner.strip_rmstory_spans`).
+rmstory tagging spans are left in place: the player strips them itself.
 
 Chapter order is ``chapters.yaml``; without that file the ``story/*.md`` files
 in name order. Translations (``story/strings/``) and story variants
@@ -33,14 +32,14 @@ from typing import Any
 
 import yaml
 
-from .runner import CHAPTER_DIR, DEFAULT_HOST, SCRIPT_KINDS
+from .track import CHAPTER_DIR, DEFAULT_HOST, SCRIPT_KINDS
 
 STORY_DIR = "story"
 CHECKS_DIR = "checks"
 CHAPTERS_FILE = "chapters.yaml"
 
 # A story source the builder wrote: NN-<slug>.md. The NN-<slug> part becomes the
-# chapter directory, which load_track() matches against the same shape.
+# chapter directory, which has the shape the player looks for (track.CHAPTER_DIR).
 _SOURCE_RE = re.compile(r"^(\d+-[a-z0-9][a-z0-9-]*)\.md$")
 _TITLE_RE = re.compile(r"^#\s+(.+?)\s*$", re.M)
 

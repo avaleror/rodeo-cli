@@ -23,7 +23,7 @@ _VALID_STUDENT_ACCESS = frozenset({"operator", "open"})
 # now come in through the player only; the constant stays so security groups
 # that still have the port get it closed. Port 22 is always operator-only.
 STUDENT_SSH_PORT = 2222
-# The rodeo player (Caddy) on lab hosts: opened only by open-access.
+# The rodeo player on lab hosts: opened only by open-access.
 PLAYER_PORT = 443
 
 
@@ -91,7 +91,7 @@ class PortalConfig:
 class PlayerConfig:
     """``player:`` block: the rodeo player on an operator-owned DNS zone.
 
-    Without it the player uses sslip.io names and Caddy's own CA (test mode).
+    Without it the player uses sslip.io names and the player's own CA (test mode).
     With it, each lab gets ``<id>``, ``hv-<id>`` and ``rancher-<id>`` under
     ``domain`` (Route 53 records written by ``rodeo fleet dns``) and one
     ``*.<domain>`` certificate per event (``rodeo fleet cert``)."""
